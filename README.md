@@ -30,14 +30,14 @@ Engine Support
 
 Crossworlds is being designed with multiple engine integrations in mind.
 
-Engine / Target| Status
-GameMaker| Initial development
-Undertale PC| First compatibility target
-Deltarune PC| Planned
+Engine / Target | Status
+GameMaker | Initial development
+Undertale PC | First compatibility target
+Deltarune PC | Planned
 Other GameMaker games| Planned
-RPG Maker| Future development
-Unity| Future development
-Additional engines| Under consideration
+RPG Maker | Future development
+Unity | Future development
+Additional engines | Under consideration
 
 These are development targets, not claims of existing compatibility.
 
