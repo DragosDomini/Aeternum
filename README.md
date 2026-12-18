@@ -26,18 +26,17 @@ We're investigating the Butterscotch GameMaker runtime as the foundation for And
 
 The immediate priority is getting the game to load and run reliably. Once that foundation is established, development can move toward controls, saves, customization, and broader compatibility.
 
-Engine Support
+## Engine Support
 
-Crossworlds is being designed with multiple engine integrations in mind.
-
-Engine / Target | Status
-GameMaker | Initial development
-Undertale PC | First compatibility target
-Deltarune PC | Planned
-Other GameMaker games| Planned
-RPG Maker | Future development
-Unity | Future development
-Additional engines | Under consideration
+| Engine / Target | Status |
+|---|---|
+| GameMaker | Initial development |
+| Undertale PC | First compatibility target |
+| Deltarune PC | Planned |
+| Other GameMaker games | Planned |
+| RPG Maker | Future development |
+| Unity | Future development |
+| Additional engines | Under consideration |
 
 These are development targets, not claims of existing compatibility.
 
