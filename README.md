@@ -10,7 +10,7 @@ We're starting with GameMaker, but Crossworlds is intended to grow well beyond a
 
 ---
 
-The Vision
+## The Vision
 
 Different games. Different engines. Different ways to play.
 
@@ -18,7 +18,7 @@ Crossworlds aims to bring them together without requiring a separate application
 
 The long-term goal is a flexible Android platform with dedicated runtimes for different engines, shared controls, game-specific profiles, and a library that keeps everything in one place.
 
-Where Development Begins
+## Where Development Begins
 
 Our first target is Undertale for PC.
 
@@ -40,7 +40,7 @@ The immediate priority is getting the game to load and run reliably. Once that f
 
 These are development targets, not claims of existing compatibility.
 
-What We're Building Toward
+## What We're Building Toward
 
 A Library for Your Games
 
@@ -49,7 +49,7 @@ A Library for Your Games
 - Customize game names and icons.
 - Manage configurations from one central library.
 
-Controls That Feel Right
+## Controls That Feel Right
 
 - Virtual D-pad and joystick.
 - Fully configurable action buttons.
@@ -60,7 +60,7 @@ Controls That Feel Right
 - Import and export control configurations.
 - External controller support.
 
-Make It Your Own
+## Make It Your Own
 
 - Light, dark, and system themes.
 - Custom accent colors.
@@ -69,7 +69,7 @@ Make It Your Own
 - Adjustable artwork sizes.
 - Interface density and section customization.
 
-Tools While You Play
+## Tools While You Play
 
 - Quick-access in-game settings.
 - Real-world clock.
@@ -78,7 +78,7 @@ Tools While You Play
 - Local achievements where supported.
 - Runtime-supported gameplay and debugging options.
 
-Built to Expand
+## Built to Expand
 
 - Shared interface and settings across engines.
 - Reusable touchscreen controls.
@@ -87,25 +87,61 @@ Built to Expand
 - Individual game configurations.
 - An architecture that can accommodate additional runtimes.
 
-Development Roadmap
+## Development Roadmap
 
-Stage| Goal
-01| Audit the Butterscotch Android runtime
-02| Investigate Cinnamon's Undertale optimizations
-03| Integrate the runtime with Android
-04| Load and run Undertale PC
-05| Improve rendering, audio, and input
-06| Build the shared touchscreen control system
-07| Add save management and game profiles
-08| Expand GameMaker compatibility
-09| Investigate Deltarune support
-10| Research RPG Maker integration
-11| Research Unity integration
-12| Explore additional engine support
+Phase 1 — Runtime Foundation
 
-The roadmap will evolve as development progresses. A feature is only considered complete once it has been implemented and tested.
+- [ ] Audit the Butterscotch Android runtime.
+- [ ] Investigate Cinnamon's Undertale-specific optimizations.
+- [ ] Establish the Android runtime integration.
+- [ ] Implement game file detection and validation.
 
-Runtime Foundations
+Phase 2 — First Game Compatibility
+
+- [ ] Load Undertale PC game files.
+- [ ] Establish reliable game execution.
+- [ ] Test rendering and graphics.
+- [ ] Test audio playback.
+- [ ] Implement keyboard and controller input.
+- [ ] Test compatibility across supported game versions.
+
+Phase 3 — Crossworlds Platform
+
+- [ ] Build the game library.
+- [ ] Implement individual game profiles.
+- [ ] Develop customizable touchscreen controls.
+- [ ] Add external controller support.
+- [ ] Implement local save management.
+- [ ] Add interface customization.
+- [ ] Develop the in-game settings menu.
+
+Phase 4 — Expand GameMaker Support
+
+- [ ] Improve general GameMaker compatibility.
+- [ ] Investigate Deltarune PC compatibility.
+- [ ] Test additional GameMaker games.
+- [ ] Document supported versions and known issues.
+
+Phase 5 — Additional Engines
+
+- [ ] Research RPG Maker runtime integration.
+- [ ] Develop RPG Maker support.
+- [ ] Research Unity runtime integration.
+- [ ] Develop Unity support.
+- [ ] Investigate additional engine integrations.
+
+Phase 6 — Long-Term Improvements
+
+- [ ] Local achievements where supported.
+- [ ] Playtime tracking and statistics.
+- [ ] Additional control customization.
+- [ ] Performance and memory optimizations.
+- [ ] Expand device compatibility.
+- [ ] Community testing and documentation.
+
+Roadmap note: Checking a task means the work has been completed and tested, not simply started. Milestones and priorities may change as development progresses.
+
+## Runtime Foundations
 
 These are the initial projects being investigated:
 
@@ -114,7 +150,7 @@ These are the initial projects being investigated:
 
 Their original authorship, copyright notices, and licensing requirements will be respected. Incorporated components and modifications will be documented accordingly.
 
-Disclaimer
+## Disclaimer
 
 Crossworlds is an independent, community-developed software project. It is not affiliated with, endorsed by, sponsored by, or officially connected to any game developer, publisher, engine developer, or trademark owner.
 
@@ -128,7 +164,7 @@ Compatibility is not guaranteed. Certain games, versions, features, or devices m
 
 Crossworlds is provided on an as-is basis, without warranties or guarantees of any kind, to the extent permitted by applicable law.
 
-License
+## License
 
 Crossworlds is intended to use the GNU Affero General Public License v3.0 (AGPL-3.0).
 
