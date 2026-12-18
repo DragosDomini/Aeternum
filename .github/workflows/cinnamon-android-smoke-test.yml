@@ -1,0 +1,69 @@
+
+name: Cinnamon Android Runtime Baseline
+
+on:
+  workflow_dispatch:
+  push:
+    branches:
+      - main
+    paths:
+      - ".github/workflows/cinnamon-android-smoke-test.yml"
+      - "README.md"
+      - "THIRD_PARTY_NOTICES.md"
+
+permissions:
+  contents: read
+
+jobs:
+  build-cinnamon-android:
+    name: Build Cinnamon Android Baseline
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+
+    steps:
+      - name: Check out Crossworlds
+        uses: actions/checkout@v4
+
+      - name: Check out Cinnamon
+        uses: actions/checkout@v4
+        with:
+          repository: Project-Sunshine-Native/cinnamon-runner
+          ref: 2e25fde9f5de9da3088462bd9d03017cab46662c
+          path: third_party/cinnamon-runner
+          fetch-depth: 0
+
+      - name: Set up Java
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "25"
+          cache: gradle
+
+      - name: Set up Android SDK
+        uses: android-actions/setup-android@v3
+
+      - name: Accept Android SDK licenses
+        run: yes | sdkmanager --licenses || true
+
+      - name: Install Android build components
+        run: |
+          sdkmanager \
+            "platforms;android-36-ext1" \
+            "build-tools;36.0.0" \
+            "cmake;3.22.1"
+
+      - name: Make Gradle executable
+        working-directory: third_party/cinnamon-runner/src/android/frontend
+        run: chmod +x gradlew
+
+      - name: Build Cinnamon Android debug APK
+        working-directory: third_party/cinnamon-runner/src/android/frontend
+        run: ./gradlew --no-daemon :app:assembleDebug
+
+      - name: Upload baseline APK
+        uses: actions/upload-artifact@v4
+        with:
+          name: cinnamon-android-baseline
+          path: third_party/cinnamon-runner/src/android/frontend/app/build/outputs/apk/debug/*.apk
+          if-no-files-found: error
+          retention-days: 7
