@@ -1,135 +1,145 @@
 # Crossworlds
 
-An Android gaming platform for games you bring yourself.
+<p align="center">
+  <strong>One platform. Many worlds. Your games.</strong>
+</p>Crossworlds is an open-source Android gaming platform built around a simple idea: games shouldn't be confined to the devices they were originally made for.
 
-Crossworlds is an open-source project aiming to make games originally developed for PC and other platforms playable on Android devices.
+The project aims to bring games from different platforms and engines into one place on Android. Import your own game files, configure how you play, and keep your games, controls, and settings organized through a shared interface.
 
-The idea is simple: bring your own game files, import them into Crossworlds, and play through a unified interface with configurable controls, game profiles, and other platform features.
+We're starting with GameMaker, but Crossworlds is intended to grow well beyond a single engine.
 
-Crossworlds is being developed with support for multiple game engines in mind. Rather than focusing on a single game or engine, the goal is to build a platform that can grow as new runtimes and compatibility layers are added.
+---
 
-Development
+The Vision
 
-Development is starting with GameMaker, using the PC version of Undertale as the first compatibility target.
+Different games. Different engines. Different ways to play.
 
-The initial work involves adapting the Butterscotch runtime for Android and investigating suitable Undertale-specific improvements from Cinnamon.
+Crossworlds aims to bring them together without requiring a separate application and interface for every game.
 
-The first milestone is getting the game loading and running reliably. Additional features will follow once the underlying runtime is working properly.
+The long-term goal is a flexible Android platform with dedicated runtimes for different engines, shared controls, game-specific profiles, and a library that keeps everything in one place.
 
-Planned Engine Support
+Where Development Begins
 
-Crossworlds is intended to support multiple engines over time.
+Our first target is Undertale for PC.
 
-Engine| Status
+We're investigating the Butterscotch GameMaker runtime as the foundation for Android support, alongside suitable Undertale-specific optimizations from Cinnamon.
+
+The immediate priority is getting the game to load and run reliably. Once that foundation is established, development can move toward controls, saves, customization, and broader compatibility.
+
+Engine Support
+
+Crossworlds is being designed with multiple engine integrations in mind.
+
+Engine / Target| Status
 GameMaker| Initial development
 Undertale PC| First compatibility target
 Deltarune PC| Planned
-Other GameMaker titles| Planned
+Other GameMaker games| Planned
 RPG Maker| Future development
 Unity| Future development
-Other engines| Under consideration
+Additional engines| Under consideration
 
-These are development goals, not a list of currently supported games. Compatibility will depend on the runtime, game version, and Android device.
+These are development targets, not claims of existing compatibility.
 
-Planned Features
+What We're Building Toward
 
-Game Library
+A Library for Your Games
 
-- Import your own game files.
-- Organize games in a central library.
-- Individual game profiles and settings.
-- Custom game names and icons.
-- Game-specific configurations.
+- Import and organize your own game files.
+- Keep individual game profiles and settings.
+- Customize game names and icons.
+- Manage configurations from one central library.
 
-Touch Controls
+Controls That Feel Right
 
 - Virtual D-pad and joystick.
-- Configurable action buttons.
-- Adjustable size, opacity, and position.
-- Button rotation and visibility options.
+- Fully configurable action buttons.
+- Adjustable size, opacity, position, and rotation.
 - Left-handed and right-handed layouts.
-- Individual control profiles for each game.
+- Per-game control profiles.
 - Custom RGBA colors.
 - Import and export control configurations.
 - External controller support.
 
-Interface
+Make It Your Own
 
 - Light, dark, and system themes.
 - Custom accent colors.
-- Background and wallpaper customization.
+- Backgrounds and wallpapers.
 - Grid and list library layouts.
 - Adjustable artwork sizes.
-- Customizable interface density.
-- Reorderable sections.
+- Interface density and section customization.
 
-In-Game Tools
+Tools While You Play
 
-- Quick-access settings menu.
-- Device clock.
+- Quick-access in-game settings.
+- Real-world clock.
 - Session and total playtime tracking.
 - Local save management.
 - Local achievements where supported.
-- Additional runtime-supported gameplay and debugging options.
+- Runtime-supported gameplay and debugging options.
 
-Multi-Engine Support
+Built to Expand
 
-- Shared interface and settings.
+- Shared interface and settings across engines.
 - Reusable touchscreen controls.
-- Separate engine integrations.
+- Dedicated engine integrations.
 - Engine-specific compatibility handling.
-- Per-game settings and profiles.
-- Expandable runtime architecture.
+- Individual game configurations.
+- An architecture that can accommodate additional runtimes.
 
 Development Roadmap
 
-1. Audit the Butterscotch Android runtime.
-2. Investigate Cinnamon's Undertale-specific optimizations.
-3. Establish the Android runtime integration.
-4. Get Undertale PC loading and running.
-5. Work on rendering, audio, and input compatibility.
-6. Implement the shared touchscreen control system.
-7. Add save management and game profiles.
-8. Expand GameMaker compatibility.
-9. Investigate Deltarune support.
-10. Begin research into RPG Maker.
-11. Begin research into Unity.
-12. Consider additional engines.
+Stage| Goal
+01| Audit the Butterscotch Android runtime
+02| Investigate Cinnamon's Undertale optimizations
+03| Integrate the runtime with Android
+04| Load and run Undertale PC
+05| Improve rendering, audio, and input
+06| Build the shared touchscreen control system
+07| Add save management and game profiles
+08| Expand GameMaker compatibility
+09| Investigate Deltarune support
+10| Research RPG Maker integration
+11| Research Unity integration
+12| Explore additional engine support
 
-The roadmap may change as development progresses. Features will only be marked complete once they have been implemented and tested.
+The roadmap will evolve as development progresses. A feature is only considered complete once it has been implemented and tested.
 
-Runtime Projects
+Runtime Foundations
 
-Crossworlds is currently investigating the following projects as development foundations:
+These are the initial projects being investigated:
 
-- "Butterscotch" (https://github.com/ButterscotchRunner/Butterscotch) — Open-source GameMaker runtime.
+- "Butterscotch" (https://github.com/ButterscotchRunner/Butterscotch) — An open-source GameMaker runtime.
 - "Cinnamon" (https://github.com/Project-Sunshine-Native/cinnamon-runner) — A related runtime being investigated for Undertale-specific improvements.
 
-Both projects retain their original authorship and licensing. Any incorporated code, modifications, and third-party components will be documented in accordance with their respective licenses.
+Their original authorship, copyright notices, and licensing requirements will be respected. Incorporated components and modifications will be documented accordingly.
 
 Disclaimer
 
 Crossworlds is an independent, community-developed software project. It is not affiliated with, endorsed by, sponsored by, or officially connected to any game developer, publisher, engine developer, or trademark owner.
 
-Names such as Undertale, Deltarune, GameMaker, RPG Maker, and Unity are referenced solely to identify games, engines, or compatibility targets. All trademarks, copyrights, and other intellectual property remain the property of their respective owners.
+Names such as Undertale, Deltarune, GameMaker, RPG Maker, and Unity are used solely to identify games, engines, and compatibility targets. All trademarks, copyrights, and other intellectual property belong to their respective owners.
 
-Crossworlds does not provide, host, distribute, or include commercial game files, copyrighted game assets, music, or proprietary game data. Users must provide their own legally obtained files.
+Crossworlds does not provide, host, distribute, or include commercial game files, copyrighted game assets, music, or proprietary game data. Users must supply their own legally obtained files.
 
-Users are responsible for ensuring that their use of imported game files and Crossworlds complies with applicable laws, licenses, and terms of service. The project does not grant permission to bypass licensing restrictions, distribute unauthorized copies, or infringe third-party rights.
+Users are responsible for ensuring that their use of imported game files and Crossworlds complies with applicable laws, licenses, and terms of service. Crossworlds does not grant permission to bypass licensing restrictions, distribute unauthorized copies, or infringe third-party rights.
 
-Compatibility is not guaranteed. Some games, versions, features, or devices may not work correctly. Development builds may contain bugs, instability, or risk of data loss. Keep backups of important game saves.
+Compatibility is not guaranteed. Certain games, versions, features, or devices may not work correctly. Development builds may contain bugs, instability, or risk of data loss. Keep backups of important saves.
 
-Crossworlds is provided on an open-source, as-is basis, without warranties or guarantees of any kind, to the extent permitted by applicable law.
+Crossworlds is provided on an as-is basis, without warranties or guarantees of any kind, to the extent permitted by applicable law.
 
 License
 
 Crossworlds is intended to use the GNU Affero General Public License v3.0 (AGPL-3.0).
 
-Third-party components may have their own licensing terms. Their original notices and applicable license requirements must be respected.
+Third-party components may have separate licensing terms. Their original notices and applicable license requirements must be respected.
 
 See "LICENSE" (LICENSE) for the applicable license text.
 
 ---
 
-Crossworlds
-Your games. Your worlds. Your way.
+<p align="center">
+  <strong>CROSSWORLDS</strong><br>
+  <em>Your games. Your worlds. Your way.</em>
+</p>
