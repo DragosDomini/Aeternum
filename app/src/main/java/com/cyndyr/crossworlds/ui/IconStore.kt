@@ -1,0 +1,254 @@
+package com.cyndyr.crossworlds.ui
+
+import android.content.Context
+import android.graphics.Bitmap
+import android.graphics.BitmapFactory
+import android.graphics.Color
+import android.graphics.PorterDuff
+import android.net.Uri
+import android.widget.ImageView
+import com.cyndyr.crossworlds.R
+import org.json.JSONObject
+import java.io.File
+import java.io.FileOutputStream
+import java.security.MessageDigest
+
+internal data class IconPreset(
+    val id: String,
+    val label: String,
+    val drawableRes: Int,
+    val tintable: Boolean
+)
+
+internal data class IconTint(
+    val hex: String,
+    val label: String
+)
+
+internal data class IconSpec(
+    val presetId: String,
+    val tintHex: String,
+    val customImagePath: String? = null
+)
+
+internal object IconCatalog {
+    const val PRESET_PORTAL = "portal"
+    const val PRESET_DIAMOND = "diamond"
+    const val PRESET_SPADE = "spade"
+    const val PRESET_CUBE = "cube"
+    const val PRESET_HEX = "hex"
+    const val PRESET_SHIELD = "shield"
+    const val PRESET_BOLT = "bolt"
+    const val PRESET_NOVA = "nova"
+    const val PRESET_PIXEL = "pixel"
+
+    const val DEFAULT_TINT_HEX = "#9D8AFF"
+
+    val presets: List<IconPreset> = listOf(
+        IconPreset(PRESET_PORTAL, "PORTAL", R.drawable.crossworlds_app_icon_1797690968771, tintable = false),
+        IconPreset(PRESET_DIAMOND, "DIAMOND", R.drawable.ic_icon_diamond, tintable = true),
+        IconPreset(PRESET_SPADE, "CREST", R.drawable.ic_icon_spade, tintable = true),
+        IconPreset(PRESET_CUBE, "CUBE", R.drawable.ic_icon_cube, tintable = true),
+        IconPreset(PRESET_HEX, "HEX", R.drawable.ic_icon_hex, tintable = true),
+        IconPreset(PRESET_SHIELD, "SHIELD", R.drawable.ic_icon_shield, tintable = true),
+        IconPreset(PRESET_BOLT, "BOLT", R.drawable.ic_icon_bolt, tintable = true),
+        IconPreset(PRESET_NOVA, "NOVA", R.drawable.ic_icon_nova, tintable = true),
+        IconPreset(PRESET_PIXEL, "MATRIX", R.drawable.ic_icon_pixel, tintable = true)
+    )
+
+    val tints: List<IconTint> = listOf(
+        IconTint("#9D8AFF", "Violet"),
+        IconTint("#F1F5F9", "Ice"),
+        IconTint("#22D3EE", "Cyan"),
+        IconTint("#34D399", "Emerald"),
+        IconTint("#F59E0B", "Amber"),
+        IconTint("#FB7185", "Rose")
+    )
+
+    fun presetById(id: String): IconPreset =
+        presets.firstOrNull { it.id == id } ?: presets.first()
+
+    fun defaultForGame(title: String): IconSpec = when {
+        title.contains("undertale", ignoreCase = true) -> IconSpec(PRESET_DIAMOND, "#9D8AFF")
+        title.contains("deltarune", ignoreCase = true) -> IconSpec(PRESET_SPADE, "#F1F5F9")
+        else -> IconSpec(PRESET_CUBE, "#22D3EE")
+    }
+
+    fun defaultHero(): IconSpec = IconSpec(PRESET_PORTAL, DEFAULT_TINT_HEX)
+
+    fun parseColorSafe(hex: String): Int = try {
+        Color.parseColor(hex)
+    } catch (_: IllegalArgumentException) {
+        Color.parseColor(DEFAULT_TINT_HEX)
+    }
+}
+
+internal class IconStore(private val context: Context) {
+
+    private val prefs = context.getSharedPreferences("crossworlds_icons", Context.MODE_PRIVATE)
+    private val iconsDir: File
+        get() = File(context.filesDir, "icons").apply { mkdirs() }
+
+    companion object {
+        const val KEY_HERO = "hero_emblem"
+    }
+
+    fun getHeroIcon(): IconSpec =
+        load(KEY_HERO) ?: IconCatalog.defaultHero()
+
+    fun getGameIcon(gameUri: String, gameTitle: String): IconSpec =
+        load("game_${safeKey(gameUri)}") ?: IconCatalog.defaultForGame(gameTitle)
+
+    fun saveHeroIcon(spec: IconSpec) {
+        val old = getHeroIcon()
+        save(KEY_HERO, spec)
+        cleanupReplacedFile(old.customImagePath, spec.customImagePath)
+    }
+
+    fun saveGameIcon(gameUri: String, spec: IconSpec) {
+        val key = "game_${safeKey(gameUri)}"
+        val old = load(key)
+        save(key, spec)
+        cleanupReplacedFile(old?.customImagePath, spec.customImagePath)
+    }
+
+    fun resetHeroIcon() {
+        val old = load(KEY_HERO)
+        prefs.edit().remove(KEY_HERO).apply()
+        deleteFileQuietly(old?.customImagePath)
+    }
+
+    fun resetGameIcon(gameUri: String) {
+        val key = "game_${safeKey(gameUri)}"
+        val old = load(key)
+        prefs.edit().remove(key).apply()
+        deleteFileQuietly(old?.customImagePath)
+    }
+
+    fun removeGameIcon(gameUri: String) {
+        resetGameIcon(gameUri)
+    }
+
+    /**
+     * Copies a Photo Picker image into app-private storage as a square 256px PNG.
+     * Uses zero storage permissions and survives original file moves/deletions.
+     */
+    fun importCustomImage(uri: Uri, targetTag: String): String? {
+        return try {
+            val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+            context.contentResolver.openInputStream(uri)?.use { stream ->
+                BitmapFactory.decodeStream(stream, null, bounds)
+            }
+            if (bounds.outWidth <= 0 || bounds.outHeight <= 0) return null
+
+            var sampleSize = 1
+            val targetMax = 512
+            while (bounds.outWidth / sampleSize > targetMax || bounds.outHeight / sampleSize > targetMax) {
+                sampleSize *= 2
+            }
+
+            val decodeOpts = BitmapFactory.Options().apply { inSampleSize = sampleSize }
+            val decoded = context.contentResolver.openInputStream(uri)?.use { stream ->
+                BitmapFactory.decodeStream(stream, null, decodeOpts)
+            } ?: return null
+
+            val side = minOf(decoded.width, decoded.height)
+            val offsetX = (decoded.width - side) / 2
+            val offsetY = (decoded.height - side) / 2
+            val square = Bitmap.createBitmap(decoded, offsetX, offsetY, side, side)
+            if (square !== decoded) decoded.recycle()
+
+            val scaled = Bitmap.createScaledBitmap(square, 256, 256, true)
+            if (scaled !== square) square.recycle()
+
+            val outFile = File(iconsDir, "custom_${safeKey(targetTag)}_${System.currentTimeMillis()}.png")
+            FileOutputStream(outFile).use { fos ->
+                scaled.compress(Bitmap.CompressFormat.PNG, 92, fos)
+            }
+            scaled.recycle()
+            outFile.absolutePath
+        } catch (_: Exception) {
+            null
+        }
+    }
+
+    fun deleteTempImageIfUnused(path: String?, currentSpec: IconSpec?) {
+        if (path != null && path != currentSpec?.customImagePath) {
+            deleteFileQuietly(path)
+        }
+    }
+
+    private fun save(key: String, spec: IconSpec) {
+        val json = JSONObject().apply {
+            put("preset", spec.presetId)
+            put("tint", spec.tintHex)
+            if (!spec.customImagePath.isNullOrBlank()) {
+                put("image", spec.customImagePath)
+            }
+        }
+        prefs.edit().putString(key, json.toString()).apply()
+    }
+
+    private fun load(key: String): IconSpec? {
+        val raw = prefs.getString(key, null) ?: return null
+        return try {
+            val json = JSONObject(raw)
+            val path = json.optString("image").takeIf { it.isNotBlank() && File(it).exists() }
+            IconSpec(
+                presetId = json.optString("preset", IconCatalog.PRESET_PORTAL),
+                tintHex = json.optString("tint", IconCatalog.DEFAULT_TINT_HEX),
+                customImagePath = path
+            )
+        } catch (_: Exception) {
+            null
+        }
+    }
+
+    private fun cleanupReplacedFile(oldPath: String?, newPath: String?) {
+        if (oldPath != null && oldPath != newPath) {
+            deleteFileQuietly(oldPath)
+        }
+    }
+
+    private fun deleteFileQuietly(path: String?) {
+        if (path.isNullOrBlank()) return
+        try {
+            val file = File(path)
+            if (file.exists() && file.parentFile?.absolutePath == iconsDir.absolutePath) {
+                file.delete()
+            }
+        } catch (_: Exception) {
+        }
+    }
+
+    private fun safeKey(input: String): String {
+        val digest = MessageDigest.getInstance("SHA-256").digest(input.toByteArray())
+        return digest.take(8).joinToString("") { "%02x".format(it) }
+    }
+}
+
+internal fun IconSpec.applyTo(imageView: ImageView, padPx: Int = 0) {
+    val customPath = customImagePath
+    if (!customPath.isNullOrBlank() && File(customPath).exists()) {
+        val bitmap = BitmapFactory.decodeFile(customPath)
+        if (bitmap != null) {
+            imageView.clearColorFilter()
+            imageView.setPadding(0, 0, 0, 0)
+            imageView.scaleType = ImageView.ScaleType.CENTER_CROP
+            imageView.setImageBitmap(bitmap)
+            return
+        }
+    }
+
+    val preset = IconCatalog.presetById(presetId)
+    imageView.setImageResource(preset.drawableRes)
+    if (preset.tintable) {
+        imageView.setPadding(padPx, padPx, padPx, padPx)
+        imageView.scaleType = ImageView.ScaleType.FIT_CENTER
+        imageView.setColorFilter(IconCatalog.parseColorSafe(tintHex), PorterDuff.Mode.SRC_IN)
+    } else {
+        imageView.clearColorFilter()
+        imageView.setPadding(0, 0, 0, 0)
+        imageView.scaleType = ImageView.ScaleType.FIT_CENTER
+    }
+}
