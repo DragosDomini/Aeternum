@@ -1,3 +1,4 @@
+
 package com.cyndyr.crossworlds.runtime
 
 import android.content.Context
@@ -53,6 +54,7 @@ internal object GameRuntimeStaging {
                     val childId = cursor.getString(idCol) ?: continue
                     val name = cursor.getString(nameCol) ?: continue
                     val mime = if (mimeCol >= 0) cursor.getString(mimeCol) else null
+
                     if (mime == DocumentsContract.Document.MIME_TYPE_DIR) {
                         // If it's a directory (e.g. Unity *_Data or assets folder), stage recursive contents
                         if (engine == GameEngine.UNITY || name.lowercase().endsWith("_data") || name.lowercase() in setOf("assets", "resources", "game")) {
@@ -64,8 +66,18 @@ internal object GameRuntimeStaging {
 
                     val lower = name.lowercase()
                     val shouldStage = when (engine) {
-                        GameEngine.GAMEMAKER -> lower in GM_DATA_FILES || lower.startsWith("audiogroup")
-                        GameEngine.UNITY -> lower.endsWith(".assets") || lower.endsWith(".resource") || lower == "globalgamemanagers" || lower == "maindata" || lower == "data.unity3d"
+                        GameEngine.GAMEMAKER ->
+                            lower in GM_DATA_FILES ||
+                            lower.startsWith("audiogroup") ||
+                            lower.endsWith(".ogg")
+
+                        GameEngine.UNITY ->
+                            lower.endsWith(".assets") ||
+                            lower.endsWith(".resource") ||
+                            lower == "globalgamemanagers" ||
+                            lower == "maindata" ||
+                            lower == "data.unity3d"
+
                         else -> true
                     }
 
@@ -77,6 +89,7 @@ internal object GameRuntimeStaging {
                                 input.copyTo(output)
                             }
                         }
+
                         if (lower == "data.win" || lower == "game.unx" || lower == "globalgamemanagers" || lower == "maindata") {
                             primaryPath = outFile.absolutePath
                         }
@@ -116,6 +129,7 @@ internal object GameRuntimeStaging {
                     val name = cursor.getString(nameCol) ?: continue
                     val mime = if (mimeCol >= 0) cursor.getString(mimeCol) else null
                     val outFile = File(targetDir, name)
+
                     if (mime == DocumentsContract.Document.MIME_TYPE_DIR) {
                         outFile.mkdirs()
                         stageSubtree(context, treeUri, childId, outFile)
