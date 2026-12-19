@@ -244,6 +244,32 @@ internal class IconStore(private val context: Context) {
         }
     }
 
+    fun copyIconFileIntoStore(sourceFile: File, targetTag: String): String? {
+        return try {
+            if (!sourceFile.exists() || sourceFile.length() <= 0L) return null
+            val dest = File(iconsDir, "custom_${safeKey(targetTag)}_${System.currentTimeMillis()}_${System.nanoTime() % 10000}.png")
+            sourceFile.inputStream().use { input ->
+                FileOutputStream(dest).use { output -> input.copyTo(output) }
+            }
+            dest.absolutePath
+        } catch (_: Exception) {
+            null
+        }
+    }
+
+    fun copyHeroFileIntoStore(sourceFile: File, targetTag: String): String? {
+        return try {
+            if (!sourceFile.exists() || sourceFile.length() <= 0L) return null
+            val dest = File(heroesDir, "hero_${safeKey(targetTag)}_${System.currentTimeMillis()}_${System.nanoTime() % 10000}.png")
+            sourceFile.inputStream().use { input ->
+                FileOutputStream(dest).use { output -> input.copyTo(output) }
+            }
+            dest.absolutePath
+        } catch (_: Exception) {
+            null
+        }
+    }
+
     private fun loadHeroPath(key: String): String? {
         val raw = prefs.getString(key, null) ?: return null
         val file = File(raw)

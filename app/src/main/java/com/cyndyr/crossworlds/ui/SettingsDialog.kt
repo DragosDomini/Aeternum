@@ -88,8 +88,11 @@ internal class SettingsDialog(
     private val fonts: CwFonts,
     initialSettings: AppearanceSettings,
     private val hasApiKey: Boolean,
+    private val gameCount: Int,
     private val onPickBackgroundMedia: () -> Unit,
     private val onManageApiKey: () -> Unit,
+    private val onExportBackup: (draftSettings: AppearanceSettings) -> Unit,
+    private val onRestoreBackup: () -> Unit,
     private val onSave: (AppearanceSettings) -> Unit,
     private val onReset: () -> Unit,
     private val onDismissUnapplied: (draftMediaPath: String?) -> Unit
@@ -495,6 +498,97 @@ internal class SettingsDialog(
         )
         scrollContent.addView(
             apiSectionController.card,
+            LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply {
+                topMargin = 10.dp(context)
+            }
+        )
+
+        // --- Dropdown 4: Backup & restore ---
+        val backupSummary = TextView(context).apply {
+            text = context.getString(R.string.settings_backup_summary, gameCount)
+            typeface = fonts.bodyRegular
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 11.5f)
+            setTextColor(inkSecondary)
+            setPadding(0, 2.dp(context), 0, 0)
+        }
+        val backupBody = LinearLayout(context).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(12.dp(context), 10.dp(context), 12.dp(context), 12.dp(context))
+        }
+        backupBody.addView(TextView(context).apply {
+            text = context.getString(R.string.settings_backup_help)
+            typeface = fonts.bodyRegular
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f)
+            setTextColor(inkSecondary)
+            setLineSpacing(2f.dpF(context), 1.15f)
+            setPadding(2.dp(context), 0, 2.dp(context), 10.dp(context))
+        })
+        val backupBtnRow = LinearLayout(context).apply {
+            orientation = LinearLayout.HORIZONTAL
+        }
+        backupBtnRow.addView(
+            TextView(context).apply {
+                text = context.getString(R.string.settings_backup_export)
+                typeface = fonts.bodyBold
+                setTextSize(TypedValue.COMPLEX_UNIT_SP, 13f)
+                setTextColor(bg)
+                gravity = Gravity.CENTER
+                minHeight = 48.dp(context)
+                setPadding(14.dp(context), 0, 14.dp(context), 0)
+                isClickable = true
+                isFocusable = true
+                background = SurfaceStyle.ripple(
+                    context,
+                    accent,
+                    ContextCompat.getColor(context, R.color.cw_accent_bright),
+                    Color.TRANSPARENT,
+                    radiusDp = 10f
+                )
+                setOnClickListener {
+                    val snapshot = draft
+                    onExportBackup(snapshot)
+                }
+            },
+            LinearLayout.LayoutParams(0, 48.dp(context), 1f)
+        )
+        backupBtnRow.addView(
+            TextView(context).apply {
+                text = context.getString(R.string.settings_backup_restore)
+                typeface = fonts.bodyMedium
+                setTextSize(TypedValue.COMPLEX_UNIT_SP, 13f)
+                setTextColor(ink)
+                gravity = Gravity.CENTER
+                minHeight = 48.dp(context)
+                setPadding(16.dp(context), 0, 16.dp(context), 0)
+                isClickable = true
+                isFocusable = true
+                background = SurfaceStyle.ripple(context, surfaceRaised, pressed, border, radiusDp = 10f)
+                setOnClickListener {
+                    savedOrReset = true
+                    dlg.dismiss()
+                    onRestoreBackup()
+                }
+            },
+            LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, 48.dp(context)).apply {
+                marginStart = 8.dp(context)
+            }
+        )
+        backupBody.addView(backupBtnRow)
+
+        val backupSection = createDropdownSection(
+            title = context.getString(R.string.settings_section_backup),
+            summaryView = backupSummary,
+            trailingSwatch = null,
+            bodyContent = backupBody,
+            bgColor = bg,
+            borderColor = border,
+            rippleColor = pressed,
+            inkColor = ink,
+            chevronColor = inkSecondary,
+            initiallyExpanded = false
+        )
+        scrollContent.addView(
+            backupSection.card,
             LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply {
                 topMargin = 10.dp(context)
             }
@@ -933,13 +1027,6 @@ internal class SettingsDialog(
         root.addView(presetRow)
 
         return RgbaControls(root)
-    }
-
-    private fun sectionHeading(text: String, color: Int): TextView = TextView(context).apply {
-        this.text = text
-        typeface = fonts.bodyBold
-        setTextSize(TypedValue.COMPLEX_UNIT_SP, 14.5f)
-        setTextColor(color)
     }
 
     private fun modeTabButton(label: String, onClick: () -> Unit): TextView = TextView(context).apply {

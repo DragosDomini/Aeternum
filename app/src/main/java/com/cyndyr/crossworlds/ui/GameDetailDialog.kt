@@ -1,0 +1,343 @@
+package com.cyndyr.crossworlds.ui
+
+import android.app.Dialog
+import android.content.Context
+import android.graphics.BitmapFactory
+import android.graphics.Color
+import android.graphics.drawable.ColorDrawable
+import android.graphics.drawable.GradientDrawable
+import android.util.TypedValue
+import android.view.Gravity
+import android.view.View
+import android.view.ViewGroup
+import android.view.Window
+import android.widget.FrameLayout
+import android.widget.ImageView
+import android.widget.LinearLayout
+import android.widget.ScrollView
+import android.widget.TextView
+import androidx.core.content.ContextCompat
+import com.cyndyr.crossworlds.R
+import com.cyndyr.crossworlds.data.GameEngine
+import com.cyndyr.crossworlds.data.GameValidationInfo
+import com.cyndyr.crossworlds.data.ValidationStatus
+import java.io.File
+
+/**
+ * Clean inspection & launch sheet for any imported GameMaker or Unity game.
+ * Displays real inspected metadata and honest runtime availability status.
+ */
+internal class GameDetailDialog(
+    private val context: Context,
+    private val fonts: CwFonts,
+    private val game: GameEntry,
+    private val iconSpec: IconSpec,
+    private val heroBannerPath: String?,
+    private val validation: GameValidationInfo?,
+    private val accentColor: Int,
+    private val onLaunch: () -> String?,
+    private val onRescan: () -> Unit,
+    private val onEditIcon: () -> Unit,
+    private val onFetchArtwork: () -> Unit,
+    private val onRemove: () -> Unit
+) {
+    fun show() {
+        val dlg = Dialog(context).apply {
+            requestWindowFeature(Window.FEATURE_NO_TITLE)
+            window?.setBackgroundDrawable(ColorDrawable(Color.TRANSPARENT))
+        }
+
+        val surface = ContextCompat.getColor(context, R.color.cw_surface)
+        val surfaceRaised = ContextCompat.getColor(context, R.color.cw_surface_raised)
+        val bg = ContextCompat.getColor(context, R.color.cw_bg)
+        val border = ContextCompat.getColor(context, R.color.cw_border)
+        val pressed = ContextCompat.getColor(context, R.color.cw_surface_pressed)
+        val ink = ContextCompat.getColor(context, R.color.cw_ink)
+        val inkSecondary = ContextCompat.getColor(context, R.color.cw_ink_secondary)
+        val inkMuted = ContextCompat.getColor(context, R.color.cw_ink_muted)
+        val emerald = ContextCompat.getColor(context, R.color.cw_emerald)
+
+        val resolvedEngine = validation?.engine?.takeIf { it != GameEngine.UNKNOWN } ?: game.engine
+        val isVerified = validation?.status?.isVerified == true
+
+        val outer = FrameLayout(context).apply {
+            setPadding(16.dp(context), 24.dp(context), 16.dp(context), 24.dp(context))
+        }
+
+        val card = LinearLayout(context).apply {
+            orientation = LinearLayout.VERTICAL
+            background = SurfaceStyle.rounded(context, surface, border, 1f, radiusDp = 18f)
+            clipToOutline = true
+        }
+
+        // Optional hero banner header
+        val headerFrame = FrameLayout(context)
+        val heroBitmap = heroBannerPath?.takeIf { File(it).exists() }?.let { BitmapFactory.decodeFile(it) }
+        if (heroBitmap != null) {
+            headerFrame.addView(
+                ImageView(context).apply {
+                    setImageBitmap(heroBitmap)
+                    scaleType = ImageView.ScaleType.CENTER_CROP
+                    alpha = 0.6f
+                    importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
+                },
+                FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT)
+            )
+            headerFrame.addView(
+                View(context).apply {
+                    background = GradientDrawable(
+                        GradientDrawable.Orientation.TOP_BOTTOM,
+                        intArrayOf(0x660E1015.toInt(), surface)
+                    )
+                },
+                FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT)
+            )
+        }
+
+        val headerRow = LinearLayout(context).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            setPadding(18.dp(context), if (heroBitmap != null) 28.dp(context) else 18.dp(context), 18.dp(context), 14.dp(context))
+        }
+        val iconTile = FrameLayout(context).apply {
+            background = SurfaceStyle.rounded(context, surfaceRaised, border, 1f, radiusDp = 12f)
+            clipToOutline = true
+            val img = ImageView(context).apply {
+                importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
+            }
+            iconSpec.applyTo(img, padPx = 11.dp(context))
+            addView(img, FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT))
+        }
+        headerRow.addView(iconTile, LinearLayout.LayoutParams(56.dp(context), 56.dp(context)))
+
+        val titleCol = LinearLayout(context).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(14.dp(context), 0, 0, 0)
+        }
+        titleCol.addView(TextView(context).apply {
+            text = game.title
+            typeface = fonts.bodyBold
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 17f)
+            setTextColor(ink)
+            maxLines = 2
+        })
+        val subText = buildList {
+            add(
+                when (resolvedEngine) {
+                    GameEngine.GAMEMAKER -> context.getString(R.string.engine_gamemaker)
+                    GameEngine.UNITY -> context.getString(R.string.engine_unity)
+                    GameEngine.UNKNOWN -> context.getString(R.string.engine_unknown)
+                }
+            )
+            validation?.developer?.let { add(it) }
+        }.joinToString(" · ")
+        titleCol.addView(TextView(context).apply {
+            text = subText
+            typeface = fonts.bodyMedium
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 12.5f)
+            setTextColor(if (isVerified) emerald else accentColor)
+            setPadding(0, 2.dp(context), 0, 0)
+        })
+        headerRow.addView(titleCol, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
+        headerFrame.addView(headerRow, FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.WRAP_CONTENT))
+        card.addView(headerFrame)
+
+        // Body content
+        val body = LinearLayout(context).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(18.dp(context), 4.dp(context), 18.dp(context), 16.dp(context))
+        }
+
+        // Metadata box
+        val metaBox = LinearLayout(context).apply {
+            orientation = LinearLayout.VERTICAL
+            background = SurfaceStyle.rounded(context, bg, border, 1f, radiusDp = 12f)
+            setPadding(14.dp(context), 10.dp(context), 14.dp(context), 10.dp(context))
+        }
+
+        val statusLabel = when (validation?.status) {
+            ValidationStatus.VALID_GAMEMAKER, ValidationStatus.VALID_UNITY -> context.getString(R.string.detail_status_ready)
+            ValidationStatus.MISSING_DATA_FILE -> context.getString(R.string.detail_status_missing)
+            ValidationStatus.INVALID_CONTAINER -> context.getString(R.string.detail_status_invalid)
+            ValidationStatus.UNREADABLE, null -> context.getString(R.string.detail_status_unreadable)
+        }
+        addMetaRow(metaBox, context.getString(R.string.detail_label_status), statusLabel, inkMuted, if (isVerified) emerald else ink)
+        validation?.dataFileName?.let {
+            addMetaRow(metaBox, context.getString(R.string.detail_label_data), it, inkMuted, inkSecondary)
+        }
+        if (resolvedEngine == GameEngine.GAMEMAKER) {
+            validation?.bytecodeVersion?.let {
+                addMetaRow(metaBox, context.getString(R.string.detail_label_version), "Bytecode v$it", inkMuted, inkSecondary)
+            }
+            validation?.windowSize?.let {
+                addMetaRow(metaBox, context.getString(R.string.detail_label_display), it, inkMuted, inkSecondary)
+            }
+            val extras = buildList {
+                if (validation?.hasCode == true) add("CODE")
+                if (validation?.hasTextures == true) add("TXTR")
+                if ((validation?.audioGroupCount ?: 0) > 0) add("${validation?.audioGroupCount} audio grp")
+            }
+            if (extras.isNotEmpty()) {
+                addMetaRow(metaBox, context.getString(R.string.detail_label_extras), extras.joinToString(", "), inkMuted, inkSecondary)
+            }
+        } else if (resolvedEngine == GameEngine.UNITY) {
+            validation?.engineVersion?.let {
+                addMetaRow(metaBox, context.getString(R.string.detail_label_version), "Unity $it", inkMuted, inkSecondary)
+            }
+            validation?.scriptingBackend?.let {
+                addMetaRow(metaBox, context.getString(R.string.detail_label_backend), it, inkMuted, inkSecondary)
+            }
+            if (validation?.hasStreamingAssets == true) {
+                addMetaRow(metaBox, context.getString(R.string.detail_label_extras), "StreamingAssets", inkMuted, inkSecondary)
+            }
+        }
+        body.addView(metaBox)
+
+        // Launch status message (shown honestly when user presses Launch)
+        val launchNotice = TextView(context).apply {
+            typeface = fonts.bodyRegular
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 12.5f)
+            setTextColor(inkSecondary)
+            setLineSpacing(2f.dpF(context), 1.15f)
+            background = SurfaceStyle.rounded(context, surfaceRaised, border, 1f, radiusDp = 10f)
+            setPadding(12.dp(context), 10.dp(context), 12.dp(context), 10.dp(context))
+            visibility = View.GONE
+        }
+        body.addView(
+            launchNotice,
+            LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply {
+                topMargin = 10.dp(context)
+            }
+        )
+
+        // Primary Launch button
+        body.addView(
+            TextView(context).apply {
+                text = context.getString(R.string.detail_btn_launch)
+                typeface = fonts.bodyBold
+                setTextSize(TypedValue.COMPLEX_UNIT_SP, 14f)
+                setTextColor(bg)
+                gravity = Gravity.CENTER
+                minHeight = 48.dp(context)
+                isClickable = true
+                isFocusable = true
+                background = SurfaceStyle.ripple(context, accentColor, ink, Color.TRANSPARENT, radiusDp = 12f)
+                setOnClickListener {
+                    val message = onLaunch()
+                    if (message != null) {
+                        launchNotice.text = message
+                        launchNotice.visibility = View.VISIBLE
+                    } else {
+                        dlg.dismiss()
+                    }
+                }
+            },
+            LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, 48.dp(context)).apply {
+                topMargin = 12.dp(context)
+            }
+        )
+
+        // Secondary action row: Re-scan / Edit icon / Artwork
+        val utilRow = LinearLayout(context).apply {
+            orientation = LinearLayout.HORIZONTAL
+            setPadding(0, 8.dp(context), 0, 0)
+        }
+        utilRow.addView(secondaryBtn(context.getString(R.string.detail_btn_rescan), surfaceRaised, pressed, border, ink) {
+            dlg.dismiss()
+            onRescan()
+        }, LinearLayout.LayoutParams(0, 48.dp(context), 1f))
+        utilRow.addView(secondaryBtn(context.getString(R.string.detail_btn_icon), surfaceRaised, pressed, border, ink) {
+            dlg.dismiss()
+            onEditIcon()
+        }, LinearLayout.LayoutParams(0, 48.dp(context), 1f).apply { marginStart = 8.dp(context) })
+        utilRow.addView(secondaryBtn(context.getString(R.string.detail_btn_art), surfaceRaised, pressed, border, ink) {
+            dlg.dismiss()
+            onFetchArtwork()
+        }, LinearLayout.LayoutParams(0, 48.dp(context), 1f).apply { marginStart = 8.dp(context) })
+        body.addView(utilRow)
+
+        // Bottom row: Remove / Close
+        val footerRow = LinearLayout(context).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            setPadding(0, 8.dp(context), 0, 0)
+        }
+        footerRow.addView(textBtn(context.getString(R.string.detail_btn_remove), Color.rgb(248, 113, 113), pressed) {
+            dlg.dismiss()
+            onRemove()
+        })
+        footerRow.addView(View(context), LinearLayout.LayoutParams(0, 1, 1f))
+        footerRow.addView(textBtn(context.getString(R.string.detail_btn_close), inkSecondary, pressed) {
+            dlg.dismiss()
+        })
+        body.addView(footerRow)
+
+        card.addView(ScrollView(context).apply {
+            isVerticalScrollBarEnabled = false
+            addView(body)
+        })
+
+        outer.addView(
+            card,
+            FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.WRAP_CONTENT, Gravity.CENTER)
+        )
+        dlg.setContentView(outer)
+        dlg.window?.setLayout(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT)
+        dlg.show()
+    }
+
+    private fun addMetaRow(parent: LinearLayout, label: String, value: String, labelColor: Int, valueColor: Int) {
+        val row = LinearLayout(context).apply {
+            orientation = LinearLayout.HORIZONTAL
+            setPadding(0, 3.dp(context), 0, 3.dp(context))
+        }
+        row.addView(
+            TextView(context).apply {
+                text = label
+                typeface = fonts.bodyRegular
+                setTextSize(TypedValue.COMPLEX_UNIT_SP, 12.5f)
+                setTextColor(labelColor)
+            },
+            LinearLayout.LayoutParams(92.dp(context), LinearLayout.LayoutParams.WRAP_CONTENT)
+        )
+        row.addView(
+            TextView(context).apply {
+                text = value
+                typeface = fonts.bodyMedium
+                setTextSize(TypedValue.COMPLEX_UNIT_SP, 12.5f)
+                setTextColor(valueColor)
+            },
+            LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
+        )
+        parent.addView(row)
+    }
+
+    private fun secondaryBtn(label: String, fill: Int, ripple: Int, border: Int, ink: Int, onClick: () -> Unit): TextView =
+        TextView(context).apply {
+            text = label
+            typeface = fonts.bodyMedium
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 12.5f)
+            setTextColor(ink)
+            gravity = Gravity.CENTER
+            minHeight = 48.dp(context)
+            isClickable = true
+            isFocusable = true
+            background = SurfaceStyle.ripple(context, fill, ripple, border, radiusDp = 10f)
+            setOnClickListener { onClick() }
+        }
+
+    private fun textBtn(label: String, color: Int, ripple: Int, onClick: () -> Unit): TextView =
+        TextView(context).apply {
+            text = label
+            typeface = fonts.bodyMedium
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 13.5f)
+            setTextColor(color)
+            gravity = Gravity.CENTER
+            minHeight = 48.dp(context)
+            setPadding(14.dp(context), 0, 14.dp(context), 0)
+            isClickable = true
+            isFocusable = true
+            background = SurfaceStyle.ripple(context, Color.TRANSPARENT, ripple, Color.TRANSPARENT, radiusDp = 10f)
+            setOnClickListener { onClick() }
+        }
+}

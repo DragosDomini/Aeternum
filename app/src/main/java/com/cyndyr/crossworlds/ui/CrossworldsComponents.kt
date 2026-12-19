@@ -17,6 +17,7 @@ import android.widget.LinearLayout
 import android.widget.TextView
 import androidx.core.content.ContextCompat
 import com.cyndyr.crossworlds.R
+import com.cyndyr.crossworlds.data.GameEngine
 import java.io.File
 
 internal data class ImportTarget(
@@ -24,12 +25,15 @@ internal data class ImportTarget(
     val metaRes: Int,
     val iconRes: Int,
     val storageTitle: String,
+    val engine: GameEngine = GameEngine.GAMEMAKER,
+    val autoName: Boolean = false,
     val accentLeft: Boolean
 )
 
 internal data class GameEntry(
     val title: String,
-    val uri: String
+    val uri: String,
+    val engine: GameEngine = GameEngine.GAMEMAKER
 )
 
 internal object CrossworldsComponents {
@@ -177,6 +181,8 @@ internal object CrossworldsComponents {
         heroBannerPath: String? = null,
         validationSummary: String? = null,
         validationOk: Boolean = false,
+        detectedEngine: GameEngine = game.engine,
+        onOpenDetails: () -> Unit,
         onCustomizeIcon: () -> Unit,
         onFetchArtwork: () -> Unit,
         onRemove: () -> Unit
@@ -194,8 +200,12 @@ internal object CrossworldsComponents {
             ?: context.getString(R.string.status_imported_folder_fallback)
 
         val cardFrame = FrameLayout(context).apply {
-            background = SurfaceStyle.rounded(context, surface, border, 1f, radiusDp = 14f)
+            isClickable = true
+            isFocusable = true
+            contentDescription = context.getString(R.string.cd_open_game_details, game.title)
+            background = SurfaceStyle.ripple(context, surface, pressed, border, radiusDp = 14f)
             clipToOutline = true
+            setOnClickListener { onOpenDetails() }
         }
 
         val heroBitmap = heroBannerPath?.takeIf { File(it).exists() }?.let {
@@ -281,8 +291,14 @@ internal object CrossworldsComponents {
                 ellipsize = TextUtils.TruncateAt.MIDDLE
                 setPadding(0, 1.dp(context), 0, 0)
             })
+            val statusLabel = when {
+                validationOk && detectedEngine == GameEngine.UNITY -> context.getString(R.string.status_verified_unity)
+                validationOk && detectedEngine == GameEngine.GAMEMAKER -> context.getString(R.string.status_verified_gm)
+                validationSummary != null -> context.getString(R.string.status_needs_check)
+                else -> context.getString(R.string.status_imported_pending)
+            }
             infoCol.addView(TextView(context).apply {
-                text = context.getString(R.string.status_imported_pending)
+                text = statusLabel
                 typeface = fonts.bodyMedium
                 setTextSize(TypedValue.COMPLEX_UNIT_SP, 11.5f)
                 setTextColor(if (validationOk) emerald else accentColor)

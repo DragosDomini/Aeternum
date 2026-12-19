@@ -181,6 +181,25 @@ internal class AppearanceStore(private val context: Context) {
         }
     }
 
+    fun copyMediaFileIntoStore(sourceFile: File, extension: String): String? {
+        return try {
+            if (!sourceFile.exists() || sourceFile.length() > MAX_GIF_BYTES) return null
+            val safeExt = when (extension.lowercase()) {
+                "gif" -> "gif"
+                "webp" -> "webp"
+                "jpg", "jpeg" -> "jpg"
+                else -> "png"
+            }
+            val dest = File(mediaDir, "bg_${System.currentTimeMillis()}_${System.nanoTime() % 10000}.$safeExt")
+            sourceFile.inputStream().use { input ->
+                FileOutputStream(dest).use { output -> input.copyTo(output) }
+            }
+            dest.absolutePath
+        } catch (_: Exception) {
+            null
+        }
+    }
+
     private fun hasWebpAnimationChunk(bytes: ByteArray): Boolean {
         val marker = byteArrayOf('A'.code.toByte(), 'N'.code.toByte(), 'I'.code.toByte(), 'M'.code.toByte())
         outer@ for (i in 0..(bytes.size - marker.size).coerceAtMost(256)) {
