@@ -29,9 +29,12 @@ internal object CrossworldsHeroBuilder {
         context: Context,
         fonts: CwFonts,
         heroIconSpec: IconSpec,
+        accentColor: Int,
         heroBannerPath: String? = null,
+        hasAppBackgroundMedia: Boolean = false,
         onCustomizeHeroIcon: () -> Unit,
-        onFetchHeroArtwork: () -> Unit
+        onFetchHeroArtwork: () -> Unit,
+        onOpenSettings: () -> Unit
     ): View {
         val bg = ContextCompat.getColor(context, R.color.cw_bg)
         val surface = ContextCompat.getColor(context, R.color.cw_surface)
@@ -39,7 +42,6 @@ internal object CrossworldsHeroBuilder {
         val pressed = ContextCompat.getColor(context, R.color.cw_surface_pressed)
         val ink = ContextCompat.getColor(context, R.color.cw_ink)
         val inkSecondary = ContextCompat.getColor(context, R.color.cw_ink_secondary)
-        val tintColor = IconCatalog.parseColorSafe(heroIconSpec.tintHex)
 
         val wrapper = FrameLayout(context)
 
@@ -63,7 +65,11 @@ internal object CrossworldsHeroBuilder {
                 View(context).apply {
                     background = GradientDrawable(
                         GradientDrawable.Orientation.TOP_BOTTOM,
-                        intArrayOf(0x550E1015.toInt(), 0xB80E1015.toInt(), bg)
+                        intArrayOf(
+                            0x550E1015.toInt(),
+                            0xB80E1015.toInt(),
+                            if (hasAppBackgroundMedia) Color.TRANSPARENT else bg
+                        )
                     )
                 },
                 FrameLayout.LayoutParams(
@@ -76,10 +82,10 @@ internal object CrossworldsHeroBuilder {
         val content = LinearLayout(context).apply {
             orientation = LinearLayout.VERTICAL
             val topPad = if (heroBitmap != null) 44.dp(context) else 28.dp(context)
-            setPadding(20.dp(context), topPad, 20.dp(context), 20.dp(context))
+            setPadding(20.dp(context), topPad, 12.dp(context), 20.dp(context))
         }
 
-        // Row: Emblem + Orbitron wordmark + quiet artwork button
+        // Row: Emblem + Orbitron wordmark + quiet artwork & settings buttons
         val topRow = LinearLayout(context).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
@@ -109,7 +115,7 @@ internal object CrossworldsHeroBuilder {
 
         val titleCol = LinearLayout(context).apply {
             orientation = LinearLayout.VERTICAL
-            setPadding(14.dp(context), 0, 8.dp(context), 0)
+            setPadding(14.dp(context), 0, 4.dp(context), 0)
         }
 
         val p1 = context.getString(R.string.logo_word_primary)
@@ -119,7 +125,7 @@ internal object CrossworldsHeroBuilder {
             setSpan(ForegroundColorSpan(ink), 0, p1.length, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
             val s = length
             append(p2)
-            setSpan(ForegroundColorSpan(tintColor), s, length, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+            setSpan(ForegroundColorSpan(accentColor), s, length, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
         }
 
         titleCol.addView(TextView(context).apply {
@@ -152,6 +158,26 @@ internal object CrossworldsHeroBuilder {
                 addView(
                     ImageView(context).apply {
                         setImageResource(R.drawable.ic_photo)
+                        setColorFilter(inkSecondary, PorterDuff.Mode.SRC_IN)
+                        importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
+                    },
+                    FrameLayout.LayoutParams(20.dp(context), 20.dp(context), Gravity.CENTER)
+                )
+            },
+            LinearLayout.LayoutParams(48.dp(context), 48.dp(context))
+        )
+
+        // Quiet 48dp settings button
+        topRow.addView(
+            FrameLayout(context).apply {
+                isClickable = true
+                isFocusable = true
+                contentDescription = context.getString(R.string.cd_open_settings)
+                background = SurfaceStyle.circleRipple(context, pressed, Color.TRANSPARENT)
+                setOnClickListener { onOpenSettings() }
+                addView(
+                    ImageView(context).apply {
+                        setImageResource(R.drawable.ic_settings)
                         setColorFilter(inkSecondary, PorterDuff.Mode.SRC_IN)
                         importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
                     },

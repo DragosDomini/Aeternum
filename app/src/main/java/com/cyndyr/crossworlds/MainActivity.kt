@@ -21,7 +21,13 @@ import androidx.core.content.ContextCompat
 import com.cyndyr.crossworlds.data.GameDataInspector
 import com.cyndyr.crossworlds.data.GameValidationInfo
 import com.cyndyr.crossworlds.data.ValidationStatus
+import android.graphics.Color
+import android.graphics.drawable.ColorDrawable
+import android.widget.ImageView
 import com.cyndyr.crossworlds.ui.ApiKeyStore
+import com.cyndyr.crossworlds.ui.AppearanceMedia
+import com.cyndyr.crossworlds.ui.AppearanceStore
+import com.cyndyr.crossworlds.ui.BackgroundMode
 import com.cyndyr.crossworlds.ui.CrossworldsComponents
 import com.cyndyr.crossworlds.ui.CrossworldsHeroBuilder
 import com.cyndyr.crossworlds.ui.CwFonts
@@ -29,6 +35,7 @@ import com.cyndyr.crossworlds.ui.GameEntry
 import com.cyndyr.crossworlds.ui.IconEditorDialog
 import com.cyndyr.crossworlds.ui.IconStore
 import com.cyndyr.crossworlds.ui.ImportTarget
+import com.cyndyr.crossworlds.ui.SettingsDialog
 import com.cyndyr.crossworlds.ui.SgdbAssetType
 import com.cyndyr.crossworlds.ui.SteamGridDbDialog
 import com.cyndyr.crossworlds.ui.dp
@@ -44,10 +51,12 @@ class MainActivity : ComponentActivity() {
     private lateinit var fonts: CwFonts
     private lateinit var iconStore: IconStore
     private lateinit var apiKeyStore: ApiKeyStore
+    private lateinit var appearanceStore: AppearanceStore
     private lateinit var rootContent: LinearLayout
 
     private val ioExecutor = Executors.newFixedThreadPool(3)
     private var activeIconEditor: IconEditorDialog? = null
+    private var activeSettingsDialog: SettingsDialog? = null
     private var pendingPhotoTargetTag: String = IconStore.KEY_HERO
 
     private val preferences by lazy {
@@ -97,6 +106,16 @@ class MainActivity : ComponentActivity() {
             }
         }
 
+    // Zero-permission Android Photo Picker for background images and animated GIFs
+    private val bgMediaPicker =
+        registerForActivityResult(
+            ActivityResultContracts.PickVisualMedia()
+        ) { uri ->
+            uri?.let { selected ->
+                handleBackgroundMediaPicked(selected)
+            }
+        }
+
     private external fun nativeRuntimeVersion(): String
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -106,6 +125,7 @@ class MainActivity : ComponentActivity() {
         fonts = CwFonts(this)
         iconStore = IconStore(this)
         apiKeyStore = ApiKeyStore(this)
+        appearanceStore = AppearanceStore(this)
 
         nativeBridgeLoaded = try {
             System.loadLibrary("crossworlds")
@@ -367,19 +387,122 @@ class MainActivity : ComponentActivity() {
         }
     }
 
+    private fun openSettingsDialog() {
+        val dlg = SettingsDialog(
+            context = this,
+            fonts = fonts,
+            initialSettings = appearanceStore.load(),
+            hasApiKey = apiKeyStore.hasSteamGridDbKey(),
+            onPickBackgroundMedia = {
+                bgMediaPicker.launch(
+                    PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)
+                )
+            },
+            onManageApiKey = {
+                openSteamGridDbForHero(SgdbAssetType.HERO)
+            },
+            onSave = { updated ->
+                appearanceStore.save(updated)
+                buildInterface(animateIn = false)
+                Toast.makeText(this, getString(R.string.toast_settings_saved), Toast.LENGTH_SHORT).show()
+            },
+            onReset = {
+                appearanceStore.reset()
+                buildInterface(animateIn = false)
+                Toast.makeText(this, getString(R.string.toast_settings_reset), Toast.LENGTH_SHORT).show()
+            },
+            onDismissUnapplied = { draftPath ->
+                appearanceStore.deleteUnusedTemp(draftPath, appearanceStore.load())
+            }
+        )
+        activeSettingsDialog = dlg
+        dlg.show()
+    }
+
+    private fun handleBackgroundMediaPicked(uri: Uri) {
+        ioExecutor.execute {
+            val result = appearanceStore.importBackgroundMedia(uri)
+            runOnUiThread {
+                if (isFinishing || isDestroyed) {
+                    if (result != null) {
+                        appearanceStore.deleteUnusedTemp(result.first, appearanceStore.load())
+                    }
+                    return@runOnUiThread
+                }
+                if (result == null) {
+                    Toast.makeText(
+                        this,
+                        getString(R.string.toast_bg_load_failed),
+                        Toast.LENGTH_SHORT
+                    ).show()
+                } else if (activeSettingsDialog?.isShowing() == true) {
+                    activeSettingsDialog?.updateDraftMedia(result.first, result.second)
+                } else {
+                    appearanceStore.deleteUnusedTemp(result.first, appearanceStore.load())
+                }
+            }
+        }
+    }
+
     private fun buildInterface(animateIn: Boolean) {
-        val bgColor = ContextCompat.getColor(this, R.color.cw_bg)
+        val baseBgColor = ContextCompat.getColor(this, R.color.cw_bg)
         val inkMuted = ContextCompat.getColor(this, R.color.cw_ink_muted)
+        val appearance = appearanceStore.load()
+
+        window.setBackgroundDrawable(ColorDrawable(baseBgColor))
+
+        val rootFrame = FrameLayout(this).apply {
+            setBackgroundColor(baseBgColor)
+        }
+
+        val mediaPath = appearance.bgMediaPath
+        var renderedMediaBg = false
+        if (appearance.bgMode == BackgroundMode.MEDIA && !mediaPath.isNullOrBlank()) {
+            val bgImage = ImageView(this).apply {
+                scaleType = ImageView.ScaleType.CENTER_CROP
+                importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
+            }
+            if (AppearanceMedia.renderBackgroundMedia(bgImage, mediaPath, appearance.bgMediaIsGif)) {
+                renderedMediaBg = true
+                rootFrame.addView(
+                    bgImage,
+                    FrameLayout.LayoutParams(
+                        FrameLayout.LayoutParams.MATCH_PARENT,
+                        FrameLayout.LayoutParams.MATCH_PARENT
+                    )
+                )
+                rootFrame.addView(
+                    View(this).apply {
+                        setBackgroundColor(Color.argb(appearance.bgDimAlpha, 14, 16, 21))
+                    },
+                    FrameLayout.LayoutParams(
+                        FrameLayout.LayoutParams.MATCH_PARENT,
+                        FrameLayout.LayoutParams.MATCH_PARENT
+                    )
+                )
+            }
+        }
+        if (!renderedMediaBg) {
+            rootFrame.addView(
+                View(this).apply {
+                    setBackgroundColor(appearance.bgColor)
+                },
+                FrameLayout.LayoutParams(
+                    FrameLayout.LayoutParams.MATCH_PARENT,
+                    FrameLayout.LayoutParams.MATCH_PARENT
+                )
+            )
+        }
 
         val scroll = ScrollView(this).apply {
-            setBackgroundColor(bgColor)
+            setBackgroundColor(Color.TRANSPARENT)
             isFillViewport = true
             isVerticalScrollBarEnabled = false
             clipToPadding = false
         }
 
         val centerFrame = FrameLayout(this).apply {
-            setBackgroundColor(bgColor)
+            setBackgroundColor(Color.TRANSPARENT)
         }
 
         rootContent = LinearLayout(this).apply {
@@ -392,9 +515,12 @@ class MainActivity : ComponentActivity() {
                 context = this,
                 fonts = fonts,
                 heroIconSpec = heroIconSpec,
+                accentColor = appearance.accentColor,
                 heroBannerPath = iconStore.getAppHeroBanner(),
+                hasAppBackgroundMedia = renderedMediaBg,
                 onCustomizeHeroIcon = { openHeroIconEditor() },
-                onFetchHeroArtwork = { openSteamGridDbForHero(SgdbAssetType.HERO) }
+                onFetchHeroArtwork = { openSteamGridDbForHero(SgdbAssetType.HERO) },
+                onOpenSettings = { openSettingsDialog() }
             ),
             LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.MATCH_PARENT,
@@ -436,6 +562,7 @@ class MainActivity : ComponentActivity() {
                     context = this,
                     fonts = fonts,
                     target = target,
+                    accentColor = appearance.accentColor,
                     onClick = { chooseGame(target.storageTitle) }
                 ),
                 LinearLayout.LayoutParams(
@@ -478,6 +605,7 @@ class MainActivity : ComponentActivity() {
                         index = idx,
                         game = game,
                         iconSpec = iconStore.getGameIcon(game.uri, game.title),
+                        accentColor = appearance.accentColor,
                         heroBannerPath = iconStore.getGameHeroBanner(game.uri),
                         validationSummary = validation?.summary,
                         validationOk = validation?.status == ValidationStatus.VALID_GAMEMAKER,
@@ -548,7 +676,14 @@ class MainActivity : ComponentActivity() {
 
         scroll.addView(centerFrame)
         applySystemBarInsets(scroll)
-        setContentView(scroll)
+        rootFrame.addView(
+            scroll,
+            FrameLayout.LayoutParams(
+                FrameLayout.LayoutParams.MATCH_PARENT,
+                FrameLayout.LayoutParams.MATCH_PARENT
+            )
+        )
+        setContentView(rootFrame)
 
         if (animateIn) {
             rootContent.alpha = 0f

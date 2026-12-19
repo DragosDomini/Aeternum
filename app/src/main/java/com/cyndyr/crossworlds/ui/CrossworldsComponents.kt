@@ -74,6 +74,7 @@ internal object CrossworldsComponents {
         context: Context,
         fonts: CwFonts,
         target: ImportTarget,
+        accentColor: Int,
         onClick: () -> Unit
     ): View {
         val surface = ContextCompat.getColor(context, R.color.cw_surface)
@@ -82,7 +83,6 @@ internal object CrossworldsComponents {
         val pressed = ContextCompat.getColor(context, R.color.cw_surface_pressed)
         val ink = ContextCompat.getColor(context, R.color.cw_ink)
         val inkSecondary = ContextCompat.getColor(context, R.color.cw_ink_secondary)
-        val accent = ContextCompat.getColor(context, R.color.cw_accent)
 
         val titleText = context.getString(target.titleRes)
 
@@ -132,7 +132,7 @@ internal object CrossworldsComponents {
                 text = context.getString(R.string.import_action_label)
                 typeface = fonts.bodyMedium
                 setTextSize(TypedValue.COMPLEX_UNIT_SP, 13f)
-                setTextColor(if (target.accentLeft) accent else inkSecondary)
+                setTextColor(if (target.accentLeft) accentColor else inkSecondary)
             })
         }
     }
@@ -173,6 +173,7 @@ internal object CrossworldsComponents {
         index: Int,
         game: GameEntry,
         iconSpec: IconSpec,
+        accentColor: Int,
         heroBannerPath: String? = null,
         validationSummary: String? = null,
         validationOk: Boolean = false,
@@ -184,7 +185,6 @@ internal object CrossworldsComponents {
         val surfaceRaised = ContextCompat.getColor(context, R.color.cw_surface_raised)
         val border = ContextCompat.getColor(context, R.color.cw_border)
         val pressed = ContextCompat.getColor(context, R.color.cw_surface_pressed)
-        val tintColor = IconCatalog.parseColorSafe(iconSpec.tintHex)
         val emerald = ContextCompat.getColor(context, R.color.cw_emerald)
         val ink = ContextCompat.getColor(context, R.color.cw_ink)
         val inkSecondary = ContextCompat.getColor(context, R.color.cw_ink_secondary)
@@ -285,7 +285,7 @@ internal object CrossworldsComponents {
                 text = context.getString(R.string.status_imported_pending)
                 typeface = fonts.bodyMedium
                 setTextSize(TypedValue.COMPLEX_UNIT_SP, 11.5f)
-                setTextColor(if (validationOk) emerald else tintColor)
+                setTextColor(if (validationOk) emerald else accentColor)
                 setPadding(0, 3.dp(context), 0, 0)
             })
             addView(infoCol, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
