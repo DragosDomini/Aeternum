@@ -22,6 +22,12 @@
 
         </activity>
 
+        <activity
+            android:name="com.cyndyr.crossworlds.runtime.GameRuntimeActivity"
+            android:configChanges="orientation|screenSize|screenLayout|keyboardHidden|keyboard"
+            android:theme="@style/AppTheme"
+            android:exported="false" />
+
     </application>
 
 </manifest>

@@ -344,10 +344,16 @@ class MainActivity : ComponentActivity() {
             accentColor = appearance.accentColor,
             onLaunch = {
                 val engine = validation?.engine?.takeIf { it != GameEngine.UNKNOWN } ?: game.engine
-                when {
-                    validation?.status?.isVerified != true -> getString(R.string.detail_launch_invalid)
-                    engine == GameEngine.UNITY -> getString(R.string.detail_launch_unity_unavailable)
-                    else -> getString(R.string.detail_launch_gm_unavailable)
+                if (validation?.status?.isVerified == true) {
+                    val intent = Intent(this, com.cyndyr.crossworlds.runtime.GameRuntimeActivity::class.java).apply {
+                        putExtra(com.cyndyr.crossworlds.runtime.GameRuntimeActivity.EXTRA_GAME_URI, game.uri)
+                        putExtra(com.cyndyr.crossworlds.runtime.GameRuntimeActivity.EXTRA_GAME_TITLE, game.title)
+                        putExtra(com.cyndyr.crossworlds.runtime.GameRuntimeActivity.EXTRA_GAME_ENGINE, engine.storageKey)
+                    }
+                    startActivity(intent)
+                    null
+                } else {
+                    getString(R.string.detail_launch_invalid)
                 }
             },
             onRescan = { inspectGameAsync(game, showRescanToast = true) },

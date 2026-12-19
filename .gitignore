@@ -1,0 +1,23 @@
+# Built application files
+*.apk
+*.ap_
+*.aab
+
+# JVM target and build caches
+.gradle/
+.kotlin/
+build/
+app/build/
+.build-outputs/
+
+# Local configuration files
+local.properties
+debug.keystore
+*.jks
+*.keystore
+
+# IDE files
+.idea/
+.vscode/
+*.iml
+.DS_Store

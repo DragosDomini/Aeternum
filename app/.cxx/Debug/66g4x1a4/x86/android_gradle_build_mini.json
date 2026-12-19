@@ -1,0 +1,27 @@
+{
+  "buildFiles": [
+    "/app/applet/app/src/main/cpp/CMakeLists.txt"
+  ],
+  "cleanCommandsComponents": [
+    [
+      "/opt/android/sdk/cmake/3.22.1/bin/ninja",
+      "-C",
+      "/app/applet/app/.cxx/Debug/66g4x1a4/x86",
+      "clean"
+    ]
+  ],
+  "buildTargetsCommandComponents": [
+    "/opt/android/sdk/cmake/3.22.1/bin/ninja",
+    "-C",
+    "/app/applet/app/.cxx/Debug/66g4x1a4/x86",
+    "{LIST_OF_TARGETS_TO_BUILD}"
+  ],
+  "libraries": {
+    "crossworlds::@6890427a1f51a3e7e1df": {
+      "artifactName": "crossworlds",
+      "abi": "x86",
+      "output": "/app/applet/app/build/intermediates/cxx/Debug/66g4x1a4/obj/x86/libcrossworlds.so",
+      "runtimeFiles": []
+    }
+  }
+}

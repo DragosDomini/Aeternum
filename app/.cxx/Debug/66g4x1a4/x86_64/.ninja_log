@@ -1,0 +1,5 @@
+# ninja log v5
+20	54	1797694559722367160	/app/applet/app/build/intermediates/cxx/Debug/66g4x1a4/obj/x86_64/libcrossworlds.so	29cc08e05fec70e9
+0	456	1797694413772328942	CMakeFiles/crossworlds.dir/native-lib.cpp.o	1f36deb6e42bfc30
+48	594	1797694630835078202	CMakeFiles/crossworlds.dir/native-lib.cpp.o	1f36deb6e42bfc30
+595	627	1797694630867639594	/app/applet/app/build/intermediates/cxx/Debug/66g4x1a4/obj/x86_64/libcrossworlds.so	d7e5017b934fae52
