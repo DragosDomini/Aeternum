@@ -20,10 +20,8 @@ import androidx.core.content.ContextCompat
 import com.cyndyr.crossworlds.R
 
 /**
- * Chamfered dark hardware modal for customizing hero and per-game icons:
- * - 9 built-in geometric vector emblems (plus orbital portal emblem)
- * - 6 restrained hardware accent tint swatches
- * - Custom photo import via zero-permission Android Photo Picker
+ * Clean dark modal dialog for customizing hero and per-game icons:
+ * presets, color tints, gallery upload, and SteamGridDB artwork browser.
  */
 internal class IconEditorDialog(
     private val context: Context,
@@ -31,6 +29,7 @@ internal class IconEditorDialog(
     private val subjectTitle: String,
     private val initialSpec: IconSpec,
     private val onPickPhoto: (currentDraft: IconSpec) -> Unit,
+    private val onFetchSteamGridDb: () -> Unit,
     private val onApply: (IconSpec) -> Unit,
     private val onReset: () -> Unit
 ) {
@@ -52,7 +51,6 @@ internal class IconEditorDialog(
         val surface = ContextCompat.getColor(context, R.color.cw_surface)
         val surfaceRaised = ContextCompat.getColor(context, R.color.cw_surface_raised)
         val border = ContextCompat.getColor(context, R.color.cw_border)
-        val borderStrong = ContextCompat.getColor(context, R.color.cw_border_strong)
         val pressed = ContextCompat.getColor(context, R.color.cw_surface_pressed)
         val accent = ContextCompat.getColor(context, R.color.cw_accent)
         val ink = ContextCompat.getColor(context, R.color.cw_ink)
@@ -60,61 +58,40 @@ internal class IconEditorDialog(
         val inkMuted = ContextCompat.getColor(context, R.color.cw_ink_muted)
 
         val outer = FrameLayout(context).apply {
-            setPadding(18.dp(context), 18.dp(context), 18.dp(context), 18.dp(context))
+            setPadding(20.dp(context), 20.dp(context), 20.dp(context), 20.dp(context))
         }
 
         val card = LinearLayout(context).apply {
             orientation = LinearLayout.VERTICAL
-            background = ChamferedDrawable(
-                fillColor = surface,
-                strokeColor = borderStrong,
-                strokeWidthPx = 1.2f.dpF(context),
-                cutTopRightPx = 14f.dpF(context),
-                cutBottomLeftPx = 12f.dpF(context),
-                leftAccentColor = accent,
-                leftAccentWidthPx = 3f.dpF(context)
-            )
-            setPadding(20.dp(context), 18.dp(context), 20.dp(context), 18.dp(context))
+            background = SurfaceStyle.rounded(context, surface, border, 1f, radiusDp = 18f)
+            setPadding(20.dp(context), 20.dp(context), 20.dp(context), 16.dp(context))
         }
 
         // Header
         card.addView(TextView(context).apply {
             text = context.getString(R.string.icon_editor_title)
-            typeface = fonts.orbitronBold
-            setTextSize(TypedValue.COMPLEX_UNIT_SP, 15f)
+            typeface = fonts.bodyBold
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 18f)
             setTextColor(ink)
-            letterSpacing = 0.08f
         })
         card.addView(TextView(context).apply {
-            text = subjectTitle.uppercase()
-            typeface = fonts.monoRegular
-            setTextSize(TypedValue.COMPLEX_UNIT_SP, 10f)
-            setTextColor(accent)
-            letterSpacing = 0.12f
-            setPadding(0, 2.dp(context), 0, 14.dp(context))
+            text = subjectTitle
+            typeface = fonts.bodyRegular
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 13f)
+            setTextColor(inkSecondary)
+            setPadding(0, 2.dp(context), 0, 16.dp(context))
         })
 
-        // Live preview tile row
+        // Preview + source buttons
         val previewRow = LinearLayout(context).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
-            background = ChamferedDrawable(
-                fillColor = ContextCompat.getColor(context, R.color.cw_bg),
-                strokeColor = border,
-                strokeWidthPx = 1f.dpF(context),
-                cutTopRightPx = 8f.dpF(context),
-                cutBottomLeftPx = 6f.dpF(context)
-            )
-            setPadding(12.dp(context), 12.dp(context), 12.dp(context), 12.dp(context))
+            setPadding(0, 0, 0, 16.dp(context))
         }
 
         val previewFrame = FrameLayout(context).apply {
-            background = ChamferedDrawable(
-                fillColor = surfaceRaised,
-                strokeColor = accent,
-                strokeWidthPx = 1.2f.dpF(context),
-                cutTopRightPx = 8f.dpF(context)
-            )
+            background = SurfaceStyle.rounded(context, surfaceRaised, border, 1f, radiusDp = 14f)
+            clipToOutline = true
         }
         previewBorderView = previewFrame
 
@@ -127,79 +104,69 @@ internal class IconEditorDialog(
                 FrameLayout.LayoutParams.MATCH_PARENT
             )
         )
-        previewRow.addView(previewFrame, LinearLayout.LayoutParams(64.dp(context), 64.dp(context)))
+        previewRow.addView(previewFrame, LinearLayout.LayoutParams(68.dp(context), 68.dp(context)))
 
         val previewMeta = LinearLayout(context).apply {
             orientation = LinearLayout.VERTICAL
             setPadding(14.dp(context), 0, 0, 0)
         }
         val statusView = TextView(context).apply {
-            typeface = fonts.orbitronSemi
-            setTextSize(TypedValue.COMPLEX_UNIT_SP, 11f)
+            typeface = fonts.bodyMedium
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 13f)
             setTextColor(ink)
-            letterSpacing = 0.08f
         }
         photoStatusText = statusView
         previewMeta.addView(statusView)
 
-        // Photo Picker button (zero-permission)
-        val pickPhotoBtn = LinearLayout(context).apply {
+        val btnRow = LinearLayout(context).apply {
             orientation = LinearLayout.HORIZONTAL
-            gravity = Gravity.CENTER_VERTICAL
-            isClickable = true
-            isFocusable = true
-            minimumHeight = 48.dp(context)
-            setPadding(10.dp(context), 0, 12.dp(context), 0)
-            background = ChamferedDrawable.ripple(
-                context = context,
-                fillColor = surfaceRaised,
-                strokeColor = borderStrong,
-                rippleColor = pressed,
-                cutPx = 6f.dpF(context)
-            )
-            setOnClickListener {
-                onPickPhoto(draft)
-            }
-            addView(
-                ImageView(context).apply {
-                    setImageResource(R.drawable.ic_photo)
-                    setColorFilter(accent, PorterDuff.Mode.SRC_IN)
-                    importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
-                },
-                LinearLayout.LayoutParams(16.dp(context), 16.dp(context))
-            )
-            addView(TextView(context).apply {
-                text = context.getString(R.string.icon_editor_pick_photo)
-                typeface = fonts.monoBold
-                setTextSize(TypedValue.COMPLEX_UNIT_SP, 9f)
-                setTextColor(ink)
-                letterSpacing = 0.08f
-                setPadding(7.dp(context), 0, 0, 0)
-            })
+            setPadding(0, 8.dp(context), 0, 0)
         }
-        previewMeta.addView(
-            pickPhotoBtn,
+
+        btnRow.addView(actionChip(
+            label = context.getString(R.string.icon_editor_pick_photo),
+            fill = surfaceRaised,
+            stroke = border,
+            textColor = ink,
+            ripple = pressed
+        ) {
+            onPickPhoto(draft)
+        })
+
+        btnRow.addView(
+            actionChip(
+                label = context.getString(R.string.icon_editor_fetch_sgdb),
+                fill = ContextCompat.getColor(context, R.color.cw_accent_dim),
+                stroke = accent,
+                textColor = accent,
+                ripple = pressed
+            ) {
+                dlg.dismiss()
+                onFetchSteamGridDb()
+            }.apply {
+                contentDescription = context.getString(R.string.cd_fetch_sgdb)
+            },
             LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.WRAP_CONTENT,
                 LinearLayout.LayoutParams.WRAP_CONTENT
             ).apply {
-                topMargin = 8.dp(context)
+                marginStart = 8.dp(context)
             }
         )
+        previewMeta.addView(btnRow)
         previewRow.addView(previewMeta, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
         card.addView(previewRow)
 
-        // Scrollable controls for compact phones
         val scroll = ScrollView(context).apply {
             isVerticalScrollBarEnabled = false
         }
         val controls = LinearLayout(context).apply {
             orientation = LinearLayout.VERTICAL
-            setPadding(0, 14.dp(context), 0, 10.dp(context))
+            setPadding(0, 0, 0, 10.dp(context))
         }
 
-        // Section: Preset Glyphs (3 columns x 3 rows)
-        controls.addView(labelView(context.getString(R.string.icon_editor_label_preset), inkMuted))
+        // Preset glyphs (3x3)
+        controls.addView(sectionLabel(context.getString(R.string.icon_editor_label_preset), inkSecondary))
         IconCatalog.presets.chunked(3).forEachIndexed { rowIdx, chunk ->
             val row = LinearLayout(context).apply {
                 orientation = LinearLayout.HORIZONTAL
@@ -214,12 +181,7 @@ internal class IconEditorDialog(
                         draft = draft.copy(presetId = preset.id, customImagePath = null)
                         refreshSelection()
                     }
-                    val innerCol = LinearLayout(context).apply {
-                        orientation = LinearLayout.VERTICAL
-                        gravity = Gravity.CENTER
-                        setPadding(4.dp(context), 8.dp(context), 4.dp(context), 8.dp(context))
-                    }
-                    innerCol.addView(
+                    addView(
                         ImageView(context).apply {
                             setImageResource(preset.drawableRes)
                             if (preset.tintable) {
@@ -228,29 +190,13 @@ internal class IconEditorDialog(
                             scaleType = ImageView.ScaleType.FIT_CENTER
                             importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
                         },
-                        LinearLayout.LayoutParams(24.dp(context), 24.dp(context))
-                    )
-                    innerCol.addView(TextView(context).apply {
-                        text = preset.label
-                        typeface = fonts.monoMedium
-                        setTextSize(TypedValue.COMPLEX_UNIT_SP, 8f)
-                        setTextColor(inkSecondary)
-                        letterSpacing = 0.08f
-                        setPadding(0, 4.dp(context), 0, 0)
-                    })
-                    addView(
-                        innerCol,
-                        FrameLayout.LayoutParams(
-                            FrameLayout.LayoutParams.MATCH_PARENT,
-                            FrameLayout.LayoutParams.WRAP_CONTENT,
-                            Gravity.CENTER
-                        )
+                        FrameLayout.LayoutParams(26.dp(context), 26.dp(context), Gravity.CENTER)
                     )
                 }
                 presetTiles[preset.id] = tile
                 row.addView(
                     tile,
-                    LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f).apply {
+                    LinearLayout.LayoutParams(0, 56.dp(context), 1f).apply {
                         if (colIdx > 0) marginStart = 8.dp(context)
                     }
                 )
@@ -266,9 +212,9 @@ internal class IconEditorDialog(
             )
         }
 
-        // Section: Accent Tint Swatches (48dp touch targets!)
+        // Color swatches
         controls.addView(
-            labelView(context.getString(R.string.icon_editor_label_tint), inkMuted).apply {
+            sectionLabel(context.getString(R.string.icon_editor_label_tint), inkSecondary).apply {
                 setPadding(0, 16.dp(context), 0, 6.dp(context))
             }
         )
@@ -278,7 +224,7 @@ internal class IconEditorDialog(
         }
         IconCatalog.tints.forEach { tint ->
             val colorInt = IconCatalog.parseColorSafe(tint.hex)
-            val swatchHolder = FrameLayout(context).apply {
+            val holder = FrameLayout(context).apply {
                 isClickable = true
                 isFocusable = true
                 contentDescription = tint.label
@@ -286,22 +232,18 @@ internal class IconEditorDialog(
                     draft = draft.copy(tintHex = tint.hex)
                     refreshSelection()
                 }
-                val dot = View(context).apply {
-                    background = GradientDrawable().apply {
-                        shape = GradientDrawable.OVAL
-                        setColor(colorInt)
-                    }
-                }
                 addView(
-                    dot,
+                    View(context).apply {
+                        background = GradientDrawable().apply {
+                            shape = GradientDrawable.OVAL
+                            setColor(colorInt)
+                        }
+                    },
                     FrameLayout.LayoutParams(24.dp(context), 24.dp(context), Gravity.CENTER)
                 )
             }
-            tintSwatches[tint.hex] = swatchHolder
-            swatchRow.addView(
-                swatchHolder,
-                LinearLayout.LayoutParams(0, 48.dp(context), 1f)
-            )
+            tintSwatches[tint.hex] = holder
+            swatchRow.addView(holder, LinearLayout.LayoutParams(0, 48.dp(context), 1f))
         }
         controls.addView(swatchRow)
 
@@ -314,67 +256,40 @@ internal class IconEditorDialog(
             )
         )
 
-        // Bottom actions row
+        // Footer buttons
         val actions = LinearLayout(context).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
-            setPadding(0, 10.dp(context), 0, 0)
+            setPadding(0, 8.dp(context), 0, 0)
         }
 
-        val resetBtn = TextView(context).apply {
-            text = context.getString(R.string.icon_editor_reset)
-            typeface = fonts.monoBold
-            setTextSize(TypedValue.COMPLEX_UNIT_SP, 10f)
-            setTextColor(inkMuted)
-            letterSpacing = 0.08f
-            gravity = Gravity.CENTER
-            minHeight = 48.dp(context)
-            setPadding(10.dp(context), 0, 10.dp(context), 0)
-            isClickable = true
-            isFocusable = true
-            background = ChamferedDrawable.ripple(context, 0, 0, pressed, cutPx = 4f.dpF(context))
-            setOnClickListener {
-                onReset()
-                dlg.dismiss()
-            }
-        }
-        actions.addView(resetBtn)
+        actions.addView(textButton(context.getString(R.string.icon_editor_reset), inkMuted, pressed) {
+            onReset()
+            dlg.dismiss()
+        })
 
         actions.addView(View(context), LinearLayout.LayoutParams(0, 1, 1f))
 
-        val cancelBtn = TextView(context).apply {
-            text = context.getString(R.string.icon_editor_cancel)
-            typeface = fonts.monoBold
-            setTextSize(TypedValue.COMPLEX_UNIT_SP, 10f)
-            setTextColor(inkSecondary)
-            letterSpacing = 0.08f
-            gravity = Gravity.CENTER
-            minHeight = 48.dp(context)
-            setPadding(14.dp(context), 0, 14.dp(context), 0)
-            isClickable = true
-            isFocusable = true
-            background = ChamferedDrawable.ripple(context, 0, 0, pressed, cutPx = 4f.dpF(context))
-            setOnClickListener { dlg.dismiss() }
-        }
-        actions.addView(cancelBtn)
+        actions.addView(textButton(context.getString(R.string.icon_editor_cancel), inkSecondary, pressed) {
+            dlg.dismiss()
+        })
 
-        val applyBtn = TextView(context).apply {
+        val saveBtn = TextView(context).apply {
             text = context.getString(R.string.icon_editor_apply)
-            typeface = fonts.orbitronBold
-            setTextSize(TypedValue.COMPLEX_UNIT_SP, 10.5f)
+            typeface = fonts.bodyBold
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 14f)
             setTextColor(ContextCompat.getColor(context, R.color.cw_bg))
-            letterSpacing = 0.1f
             gravity = Gravity.CENTER
             minHeight = 48.dp(context)
-            setPadding(18.dp(context), 0, 18.dp(context), 0)
+            setPadding(20.dp(context), 0, 20.dp(context), 0)
             isClickable = true
             isFocusable = true
-            background = ChamferedDrawable.ripple(
-                context = context,
-                fillColor = accent,
-                strokeColor = accent,
-                rippleColor = ContextCompat.getColor(context, R.color.cw_accent_bright),
-                cutPx = 7f.dpF(context)
+            background = SurfaceStyle.ripple(
+                context,
+                accent,
+                ContextCompat.getColor(context, R.color.cw_accent_bright),
+                Color.TRANSPARENT,
+                radiusDp = 10f
             )
             setOnClickListener {
                 onApply(draft)
@@ -382,7 +297,7 @@ internal class IconEditorDialog(
             }
         }
         actions.addView(
-            applyBtn,
+            saveBtn,
             LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.WRAP_CONTENT,
                 LinearLayout.LayoutParams.WRAP_CONTENT
@@ -427,27 +342,23 @@ internal class IconEditorDialog(
         pendingPhotoPreview?.let { img ->
             draft.applyTo(img, padPx = 14.dp(context))
         }
-        previewBorderView?.background = ChamferedDrawable(
-            fillColor = surfaceRaised,
-            strokeColor = tintColor,
-            strokeWidthPx = 1.4f.dpF(context),
-            cutTopRightPx = 8f.dpF(context)
-        )
+        previewBorderView?.background = SurfaceStyle.rounded(context, surfaceRaised, tintColor, 1.5f, radiusDp = 14f)
 
         photoStatusText?.text = if (!draft.customImagePath.isNullOrBlank()) {
             context.getString(R.string.icon_editor_custom_active)
         } else {
-            IconCatalog.presetById(draft.presetId).label
+            IconCatalog.presetById(draft.presetId).label.lowercase().replaceFirstChar { it.uppercase() }
         }
 
         val hasCustomImage = !draft.customImagePath.isNullOrBlank()
         presetTiles.forEach { (id, tile) ->
             val selected = !hasCustomImage && draft.presetId == id
-            tile.background = ChamferedDrawable(
-                fillColor = if (selected) accentDim else surfaceRaised,
-                strokeColor = if (selected) tintColor else border,
-                strokeWidthPx = if (selected) 1.5f.dpF(context) else 1f.dpF(context),
-                cutTopRightPx = 6f.dpF(context)
+            tile.background = SurfaceStyle.rounded(
+                context,
+                if (selected) accentDim else surfaceRaised,
+                if (selected) tintColor else border,
+                if (selected) 1.5f else 1f,
+                radiusDp = 12f
             )
         }
 
@@ -465,11 +376,46 @@ internal class IconEditorDialog(
         }
     }
 
-    private fun labelView(text: String, color: Int): TextView = TextView(context).apply {
+    private fun actionChip(
+        label: String,
+        fill: Int,
+        stroke: Int,
+        textColor: Int,
+        ripple: Int,
+        onClick: () -> Unit
+    ): TextView = TextView(context).apply {
+        text = label
+        typeface = fonts.bodyMedium
+        setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f)
+        setTextColor(textColor)
+        gravity = Gravity.CENTER
+        minHeight = 48.dp(context)
+        setPadding(12.dp(context), 0, 12.dp(context), 0)
+        isClickable = true
+        isFocusable = true
+        background = SurfaceStyle.ripple(context, fill, ripple, stroke, radiusDp = 10f)
+        setOnClickListener { onClick() }
+    }
+
+    private fun textButton(label: String, color: Int, ripple: Int, onClick: () -> Unit): TextView =
+        TextView(context).apply {
+            text = label
+            typeface = fonts.bodyMedium
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 14f)
+            setTextColor(color)
+            gravity = Gravity.CENTER
+            minHeight = 48.dp(context)
+            setPadding(12.dp(context), 0, 12.dp(context), 0)
+            isClickable = true
+            isFocusable = true
+            background = SurfaceStyle.ripple(context, Color.TRANSPARENT, ripple, Color.TRANSPARENT, radiusDp = 10f)
+            setOnClickListener { onClick() }
+        }
+
+    private fun sectionLabel(text: String, color: Int): TextView = TextView(context).apply {
         this.text = text
-        typeface = fonts.monoBold
-        setTextSize(TypedValue.COMPLEX_UNIT_SP, 9f)
+        typeface = fonts.bodyMedium
+        setTextSize(TypedValue.COMPLEX_UNIT_SP, 12.5f)
         setTextColor(color)
-        letterSpacing = 0.14f
     }
 }

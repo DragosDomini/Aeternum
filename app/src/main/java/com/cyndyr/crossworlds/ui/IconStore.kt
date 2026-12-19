@@ -88,9 +88,12 @@ internal class IconStore(private val context: Context) {
     private val prefs = context.getSharedPreferences("crossworlds_icons", Context.MODE_PRIVATE)
     private val iconsDir: File
         get() = File(context.filesDir, "icons").apply { mkdirs() }
+    private val heroesDir: File
+        get() = File(context.filesDir, "heroes").apply { mkdirs() }
 
     companion object {
         const val KEY_HERO = "hero_emblem"
+        private const val KEY_APP_HERO_BANNER = "app_hero_banner"
     }
 
     fun getHeroIcon(): IconSpec =
@@ -115,18 +118,50 @@ internal class IconStore(private val context: Context) {
     fun resetHeroIcon() {
         val old = load(KEY_HERO)
         prefs.edit().remove(KEY_HERO).apply()
-        deleteFileQuietly(old?.customImagePath)
+        deleteFileQuietly(old?.customImagePath, iconsDir)
     }
 
     fun resetGameIcon(gameUri: String) {
         val key = "game_${safeKey(gameUri)}"
         val old = load(key)
         prefs.edit().remove(key).apply()
-        deleteFileQuietly(old?.customImagePath)
+        deleteFileQuietly(old?.customImagePath, iconsDir)
     }
 
     fun removeGameIcon(gameUri: String) {
         resetGameIcon(gameUri)
+        resetGameHeroBanner(gameUri)
+    }
+
+    fun getAppHeroBanner(): String? = loadHeroPath(KEY_APP_HERO_BANNER)
+
+    fun getGameHeroBanner(gameUri: String): String? =
+        loadHeroPath("game_hero_${safeKey(gameUri)}")
+
+    fun saveAppHeroBanner(path: String) {
+        val old = loadHeroPath(KEY_APP_HERO_BANNER)
+        prefs.edit().putString(KEY_APP_HERO_BANNER, path).apply()
+        if (old != null && old != path) deleteFileQuietly(old, heroesDir)
+    }
+
+    fun saveGameHeroBanner(gameUri: String, path: String) {
+        val key = "game_hero_${safeKey(gameUri)}"
+        val old = loadHeroPath(key)
+        prefs.edit().putString(key, path).apply()
+        if (old != null && old != path) deleteFileQuietly(old, heroesDir)
+    }
+
+    fun resetAppHeroBanner() {
+        val old = loadHeroPath(KEY_APP_HERO_BANNER)
+        prefs.edit().remove(KEY_APP_HERO_BANNER).apply()
+        deleteFileQuietly(old, heroesDir)
+    }
+
+    fun resetGameHeroBanner(gameUri: String) {
+        val key = "game_hero_${safeKey(gameUri)}"
+        val old = loadHeroPath(key)
+        prefs.edit().remove(key).apply()
+        deleteFileQuietly(old, heroesDir)
     }
 
     /**
@@ -152,6 +187,14 @@ internal class IconStore(private val context: Context) {
                 BitmapFactory.decodeStream(stream, null, decodeOpts)
             } ?: return null
 
+            saveSquareIconBitmap(decoded, targetTag)
+        } catch (_: Exception) {
+            null
+        }
+    }
+
+    fun saveSquareIconBitmap(decoded: Bitmap, targetTag: String): String? {
+        return try {
             val side = minOf(decoded.width, decoded.height)
             val offsetX = (decoded.width - side) / 2
             val offsetY = (decoded.height - side) / 2
@@ -172,9 +215,42 @@ internal class IconStore(private val context: Context) {
         }
     }
 
+    fun saveHeroBitmap(decoded: Bitmap, targetTag: String): String? {
+        return try {
+            val maxW = 1024
+            val scaled = if (decoded.width > maxW) {
+                val targetH = ((decoded.height.toFloat() / decoded.width) * maxW).toInt().coerceAtLeast(1)
+                Bitmap.createScaledBitmap(decoded, maxW, targetH, true).also {
+                    if (it !== decoded) decoded.recycle()
+                }
+            } else {
+                decoded
+            }
+
+            val outFile = File(heroesDir, "hero_${safeKey(targetTag)}_${System.currentTimeMillis()}.png")
+            FileOutputStream(outFile).use { fos ->
+                scaled.compress(Bitmap.CompressFormat.PNG, 90, fos)
+            }
+            scaled.recycle()
+            outFile.absolutePath
+        } catch (_: Exception) {
+            null
+        }
+    }
+
     fun deleteTempImageIfUnused(path: String?, currentSpec: IconSpec?) {
         if (path != null && path != currentSpec?.customImagePath) {
-            deleteFileQuietly(path)
+            deleteFileQuietly(path, iconsDir)
+        }
+    }
+
+    private fun loadHeroPath(key: String): String? {
+        val raw = prefs.getString(key, null) ?: return null
+        val file = File(raw)
+        return if (file.exists() && file.parentFile?.absolutePath == heroesDir.absolutePath) {
+            raw
+        } else {
+            null
         }
     }
 
@@ -206,15 +282,15 @@ internal class IconStore(private val context: Context) {
 
     private fun cleanupReplacedFile(oldPath: String?, newPath: String?) {
         if (oldPath != null && oldPath != newPath) {
-            deleteFileQuietly(oldPath)
+            deleteFileQuietly(oldPath, iconsDir)
         }
     }
 
-    private fun deleteFileQuietly(path: String?) {
+    private fun deleteFileQuietly(path: String?, expectedDir: File) {
         if (path.isNullOrBlank()) return
         try {
             val file = File(path)
-            if (file.exists() && file.parentFile?.absolutePath == iconsDir.absolutePath) {
+            if (file.exists() && file.parentFile?.absolutePath == expectedDir.absolutePath) {
                 file.delete()
             }
         } catch (_: Exception) {

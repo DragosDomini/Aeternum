@@ -18,6 +18,10 @@ import androidx.activity.ComponentActivity
 import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.core.content.ContextCompat
+import com.cyndyr.crossworlds.data.GameDataInspector
+import com.cyndyr.crossworlds.data.GameValidationInfo
+import com.cyndyr.crossworlds.data.ValidationStatus
+import com.cyndyr.crossworlds.ui.ApiKeyStore
 import com.cyndyr.crossworlds.ui.CrossworldsComponents
 import com.cyndyr.crossworlds.ui.CrossworldsHeroBuilder
 import com.cyndyr.crossworlds.ui.CwFonts
@@ -25,6 +29,8 @@ import com.cyndyr.crossworlds.ui.GameEntry
 import com.cyndyr.crossworlds.ui.IconEditorDialog
 import com.cyndyr.crossworlds.ui.IconStore
 import com.cyndyr.crossworlds.ui.ImportTarget
+import com.cyndyr.crossworlds.ui.SgdbAssetType
+import com.cyndyr.crossworlds.ui.SteamGridDbDialog
 import com.cyndyr.crossworlds.ui.dp
 import com.cyndyr.crossworlds.ui.dpF
 import java.util.concurrent.Executors
@@ -32,13 +38,15 @@ import java.util.concurrent.Executors
 class MainActivity : ComponentActivity() {
 
     private val importedGames = mutableListOf<GameEntry>()
+    private val validationCache = mutableMapOf<String, GameValidationInfo>()
     private var nativeBridgeLoaded = false
     private var pendingGameTitle = "GameMaker Game"
     private lateinit var fonts: CwFonts
     private lateinit var iconStore: IconStore
+    private lateinit var apiKeyStore: ApiKeyStore
     private lateinit var rootContent: LinearLayout
 
-    private val ioExecutor = Executors.newSingleThreadExecutor()
+    private val ioExecutor = Executors.newFixedThreadPool(3)
     private var activeIconEditor: IconEditorDialog? = null
     private var pendingPhotoTargetTag: String = IconStore.KEY_HERO
 
@@ -97,6 +105,7 @@ class MainActivity : ComponentActivity() {
         configureEdgeToEdge()
         fonts = CwFonts(this)
         iconStore = IconStore(this)
+        apiKeyStore = ApiKeyStore(this)
 
         nativeBridgeLoaded = try {
             System.loadLibrary("crossworlds")
@@ -107,10 +116,11 @@ class MainActivity : ComponentActivity() {
 
         loadLibrary()
         buildInterface(animateIn = savedInstanceState == null)
+        inspectAllGames()
     }
 
     override fun onDestroy() {
-        ioExecutor.shutdown()
+        ioExecutor.shutdownNow()
         super.onDestroy()
     }
 
@@ -138,6 +148,27 @@ class MainActivity : ComponentActivity() {
         importedGames.sortBy { it.title }
     }
 
+    private fun inspectAllGames() {
+        importedGames.forEach { game ->
+            if (!validationCache.containsKey(game.uri)) {
+                inspectGameAsync(game)
+            }
+        }
+    }
+
+    private fun inspectGameAsync(game: GameEntry) {
+        ioExecutor.execute {
+            val info = GameDataInspector.inspectFolder(applicationContext, game.uri)
+            runOnUiThread {
+                if (isFinishing || isDestroyed) return@runOnUiThread
+                validationCache[game.uri] = info
+                if (importedGames.any { it.uri == game.uri }) {
+                    buildInterface(animateIn = false)
+                }
+            }
+        }
+    }
+
     private fun saveLibrary() {
         val entries = importedGames.map { "${it.title}|${it.uri}" }.toSet()
         preferences.edit().putStringSet("games", entries).apply()
@@ -159,9 +190,11 @@ class MainActivity : ComponentActivity() {
                 return
             }
 
-            importedGames.add(GameEntry(title, uri.toString()))
+            val entry = GameEntry(title, uri.toString())
+            importedGames.add(entry)
             saveLibrary()
             buildInterface(animateIn = false)
+            inspectGameAsync(entry)
 
             Toast.makeText(
                 this,
@@ -179,6 +212,7 @@ class MainActivity : ComponentActivity() {
 
     private fun removeGame(game: GameEntry) {
         importedGames.remove(game)
+        validationCache.remove(game.uri)
         iconStore.removeGameIcon(game.uri)
         saveLibrary()
         buildInterface(animateIn = false)
@@ -205,6 +239,9 @@ class MainActivity : ComponentActivity() {
                 photoPicker.launch(
                     PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)
                 )
+            },
+            onFetchSteamGridDb = {
+                openSteamGridDbForHero(SgdbAssetType.ICON)
             },
             onApply = { updated ->
                 iconStore.saveHeroIcon(updated)
@@ -233,6 +270,9 @@ class MainActivity : ComponentActivity() {
                     PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)
                 )
             },
+            onFetchSteamGridDb = {
+                openSteamGridDbForGame(game, SgdbAssetType.ICON)
+            },
             onApply = { updated ->
                 iconStore.saveGameIcon(game.uri, updated)
                 buildInterface(animateIn = false)
@@ -246,6 +286,66 @@ class MainActivity : ComponentActivity() {
         )
         activeIconEditor = editor
         editor.show()
+    }
+
+    private fun openSteamGridDbForHero(initialTab: SgdbAssetType) {
+        SteamGridDbDialog(
+            activity = this,
+            fonts = fonts,
+            iconStore = iconStore,
+            apiKeyStore = apiKeyStore,
+            executor = ioExecutor,
+            targetTag = IconStore.KEY_HERO,
+            initialQuery = importedGames.firstOrNull()?.title ?: "Undertale",
+            initialTab = initialTab,
+            hasExistingHero = iconStore.getAppHeroBanner() != null,
+            onIconSelected = { savedPath ->
+                val updated = iconStore.getHeroIcon().copy(customImagePath = savedPath)
+                iconStore.saveHeroIcon(updated)
+                buildInterface(animateIn = false)
+                Toast.makeText(this, getString(R.string.toast_icon_updated), Toast.LENGTH_SHORT).show()
+            },
+            onHeroSelected = { savedPath ->
+                iconStore.saveAppHeroBanner(savedPath)
+                buildInterface(animateIn = false)
+                Toast.makeText(this, getString(R.string.toast_hero_updated), Toast.LENGTH_SHORT).show()
+            },
+            onClearHero = {
+                iconStore.resetAppHeroBanner()
+                buildInterface(animateIn = false)
+                Toast.makeText(this, getString(R.string.toast_hero_cleared), Toast.LENGTH_SHORT).show()
+            }
+        ).show()
+    }
+
+    private fun openSteamGridDbForGame(game: GameEntry, initialTab: SgdbAssetType) {
+        SteamGridDbDialog(
+            activity = this,
+            fonts = fonts,
+            iconStore = iconStore,
+            apiKeyStore = apiKeyStore,
+            executor = ioExecutor,
+            targetTag = game.uri,
+            initialQuery = game.title,
+            initialTab = initialTab,
+            hasExistingHero = iconStore.getGameHeroBanner(game.uri) != null,
+            onIconSelected = { savedPath ->
+                val updated = iconStore.getGameIcon(game.uri, game.title).copy(customImagePath = savedPath)
+                iconStore.saveGameIcon(game.uri, updated)
+                buildInterface(animateIn = false)
+                Toast.makeText(this, getString(R.string.toast_icon_updated), Toast.LENGTH_SHORT).show()
+            },
+            onHeroSelected = { savedPath ->
+                iconStore.saveGameHeroBanner(game.uri, savedPath)
+                buildInterface(animateIn = false)
+                Toast.makeText(this, getString(R.string.toast_hero_updated), Toast.LENGTH_SHORT).show()
+            },
+            onClearHero = {
+                iconStore.resetGameHeroBanner(game.uri)
+                buildInterface(animateIn = false)
+                Toast.makeText(this, getString(R.string.toast_hero_cleared), Toast.LENGTH_SHORT).show()
+            }
+        ).show()
     }
 
     private fun handleCustomPhotoPicked(uri: Uri) {
@@ -292,7 +392,9 @@ class MainActivity : ComponentActivity() {
                 context = this,
                 fonts = fonts,
                 heroIconSpec = heroIconSpec,
-                onCustomizeHeroIcon = { openHeroIconEditor() }
+                heroBannerPath = iconStore.getAppHeroBanner(),
+                onCustomizeHeroIcon = { openHeroIconEditor() },
+                onFetchHeroArtwork = { openSteamGridDbForHero(SgdbAssetType.HERO) }
             ),
             LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.MATCH_PARENT,
@@ -368,6 +470,7 @@ class MainActivity : ComponentActivity() {
             )
         } else {
             importedGames.forEachIndexed { idx, game ->
+                val validation = validationCache[game.uri]
                 body.addView(
                     CrossworldsComponents.gameEntryCard(
                         context = this,
@@ -375,7 +478,11 @@ class MainActivity : ComponentActivity() {
                         index = idx,
                         game = game,
                         iconSpec = iconStore.getGameIcon(game.uri, game.title),
+                        heroBannerPath = iconStore.getGameHeroBanner(game.uri),
+                        validationSummary = validation?.summary,
+                        validationOk = validation?.status == ValidationStatus.VALID_GAMEMAKER,
                         onCustomizeIcon = { openGameIconEditor(game) },
+                        onFetchArtwork = { openSteamGridDbForGame(game, SgdbAssetType.HERO) },
                         onRemove = { removeGame(game) }
                     ),
                     LinearLayout.LayoutParams(
