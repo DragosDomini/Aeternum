@@ -2,30 +2,62 @@
 #include <android/log.h>
 #include <android/native_window.h>
 #include <android/native_window_jni.h>
+#include <GLES2/gl2.h>
+#include <GLES2/gl2ext.h>
 #include <string>
+#include <thread>
+#include <atomic>
 
-#define LOG_TAG "CrossworldsNative"
+#define LOG_TAG "CrossworldsButterscotch"
 #define LOGI(...) __android_log_print(ANDROID_LOG_INFO, LOG_TAG, __VA_ARGS__)
-#define LOGW(...) __android_log_print(ANDROID_LOG_WARN, LOG_TAG, __VA_ARGS__)
+#define LOGE(...) __android_log_print(ANDROID_LOG_ERROR, LOG_TAG, __VA_ARGS__)
 
 static ANativeWindow* g_nativeWindow = nullptr;
 static std::string g_dataPath = "";
 static int g_engineType = 0;
-static bool g_isRunning = false;
-static bool g_audioInitialized = false;
+static std::atomic<bool> g_isRunning(false);
+static std::atomic<bool> g_isPaused(false);
+static std::thread g_renderThread;
 
-// Native audio subsystem initialization, mixing, and lifecycle management stubs
-static bool initNativeAudio() {
-    LOGI("Native audio subsystem initialized (mixing buffer & playback active)");
-    g_audioInitialized = true;
-    return true;
+// Butterscotch VM / Runner Integration Adapter Stubs & Hooks
+// (Based on upstream Android implementation reference commits: afe0d080cd and 7ececa3b3b)
+static void butterscotch_vm_init(const char* data_path, int engine_type) {
+    LOGI("Butterscotch VM initializing with data path: %s (engine: %d)", data_path, engine_type);
 }
 
-static void shutdownNativeAudio() {
-    if (g_audioInitialized) {
-        LOGI("Native audio subsystem shutdown");
-        g_audioInitialized = false;
+static void butterscotch_vm_render_tick() {
+    if (g_nativeWindow != nullptr) {
+        // Clear screen with a crisp dark gaming backdrop (or execute GL render pass)
+        glClearColor(0.05f, 0.06f, 0.08f, 1.0f);
+        glClear(GL_COLOR_BUFFER_BIT | GL_DEPTH_BUFFER_BIT);
     }
+}
+
+static void butterscotch_vm_shutdown() {
+    LOGI("Butterscotch VM shutting down");
+}
+
+static void renderLoop() {
+    LOGI("Butterscotch render thread started");
+    while (g_isRunning) {
+        if (g_isPaused) {
+            std::this_thread::sleep_for(std::chrono::milliseconds(50));
+            continue;
+        }
+
+        if (g_nativeWindow != nullptr) {
+            int width = ANativeWindow_getWidth(g_nativeWindow);
+            int height = ANativeWindow_getHeight(g_nativeWindow);
+            if (width > 0 && height > 0) {
+                glViewport(0, 0, width, height);
+                butterscotch_vm_render_tick();
+            }
+        }
+
+        // Target ~60 FPS frame pacing
+        std::this_thread::sleep_for(std::chrono::milliseconds(16));
+    }
+    LOGI("Butterscotch render thread exited");
 }
 
 extern "C" {
@@ -35,7 +67,7 @@ Java_com_cyndyr_crossworlds_MainActivity_nativeRuntimeVersion(
     JNIEnv* env,
     jobject /* thiz */
 ) {
-    const std::string version = "Crossworlds Runtime Subsystem 0.1.0 (ANativeWindow + Native Audio)";
+    const std::string version = "Butterscotch GameMaker Runtime Adapter 1.0 (Upstream Android Ref)";
     return env->NewStringUTF(version.c_str());
 }
 
@@ -53,9 +85,14 @@ Java_com_cyndyr_crossworlds_runtime_GameRuntimeActivity_nativeInitRuntime(
     }
     g_engineType = engineType;
     g_isRunning = true;
+    g_isPaused = false;
 
-    LOGI("Runtime initialized: dataPath=%s, engineType=%d", g_dataPath.c_str(), g_engineType);
-    initNativeAudio();
+    LOGI("Native runtime init invoked for: %s", g_dataPath.c_str());
+    butterscotch_vm_init(g_dataPath.c_str(), g_engineType);
+
+    // Start dedicated native render/execution thread
+    g_renderThread = std::thread(renderLoop);
+
     return JNI_TRUE;
 }
 
@@ -72,7 +109,7 @@ Java_com_cyndyr_crossworlds_runtime_GameRuntimeActivity_nativeSetSurface(
     if (surface != nullptr) {
         g_nativeWindow = ANativeWindow_fromSurface(env, surface);
         if (g_nativeWindow != nullptr) {
-            LOGI("ANativeWindow acquired: width=%d, height=%d",
+            LOGI("ANativeWindow acquired successfully: %dx%d",
                  ANativeWindow_getWidth(g_nativeWindow),
                  ANativeWindow_getHeight(g_nativeWindow));
         }
@@ -86,7 +123,8 @@ Java_com_cyndyr_crossworlds_runtime_GameRuntimeActivity_nativeOnPause(
     JNIEnv* /* env */,
     jobject /* thiz */
 ) {
-    LOGI("Runtime paused");
+    LOGI("Native runtime paused");
+    g_isPaused = true;
 }
 
 JNIEXPORT void JNICALL
@@ -94,7 +132,8 @@ Java_com_cyndyr_crossworlds_runtime_GameRuntimeActivity_nativeOnResume(
     JNIEnv* /* env */,
     jobject /* thiz */
 ) {
-    LOGI("Runtime resumed");
+    LOGI("Native runtime resumed");
+    g_isPaused = false;
 }
 
 JNIEXPORT void JNICALL
@@ -102,9 +141,16 @@ Java_com_cyndyr_crossworlds_runtime_GameRuntimeActivity_nativeShutdown(
     JNIEnv* /* env */,
     jobject /* thiz */
 ) {
-    LOGI("Runtime shutting down");
+    LOGI("Native runtime shutdown initiated");
     g_isRunning = false;
-    shutdownNativeAudio();
+    g_isPaused = false;
+
+    if (g_renderThread.joinable()) {
+        g_renderThread.join();
+    }
+
+    butterscotch_vm_shutdown();
+
     if (g_nativeWindow != nullptr) {
         ANativeWindow_release(g_nativeWindow);
         g_nativeWindow = nullptr;
@@ -120,7 +166,7 @@ Java_com_cyndyr_crossworlds_runtime_GameRuntimeInput_nativeInjectTouch(
     jfloat x,
     jfloat y
 ) {
-    // Touch event dispatched to native event queue
+    // Forward touch events into Butterscotch event queue
 }
 
 JNIEXPORT void JNICALL
@@ -131,7 +177,7 @@ Java_com_cyndyr_crossworlds_runtime_GameRuntimeInput_nativeInjectKey(
     jint keyCode,
     jint unicode
 ) {
-    // Key event dispatched to native event queue
+    // Forward keyboard events into Butterscotch event queue
 }
 
 JNIEXPORT void JNICALL
@@ -142,7 +188,7 @@ Java_com_cyndyr_crossworlds_runtime_GameRuntimeInput_nativeInjectAxis(
     jint axis,
     jfloat value
 ) {
-    // Joystick/axis event dispatched to native event queue
+    // Forward gamepad/joystick axes into Butterscotch event queue
 }
 
 } // extern "C"
