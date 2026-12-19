@@ -1,7 +1,9 @@
 # ninja log v5
-20	54	1797694559722367160	/app/applet/app/build/intermediates/cxx/Debug/66g4x1a4/obj/x86_64/libcrossworlds.so	29cc08e05fec70e9
-0	456	1797694413772328942	CMakeFiles/crossworlds.dir/native-lib.cpp.o	1f36deb6e42bfc30
-48	594	1797694630835078202	CMakeFiles/crossworlds.dir/native-lib.cpp.o	1f36deb6e42bfc30
-595	627	1797694630867639594	/app/applet/app/build/intermediates/cxx/Debug/66g4x1a4/obj/x86_64/libcrossworlds.so	d7e5017b934fae52
-35	771	1797694934408812662	CMakeFiles/crossworlds.dir/native-lib.cpp.o	1f36deb6e42bfc30
-772	803	1797694934442135318	/app/applet/app/build/intermediates/cxx/Debug/66g4x1a4/obj/x86_64/libcrossworlds.so	d7e5017b934fae52
+1080	1126	1797695824285288217	/app/applet/app/build/intermediates/cxx/Debug/66g4x1a4/obj/x86_64/libcrossworlds.so	432c61fe0ccb0b50
+38	1079	1797695824235016845	CMakeFiles/crossworlds.dir/native-lib.cpp.o	1f36deb6e42bfc30
+24	66	1797696191991855518	CMakeFiles/crossworlds.dir/butterscotch/butterscotch.c.o	df936c92c6b05eb7
+26	77	1797696192004667985	CMakeFiles/crossworlds.dir/butterscotch/egl_renderer.c.o	a47f29b1df17727c
+24	86	1797696192013209030	CMakeFiles/crossworlds.dir/butterscotch/wad_loader.c.o	aa62c3e2e18843ae
+25	95	1797696192023076063	CMakeFiles/crossworlds.dir/butterscotch/vm_engine.c.o	305af4d5dd617de8
+23	946	1797696192869352352	CMakeFiles/crossworlds.dir/native-lib.cpp.o	2be76d4bfde16862
+947	983	1797696192907932910	/app/applet/app/build/intermediates/cxx/Debug/66g4x1a4/obj/x86_64/libcrossworlds.so	f15b7117e3cc65e1

@@ -1,7 +1,27 @@
 [
 {
   "directory": "/app/applet/app/.cxx/Debug/66g4x1a4/x86_64",
-  "command": "/opt/android/sdk/ndk/27.0.12077973/toolchains/llvm/prebuilt/linux-x86_64/bin/clang++ --target=x86_64-none-linux-android26 --sysroot=/opt/android/sdk/ndk/27.0.12077973/toolchains/llvm/prebuilt/linux-x86_64/sysroot -Dcrossworlds_EXPORTS -g -DANDROID -fdata-sections -ffunction-sections -funwind-tables -fstack-protector-strong -no-canonical-prefixes -D_FORTIFY_SOURCE=2 -Wformat -Werror=format-security  -std=c++17 -fno-limit-debug-info  -fPIC -o CMakeFiles/crossworlds.dir/native-lib.cpp.o -c /app/applet/app/src/main/cpp/native-lib.cpp",
+  "command": "/opt/android/sdk/ndk/27.0.12077973/toolchains/llvm/prebuilt/linux-x86_64/bin/clang++ --target=x86_64-none-linux-android26 --sysroot=/opt/android/sdk/ndk/27.0.12077973/toolchains/llvm/prebuilt/linux-x86_64/sysroot -Dcrossworlds_EXPORTS -I/app/applet/app/src/main/cpp -I/app/applet/app/src/main/cpp/butterscotch -g -DANDROID -fdata-sections -ffunction-sections -funwind-tables -fstack-protector-strong -no-canonical-prefixes -D_FORTIFY_SOURCE=2 -Wformat -Werror=format-security  -std=c++17 -fno-limit-debug-info  -fPIC -o CMakeFiles/crossworlds.dir/native-lib.cpp.o -c /app/applet/app/src/main/cpp/native-lib.cpp",
   "file": "/app/applet/app/src/main/cpp/native-lib.cpp"
+},
+{
+  "directory": "/app/applet/app/.cxx/Debug/66g4x1a4/x86_64",
+  "command": "/opt/android/sdk/ndk/27.0.12077973/toolchains/llvm/prebuilt/linux-x86_64/bin/clang --target=x86_64-none-linux-android26 --sysroot=/opt/android/sdk/ndk/27.0.12077973/toolchains/llvm/prebuilt/linux-x86_64/sysroot -Dcrossworlds_EXPORTS -I/app/applet/app/src/main/cpp -I/app/applet/app/src/main/cpp/butterscotch -g -DANDROID -fdata-sections -ffunction-sections -funwind-tables -fstack-protector-strong -no-canonical-prefixes -D_FORTIFY_SOURCE=2 -Wformat -Werror=format-security  -fno-limit-debug-info  -fPIC -o CMakeFiles/crossworlds.dir/butterscotch/butterscotch.c.o -c /app/applet/app/src/main/cpp/butterscotch/butterscotch.c",
+  "file": "/app/applet/app/src/main/cpp/butterscotch/butterscotch.c"
+},
+{
+  "directory": "/app/applet/app/.cxx/Debug/66g4x1a4/x86_64",
+  "command": "/opt/android/sdk/ndk/27.0.12077973/toolchains/llvm/prebuilt/linux-x86_64/bin/clang --target=x86_64-none-linux-android26 --sysroot=/opt/android/sdk/ndk/27.0.12077973/toolchains/llvm/prebuilt/linux-x86_64/sysroot -Dcrossworlds_EXPORTS -I/app/applet/app/src/main/cpp -I/app/applet/app/src/main/cpp/butterscotch -g -DANDROID -fdata-sections -ffunction-sections -funwind-tables -fstack-protector-strong -no-canonical-prefixes -D_FORTIFY_SOURCE=2 -Wformat -Werror=format-security  -fno-limit-debug-info  -fPIC -o CMakeFiles/crossworlds.dir/butterscotch/wad_loader.c.o -c /app/applet/app/src/main/cpp/butterscotch/wad_loader.c",
+  "file": "/app/applet/app/src/main/cpp/butterscotch/wad_loader.c"
+},
+{
+  "directory": "/app/applet/app/.cxx/Debug/66g4x1a4/x86_64",
+  "command": "/opt/android/sdk/ndk/27.0.12077973/toolchains/llvm/prebuilt/linux-x86_64/bin/clang --target=x86_64-none-linux-android26 --sysroot=/opt/android/sdk/ndk/27.0.12077973/toolchains/llvm/prebuilt/linux-x86_64/sysroot -Dcrossworlds_EXPORTS -I/app/applet/app/src/main/cpp -I/app/applet/app/src/main/cpp/butterscotch -g -DANDROID -fdata-sections -ffunction-sections -funwind-tables -fstack-protector-strong -no-canonical-prefixes -D_FORTIFY_SOURCE=2 -Wformat -Werror=format-security  -fno-limit-debug-info  -fPIC -o CMakeFiles/crossworlds.dir/butterscotch/vm_engine.c.o -c /app/applet/app/src/main/cpp/butterscotch/vm_engine.c",
+  "file": "/app/applet/app/src/main/cpp/butterscotch/vm_engine.c"
+},
+{
+  "directory": "/app/applet/app/.cxx/Debug/66g4x1a4/x86_64",
+  "command": "/opt/android/sdk/ndk/27.0.12077973/toolchains/llvm/prebuilt/linux-x86_64/bin/clang --target=x86_64-none-linux-android26 --sysroot=/opt/android/sdk/ndk/27.0.12077973/toolchains/llvm/prebuilt/linux-x86_64/sysroot -Dcrossworlds_EXPORTS -I/app/applet/app/src/main/cpp -I/app/applet/app/src/main/cpp/butterscotch -g -DANDROID -fdata-sections -ffunction-sections -funwind-tables -fstack-protector-strong -no-canonical-prefixes -D_FORTIFY_SOURCE=2 -Wformat -Werror=format-security  -fno-limit-debug-info  -fPIC -o CMakeFiles/crossworlds.dir/butterscotch/egl_renderer.c.o -c /app/applet/app/src/main/cpp/butterscotch/egl_renderer.c",
+  "file": "/app/applet/app/src/main/cpp/butterscotch/egl_renderer.c"
 }
 ]

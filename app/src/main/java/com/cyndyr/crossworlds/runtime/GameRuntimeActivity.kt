@@ -23,7 +23,7 @@ class GameRuntimeActivity : Activity() {
         const val EXTRA_GAME_ENGINE = "extra_game_engine"
     }
 
-    private external fun nativeInitRuntime(dataPath: String, engineType: Int): Boolean
+    private external fun nativeInitRuntime(dataPath: String, savePath: String, engineType: Int): Boolean
     private external fun nativeSetSurface(surface: android.view.Surface)
     private external fun nativeOnPause()
     private external fun nativeOnResume()
@@ -63,9 +63,9 @@ class GameRuntimeActivity : Activity() {
             return
         }
 
-        // 2. Initialize native runtime
+        // 2. Initialize native runtime with primary data and durable save path
         val engineInt = if (staged.engine == GameEngine.UNITY) 1 else 0
-        runtimeInitialized = nativeInitRuntime(staged.primaryDataPath, engineInt)
+        runtimeInitialized = nativeInitRuntime(staged.primaryDataPath, staged.durableSaveDir.absolutePath, engineInt)
 
         // 3. Create rendering surface view
         val surfaceView = GameRuntimeSurfaceView(

@@ -252,6 +252,9 @@ crossworlds_IS_TOP_LEVEL:STATIC=ON
 crossworlds_SOURCE_DIR:STATIC=/app/applet/app/src/main/cpp
 
 //Path to a library.
+egl-lib:FILEPATH=/opt/android/sdk/ndk/27.0.12077973/toolchains/llvm/prebuilt/linux-x86_64/sysroot/usr/lib/aarch64-linux-android/26/libEGL.so
+
+//Path to a library.
 glesv2-lib:FILEPATH=/opt/android/sdk/ndk/27.0.12077973/toolchains/llvm/prebuilt/linux-x86_64/sysroot/usr/lib/aarch64-linux-android/26/libGLESv2.so
 
 //Path to a library.

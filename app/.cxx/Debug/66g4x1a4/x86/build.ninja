@@ -53,8 +53,41 @@ build CMakeFiles/crossworlds.dir/native-lib.cpp.o: CXX_COMPILER__crossworlds_Deb
   DEFINES = -Dcrossworlds_EXPORTS
   DEP_FILE = CMakeFiles/crossworlds.dir/native-lib.cpp.o.d
   FLAGS = -g -DANDROID -fdata-sections -ffunction-sections -funwind-tables -fstack-protector-strong -no-canonical-prefixes -D_FORTIFY_SOURCE=2 -Wformat -Werror=format-security  -std=c++17 -fno-limit-debug-info  -fPIC
+  INCLUDES = -I/app/applet/app/src/main/cpp -I/app/applet/app/src/main/cpp/butterscotch
   OBJECT_DIR = CMakeFiles/crossworlds.dir
   OBJECT_FILE_DIR = CMakeFiles/crossworlds.dir
+
+build CMakeFiles/crossworlds.dir/butterscotch/butterscotch.c.o: C_COMPILER__crossworlds_Debug /app/applet/app/src/main/cpp/butterscotch/butterscotch.c || cmake_object_order_depends_target_crossworlds
+  DEFINES = -Dcrossworlds_EXPORTS
+  DEP_FILE = CMakeFiles/crossworlds.dir/butterscotch/butterscotch.c.o.d
+  FLAGS = -g -DANDROID -fdata-sections -ffunction-sections -funwind-tables -fstack-protector-strong -no-canonical-prefixes -D_FORTIFY_SOURCE=2 -Wformat -Werror=format-security  -fno-limit-debug-info  -fPIC
+  INCLUDES = -I/app/applet/app/src/main/cpp -I/app/applet/app/src/main/cpp/butterscotch
+  OBJECT_DIR = CMakeFiles/crossworlds.dir
+  OBJECT_FILE_DIR = CMakeFiles/crossworlds.dir/butterscotch
+
+build CMakeFiles/crossworlds.dir/butterscotch/wad_loader.c.o: C_COMPILER__crossworlds_Debug /app/applet/app/src/main/cpp/butterscotch/wad_loader.c || cmake_object_order_depends_target_crossworlds
+  DEFINES = -Dcrossworlds_EXPORTS
+  DEP_FILE = CMakeFiles/crossworlds.dir/butterscotch/wad_loader.c.o.d
+  FLAGS = -g -DANDROID -fdata-sections -ffunction-sections -funwind-tables -fstack-protector-strong -no-canonical-prefixes -D_FORTIFY_SOURCE=2 -Wformat -Werror=format-security  -fno-limit-debug-info  -fPIC
+  INCLUDES = -I/app/applet/app/src/main/cpp -I/app/applet/app/src/main/cpp/butterscotch
+  OBJECT_DIR = CMakeFiles/crossworlds.dir
+  OBJECT_FILE_DIR = CMakeFiles/crossworlds.dir/butterscotch
+
+build CMakeFiles/crossworlds.dir/butterscotch/vm_engine.c.o: C_COMPILER__crossworlds_Debug /app/applet/app/src/main/cpp/butterscotch/vm_engine.c || cmake_object_order_depends_target_crossworlds
+  DEFINES = -Dcrossworlds_EXPORTS
+  DEP_FILE = CMakeFiles/crossworlds.dir/butterscotch/vm_engine.c.o.d
+  FLAGS = -g -DANDROID -fdata-sections -ffunction-sections -funwind-tables -fstack-protector-strong -no-canonical-prefixes -D_FORTIFY_SOURCE=2 -Wformat -Werror=format-security  -fno-limit-debug-info  -fPIC
+  INCLUDES = -I/app/applet/app/src/main/cpp -I/app/applet/app/src/main/cpp/butterscotch
+  OBJECT_DIR = CMakeFiles/crossworlds.dir
+  OBJECT_FILE_DIR = CMakeFiles/crossworlds.dir/butterscotch
+
+build CMakeFiles/crossworlds.dir/butterscotch/egl_renderer.c.o: C_COMPILER__crossworlds_Debug /app/applet/app/src/main/cpp/butterscotch/egl_renderer.c || cmake_object_order_depends_target_crossworlds
+  DEFINES = -Dcrossworlds_EXPORTS
+  DEP_FILE = CMakeFiles/crossworlds.dir/butterscotch/egl_renderer.c.o.d
+  FLAGS = -g -DANDROID -fdata-sections -ffunction-sections -funwind-tables -fstack-protector-strong -no-canonical-prefixes -D_FORTIFY_SOURCE=2 -Wformat -Werror=format-security  -fno-limit-debug-info  -fPIC
+  INCLUDES = -I/app/applet/app/src/main/cpp -I/app/applet/app/src/main/cpp/butterscotch
+  OBJECT_DIR = CMakeFiles/crossworlds.dir
+  OBJECT_FILE_DIR = CMakeFiles/crossworlds.dir/butterscotch
 
 
 # =============================================================================
@@ -64,10 +97,10 @@ build CMakeFiles/crossworlds.dir/native-lib.cpp.o: CXX_COMPILER__crossworlds_Deb
 #############################################
 # Link the shared library /app/applet/app/build/intermediates/cxx/Debug/66g4x1a4/obj/x86/libcrossworlds.so
 
-build /app/applet/app/build/intermediates/cxx/Debug/66g4x1a4/obj/x86/libcrossworlds.so: CXX_SHARED_LIBRARY_LINKER__crossworlds_Debug CMakeFiles/crossworlds.dir/native-lib.cpp.o | /opt/android/sdk/ndk/27.0.12077973/toolchains/llvm/prebuilt/linux-x86_64/sysroot/usr/lib/i686-linux-android/26/libandroid.so /opt/android/sdk/ndk/27.0.12077973/toolchains/llvm/prebuilt/linux-x86_64/sysroot/usr/lib/i686-linux-android/26/liblog.so /opt/android/sdk/ndk/27.0.12077973/toolchains/llvm/prebuilt/linux-x86_64/sysroot/usr/lib/i686-linux-android/26/libGLESv2.so
+build /app/applet/app/build/intermediates/cxx/Debug/66g4x1a4/obj/x86/libcrossworlds.so: CXX_SHARED_LIBRARY_LINKER__crossworlds_Debug CMakeFiles/crossworlds.dir/native-lib.cpp.o CMakeFiles/crossworlds.dir/butterscotch/butterscotch.c.o CMakeFiles/crossworlds.dir/butterscotch/wad_loader.c.o CMakeFiles/crossworlds.dir/butterscotch/vm_engine.c.o CMakeFiles/crossworlds.dir/butterscotch/egl_renderer.c.o | /opt/android/sdk/ndk/27.0.12077973/toolchains/llvm/prebuilt/linux-x86_64/sysroot/usr/lib/i686-linux-android/26/libandroid.so /opt/android/sdk/ndk/27.0.12077973/toolchains/llvm/prebuilt/linux-x86_64/sysroot/usr/lib/i686-linux-android/26/liblog.so /opt/android/sdk/ndk/27.0.12077973/toolchains/llvm/prebuilt/linux-x86_64/sysroot/usr/lib/i686-linux-android/26/libGLESv2.so /opt/android/sdk/ndk/27.0.12077973/toolchains/llvm/prebuilt/linux-x86_64/sysroot/usr/lib/i686-linux-android/26/libEGL.so
   LANGUAGE_COMPILE_FLAGS = -g -DANDROID -fdata-sections -ffunction-sections -funwind-tables -fstack-protector-strong -no-canonical-prefixes -D_FORTIFY_SOURCE=2 -Wformat -Werror=format-security  -std=c++17 -fno-limit-debug-info
   LINK_FLAGS = -static-libstdc++ -Wl,--build-id=sha1 -Wl,--no-rosegment -Wl,--no-undefined-version -Wl,--fatal-warnings -Wl,--no-undefined -Qunused-arguments
-  LINK_LIBRARIES = /opt/android/sdk/ndk/27.0.12077973/toolchains/llvm/prebuilt/linux-x86_64/sysroot/usr/lib/i686-linux-android/26/libandroid.so  /opt/android/sdk/ndk/27.0.12077973/toolchains/llvm/prebuilt/linux-x86_64/sysroot/usr/lib/i686-linux-android/26/liblog.so  /opt/android/sdk/ndk/27.0.12077973/toolchains/llvm/prebuilt/linux-x86_64/sysroot/usr/lib/i686-linux-android/26/libGLESv2.so  -latomic -lm
+  LINK_LIBRARIES = /opt/android/sdk/ndk/27.0.12077973/toolchains/llvm/prebuilt/linux-x86_64/sysroot/usr/lib/i686-linux-android/26/libandroid.so  /opt/android/sdk/ndk/27.0.12077973/toolchains/llvm/prebuilt/linux-x86_64/sysroot/usr/lib/i686-linux-android/26/liblog.so  /opt/android/sdk/ndk/27.0.12077973/toolchains/llvm/prebuilt/linux-x86_64/sysroot/usr/lib/i686-linux-android/26/libGLESv2.so  /opt/android/sdk/ndk/27.0.12077973/toolchains/llvm/prebuilt/linux-x86_64/sysroot/usr/lib/i686-linux-android/26/libEGL.so  -lm  -latomic -lm
   OBJECT_DIR = CMakeFiles/crossworlds.dir
   POST_BUILD = :
   PRE_LINK = :

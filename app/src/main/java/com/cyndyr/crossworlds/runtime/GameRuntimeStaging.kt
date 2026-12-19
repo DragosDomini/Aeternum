@@ -11,13 +11,14 @@ import java.security.MessageDigest
 internal data class StagedGameResult(
     val stagedDir: File,
     val primaryDataPath: String,
+    val durableSaveDir: File,
     val engine: GameEngine
 )
 
 /**
  * Safely stages user-imported game files (GameMaker data.win/unx/audiogroups or Unity *_Data)
- * into app-private storage so native C++ runtimes can access them via standard POSIX paths
- * (fopen) without modifying original user files or violating SAF storage boundaries.
+ * into app-private cache storage for read-only runtime access, while allocating a durable
+ * persistent directory in filesDir/saves/ for game saves and user configuration.
  */
 internal object GameRuntimeStaging {
 
@@ -30,6 +31,7 @@ internal object GameRuntimeStaging {
             val stagingRoot = File(context.cacheDir, "runtime_staging").apply { mkdirs() }
             val gameHash = safeKey(treeUriString)
             val stagedDir = File(stagingRoot, "game_$gameHash").apply { mkdirs() }
+            val durableSaveDir = File(context.filesDir, "saves/game_$gameHash").apply { mkdirs() }
 
             val resolver = context.contentResolver
             val childrenUri = DocumentsContract.buildChildDocumentsUriUsingTree(treeUri, rootDocId)
@@ -88,7 +90,7 @@ internal object GameRuntimeStaging {
             }
 
             if (primaryPath == null) return null
-            StagedGameResult(stagedDir, primaryPath, engine)
+            StagedGameResult(stagedDir, primaryPath, durableSaveDir, engine)
         } catch (_: Exception) {
             null
         }
