@@ -20,10 +20,10 @@
     <string name="status_imported_pending">Runtime pending</string>
     <string name="status_imported_folder_fallback">Imported folder</string>
     <string name="section_runtime_title">Runtime</string>
-    <string name="runtime_label_bridge">Native bridge</string>
+    <string name="runtime_label_bridge">Butterscotch runtime</string>
     <string name="runtime_status_standby">Not loaded</string>
     <string name="runtime_status_online">Connected</string>
-    <string name="runtime_bridge_unavailable">Not connected in this build</string>
+    <string name="runtime_bridge_unavailable">Integration in progress</string>
     <string name="runtime_label_version">Version</string>
     <string name="runtime_version_value">0.1.0-debug</string>
     <string name="runtime_label_storage">Access</string>

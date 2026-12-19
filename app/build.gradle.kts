@@ -6,6 +6,7 @@ plugins {
 android {
     namespace = "com.cyndyr.crossworlds"
     compileSdk = 36
+    ndkVersion = "27.2.12479018"
 
     defaultConfig {
         applicationId = "com.cyndyr.crossworlds"
@@ -16,7 +17,13 @@ android {
 
         externalNativeBuild {
             cmake {
-                cppFlags += "-std=c++17"
+                arguments += listOf(
+                    "-DPLATFORM=android",
+                    "-DAUDIO_BACKEND=miniaudio",
+                    "-DENABLE_GLES=ON",
+                    "-DENABLE_MODERN_GL=ON",
+                    "-DENABLE_LEGACY_GL=OFF"
+                )
             }
         }
     }
@@ -35,7 +42,7 @@ android {
 
     externalNativeBuild {
         cmake {
-            path = file("src/main/cpp/CMakeLists.txt")
+            path = file("src/main/cpp/butterscotch/CMakeLists.txt")
             version = "3.22.1"
         }
     }

@@ -1,70 +1,238 @@
+
 package com.cyndyr.crossworlds.runtime
 
 import android.view.InputDevice
 import android.view.KeyEvent
 import android.view.MotionEvent
+import net.perfectdreams.butterscotch.android.ButterscotchRenderController
 
 /**
- * Handles touch, physical keyboard, and gamepad/controller input events
- * and dispatches them to native JNI hooks.
+ * Converts Android input into the keyboard, mouse and gamepad
+ * input conventions expected by Butterscotch.
  */
 internal object GameRuntimeInput {
 
-    external fun nativeInjectTouch(action: Int, pointerId: Int, x: Float, y: Float)
-    external fun nativeInjectKey(action: Int, keyCode: Int, unicode: Int)
-    external fun nativeInjectAxis(deviceId: Int, axis: Int, value: Float)
+    private var controller: ButterscotchRenderController? = null
+
+    private val gamepadSlots = mutableMapOf<Int, Int>()
+
+    private val lock = Any()
+
+    fun attach(renderController: ButterscotchRenderController) {
+        synchronized(lock) {
+            controller = renderController
+            gamepadSlots.clear()
+        }
+    }
+
+    fun detach() {
+        synchronized(lock) {
+            gamepadSlots.clear()
+            controller = null
+        }
+    }
 
     fun handleTouchEvent(event: MotionEvent): Boolean {
-        val action = event.actionMasked
-        val pointerIndex = event.actionIndex
-        val pointerId = event.getPointerId(pointerIndex)
-        val x = event.getX(pointerIndex)
-        val y = event.getY(pointerIndex)
+        val target = controller ?: return false
 
-        // Map MotionEvent actions to clean native action constants
-        // 0 = Down, 1 = Up, 2 = Move, 5 = Pointer Down, 6 = Pointer Up
-        val mappedAction = when (action) {
-            MotionEvent.ACTION_DOWN, MotionEvent.ACTION_POINTER_DOWN -> 0
-            MotionEvent.ACTION_UP, MotionEvent.ACTION_POINTER_UP -> 1
-            MotionEvent.ACTION_MOVE -> 2
-            else -> -1
+        val metrics = event.viewDisplayMetrics()
+
+        val width = metrics.first.coerceAtLeast(1)
+        val height = metrics.second.coerceAtLeast(1)
+
+        val x = (event.rawX / width).coerceIn(0f, 1f)
+        val y = (event.rawY / height).coerceIn(0f, 1f)
+
+        when (event.actionMasked) {
+            MotionEvent.ACTION_DOWN,
+            MotionEvent.ACTION_POINTER_DOWN -> {
+                if (event.actionIndex == 0) {
+                    target.cursorPosition(x, y)
+                    target.mouseButton(0, true)
+                }
+            }
+
+            MotionEvent.ACTION_MOVE -> {
+                target.cursorPosition(x, y)
+            }
+
+            MotionEvent.ACTION_UP,
+            MotionEvent.ACTION_POINTER_UP,
+            MotionEvent.ACTION_CANCEL -> {
+                target.cursorPosition(x, y)
+                target.mouseButton(0, false)
+            }
         }
-        if (mappedAction >= 0) {
-            nativeInjectTouch(mappedAction, pointerId, x, y)
-        }
+
         return true
     }
 
     fun handleKeyEvent(event: KeyEvent): Boolean {
-        val action = event.action // 0 = DOWN, 1 = UP
-        if (action != KeyEvent.ACTION_DOWN && action != KeyEvent.ACTION_UP) return false
+        val target = controller ?: return false
 
-        val keyCode = event.keyCode
-        val unicode = event.unicodeChar
-        nativeInjectKey(action, keyCode, unicode)
+        if (event.isFromSource(InputDevice.SOURCE_GAMEPAD) ||
+            event.isFromSource(InputDevice.SOURCE_JOYSTICK)
+        ) {
+            return handleGamepadKey(event, target)
+        }
+
+        val mappedKey = mapAndroidKey(event.keyCode) ?: return false
+
+        when (event.action) {
+            KeyEvent.ACTION_DOWN -> {
+                target.keyDown(mappedKey)
+
+                if (event.repeatCount == 0) {
+                    val character = event.unicodeChar
+                    if (character > 0) {
+                        target.character(character)
+                    }
+                }
+            }
+
+            KeyEvent.ACTION_UP -> {
+                target.keyUp(mappedKey)
+            }
+
+            else -> return false
+        }
+
         return true
     }
 
     fun handleGenericMotionEvent(event: MotionEvent): Boolean {
-        if (event.source and InputDevice.SOURCE_CLASS_JOYSTICK != 0) {
-            val deviceId = event.deviceId
-            // Common axes: X, Y, Z, RZ, HAT_X, HAT_Y
-            val axes = intArrayOf(
-                MotionEvent.AXIS_X,
-                MotionEvent.AXIS_Y,
-                MotionEvent.AXIS_Z,
-                MotionEvent.AXIS_RZ,
-                MotionEvent.AXIS_HAT_X,
-                MotionEvent.AXIS_HAT_Y
-            )
-            for (axis in axes) {
-                val value = event.getAxisValue(axis)
-                if (value != 0f) {
-                    nativeInjectAxis(deviceId, axis, value)
-                }
-            }
-            return true
+        val target = controller ?: return false
+
+        if (event.source and InputDevice.SOURCE_CLASS_JOYSTICK == 0) {
+            return false
         }
-        return false
+
+        val device = event.device ?: return false
+        val slot = getOrCreateGamepad(device.id, device.name, target)
+
+        // Left and right analog sticks.
+        target.gamepadAxis(slot, 0, event.getAxisValue(MotionEvent.AXIS_X))
+        target.gamepadAxis(slot, 1, event.getAxisValue(MotionEvent.AXIS_Y))
+        target.gamepadAxis(slot, 2, event.getAxisValue(MotionEvent.AXIS_Z))
+        target.gamepadAxis(slot, 3, event.getAxisValue(MotionEvent.AXIS_RZ))
+
+        // D-pad hat axes are buttons, not native analog axes.
+        val hatX = event.getAxisValue(MotionEvent.AXIS_HAT_X)
+        val hatY = event.getAxisValue(MotionEvent.AXIS_HAT_Y)
+
+        target.gamepadButton(slot, 14, hatX < -0.5f)
+        target.gamepadButton(slot, 15, hatX > 0.5f)
+        target.gamepadButton(slot, 12, hatY < -0.5f)
+        target.gamepadButton(slot, 13, hatY > 0.5f)
+
+        return true
+    }
+
+    private fun handleGamepadKey(
+        event: KeyEvent,
+        target: ButterscotchRenderController
+    ): Boolean {
+        val device = event.device ?: return false
+        val slot = getOrCreateGamepad(device.id, device.name, target)
+
+        val button = when (event.keyCode) {
+            KeyEvent.KEYCODE_BUTTON_A -> 0
+            KeyEvent.KEYCODE_BUTTON_B -> 1
+            KeyEvent.KEYCODE_BUTTON_X -> 2
+            KeyEvent.KEYCODE_BUTTON_Y -> 3
+            KeyEvent.KEYCODE_BUTTON_L1 -> 4
+            KeyEvent.KEYCODE_BUTTON_R1 -> 5
+            KeyEvent.KEYCODE_BUTTON_SELECT -> 8
+            KeyEvent.KEYCODE_BUTTON_START -> 9
+            KeyEvent.KEYCODE_BUTTON_THUMBL -> 10
+            KeyEvent.KEYCODE_BUTTON_THUMBR -> 11
+            KeyEvent.KEYCODE_DPAD_UP -> 12
+            KeyEvent.KEYCODE_DPAD_DOWN -> 13
+            KeyEvent.KEYCODE_DPAD_LEFT -> 14
+            KeyEvent.KEYCODE_DPAD_RIGHT -> 15
+            KeyEvent.KEYCODE_BUTTON_MODE -> 16
+            else -> return false
+        }
+
+        when (event.action) {
+            KeyEvent.ACTION_DOWN ->
+                target.gamepadButton(slot, button, true)
+
+            KeyEvent.ACTION_UP ->
+                target.gamepadButton(slot, button, false)
+
+            else -> return false
+        }
+
+        return true
+    }
+
+    private fun getOrCreateGamepad(
+        androidDeviceId: Int,
+        name: String?,
+        target: ButterscotchRenderController
+    ): Int {
+        synchronized(lock) {
+            val existing = gamepadSlots[androidDeviceId]
+            if (existing != null) return existing
+
+            val used = gamepadSlots.values.toSet()
+            val available = (0 until 16).firstOrNull { it !in used }
+                ?: return 0
+
+            gamepadSlots[androidDeviceId] = available
+            target.gamepadConnected(available, name)
+
+            return available
+        }
+    }
+
+    /**
+     * Convert Android key codes to GameMaker virtual key codes.
+     */
+    private fun mapAndroidKey(androidKey: Int): Int? {
+        return when (androidKey) {
+            KeyEvent.KEYCODE_DEL -> 8
+            KeyEvent.KEYCODE_TAB -> 9
+            KeyEvent.KEYCODE_ENTER -> 13
+            KeyEvent.KEYCODE_SHIFT_LEFT,
+            KeyEvent.KEYCODE_SHIFT_RIGHT -> 16
+            KeyEvent.KEYCODE_CTRL_LEFT,
+            KeyEvent.KEYCODE_CTRL_RIGHT -> 17
+            KeyEvent.KEYCODE_ALT_LEFT,
+            KeyEvent.KEYCODE_ALT_RIGHT -> 18
+            KeyEvent.KEYCODE_SPACE -> 32
+            KeyEvent.KEYCODE_PAGE_UP -> 33
+            KeyEvent.KEYCODE_PAGE_DOWN -> 34
+            KeyEvent.KEYCODE_MOVE_END -> 35
+            KeyEvent.KEYCODE_MOVE_HOME -> 36
+            KeyEvent.KEYCODE_DPAD_LEFT -> 37
+            KeyEvent.KEYCODE_DPAD_UP -> 38
+            KeyEvent.KEYCODE_DPAD_RIGHT -> 39
+            KeyEvent.KEYCODE_DPAD_DOWN -> 40
+            KeyEvent.KEYCODE_INSERT -> 45
+            KeyEvent.KEYCODE_FORWARD_DEL -> 46
+            KeyEvent.KEYCODE_ESCAPE -> 27
+
+            in KeyEvent.KEYCODE_0..KeyEvent.KEYCODE_9 ->
+                48 + androidKey - KeyEvent.KEYCODE_0
+
+            in KeyEvent.KEYCODE_A..KeyEvent.KEYCODE_Z ->
+                65 + androidKey - KeyEvent.KEYCODE_A
+
+            in KeyEvent.KEYCODE_F1..KeyEvent.KEYCODE_F12 ->
+                112 + androidKey - KeyEvent.KEYCODE_F1
+
+            else -> null
+        }
+    }
+
+    /**
+     * Read the current display dimensions without requiring an Activity reference.
+     */
+    private fun MotionEvent.viewDisplayMetrics(): Pair<Int, Int> {
+        val display = android.content.res.Resources.getSystem().displayMetrics
+        return Pair(display.widthPixels, display.heightPixels)
     }
 }
+

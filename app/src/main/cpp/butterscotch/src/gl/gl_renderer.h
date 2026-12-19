@@ -1,0 +1,80 @@
+#pragma once
+
+#include "common.h"
+#include "renderer.h"
+#include "runner.h"
+#if defined(__EMSCRIPTEN__) || defined(__ANDROID__)
+#include <GLES3/gl3.h>
+#else
+#include <glad/glad.h>
+#endif
+
+typedef enum {
+    BATCHTYPE_QUAD,
+    BATCHTYPE_TRIANGLE
+} BatchType;
+
+// ===[ GLRenderer Struct ]===
+typedef struct {
+    char* name; // owned
+    int32_t location;
+    GLenum type;
+    uint32_t samplerSlot;
+} GLShaderUniform;
+
+typedef struct {
+    GLuint shaderId;
+    bool compiled;
+    uint32_t uniformCount;
+    GLShaderUniform* uniforms;
+} GMLShader;
+
+// Exposed in the header so platform-specific code (main.c) can access FBO fields for screenshots.
+typedef struct {
+    Renderer base; // Must be first field for struct embedding
+
+    GMLShader* defaultShaderProgram;
+    GMLShader* gmlShaders;
+    uint32_t gmlShaderCount;
+
+    bool alphaTestEnable;
+    float alphaTestRef;
+    bool colorWriteR, colorWriteG, colorWriteB, colorWriteA;
+    bool fogEnable;
+    uint32_t fogColor; // BGR
+
+    GLuint vao, vbo, ebo;
+    float* vertexData; // MAX_QUADS * VERTICES_PER_QUAD * FLOATS_PER_VERTEX floats
+
+    BatchType batchType;
+    int32_t batchCount;
+    GLuint currentTextureId;
+
+    GLuint* glTextures;       // one GL texture per TXTR page
+    int32_t* textureWidths;   // needed for UV normalization
+    int32_t* textureHeights;
+    bool* textureLoaded;      // lazy loading: true once PNG decoded and uploaded
+    uint32_t textureCount;
+
+    GLuint whiteTexture; // 1x1 white pixel for drawing primitives (rectangles, lines, etc.)
+
+    int32_t windowW; // stored from beginFrame for endFrame blit
+    int32_t windowH;
+    int32_t gameW; // game width (matches the application_surface size)
+    int32_t gameH; // game height (matches the application_surface size)
+
+    GLuint hostFramebuffer; // present target for the composited frame, where 0 == the window
+
+    // Original counts from data.win (dynamic slots start at these indices)
+    uint32_t originalTexturePageCount;
+    uint32_t originalTpagCount;
+    uint32_t originalSpriteCount;
+    GLuint* surfaces;
+    GLuint* surfaceTexture;
+    int32_t* surfaceWidth;
+    int32_t* surfaceHeight;
+    uint32_t surfaceCount;
+} GLRenderer;
+
+bool GLRenderer_ensureTextureLoaded(GLRenderer* gl, uint32_t pageId);
+Renderer* GLRenderer_create(void);

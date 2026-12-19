@@ -1,3 +1,4 @@
+
 package com.cyndyr.crossworlds.runtime
 
 import android.app.Activity
@@ -8,12 +9,15 @@ import android.view.View
 import android.view.WindowManager
 import android.widget.FrameLayout
 import android.widget.TextView
+import android.widget.Toast
 import com.cyndyr.crossworlds.data.GameEngine
-import java.io.File
+import net.perfectdreams.butterscotch.android.ButterscotchRenderController
 
 /**
- * Immersive runtime activity hosting the game execution surface, staging game files,
- * managing native initialization, surface lifecycle, and input/audio subsystems.
+ * Hosts the Butterscotch Android runtime.
+ *
+ * Game files are staged by the existing GameRuntimeStaging implementation.
+ * EGL and native runner lifecycle are owned by ButterscotchRenderController.
  */
 class GameRuntimeActivity : Activity() {
 
@@ -23,13 +27,7 @@ class GameRuntimeActivity : Activity() {
         const val EXTRA_GAME_ENGINE = "extra_game_engine"
     }
 
-    private external fun nativeInitRuntime(dataPath: String, savePath: String, engineType: Int): Boolean
-    private external fun nativeSetSurface(surface: android.view.Surface)
-    private external fun nativeOnPause()
-    private external fun nativeOnResume()
-    private external fun nativeShutdown()
-
-    private var runtimeInitialized = false
+    private var renderController: ButterscotchRenderController? = null
     private var stagedResult: StagedGameResult? = null
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -40,7 +38,9 @@ class GameRuntimeActivity : Activity() {
 
         val gameUri = intent.getStringExtra(EXTRA_GAME_URI)
         val gameTitle = intent.getStringExtra(EXTRA_GAME_TITLE) ?: "Game"
-        val engineKey = intent.getStringExtra(EXTRA_GAME_ENGINE) ?: GameEngine.GAMEMAKER.storageKey
+        val engineKey = intent.getStringExtra(EXTRA_GAME_ENGINE)
+            ?: GameEngine.GAMEMAKER.storageKey
+
         val engine = GameEngine.fromStorageKey(engineKey)
 
         if (gameUri.isNullOrBlank()) {
@@ -48,40 +48,52 @@ class GameRuntimeActivity : Activity() {
             return
         }
 
-        // 1. Stage game files asynchronously or inline
-        stagedResult = GameRuntimeStaging.stageGameFiles(this, gameUri, engine)
+        // Preserve the existing game staging implementation and behavior.
+        stagedResult = GameRuntimeStaging.stageGameFiles(
+            this,
+            gameUri,
+            engine
+        )
+
         val staged = stagedResult
+
         if (staged == null) {
-            setContentView(FrameLayout(this).apply {
-                addView(TextView(this@GameRuntimeActivity).apply {
-                    text = "Failed to stage game files for $gameTitle."
-                    setTextColor(android.graphics.Color.WHITE)
-                    textSize = 16f
-                    gravity = android.view.Gravity.CENTER
-                })
-            })
+            showRuntimeMessage("Failed to stage game files for $gameTitle.")
             return
         }
 
-        // 2. Initialize native runtime with primary data and durable save path
-        val engineInt = if (staged.engine == GameEngine.UNITY) 1 else 0
-        runtimeInitialized = nativeInitRuntime(staged.primaryDataPath, staged.durableSaveDir.absolutePath, engineInt)
+        // Create the native runtime controller.
+        renderController = ButterscotchRenderController(
+            dataWinPath = staged.primaryDataPath,
+            savesPath = staged.durableSaveDir.absolutePath,
+            onRuntimeError = { message ->
+                if (!isFinishing && !isDestroyed) {
+                    Toast.makeText(
+                        this,
+                        message,
+                        Toast.LENGTH_LONG
+                    ).show()
+                }
+            }
+        )
 
-        // 3. Create rendering surface view
+        // Connect input handling to the new native controller.
+        GameRuntimeInput.attach(renderController!!)
+
+        // Create the Android rendering surface.
         val surfaceView = GameRuntimeSurfaceView(
             context = this,
+
             onSurfaceReady = { surface ->
-                if (runtimeInitialized) {
-                    nativeSetSurface(surface)
-                }
+                renderController?.surfaceAvailable(surface)
             },
-            onSurfaceChanged = { surface, _, _ ->
-                if (runtimeInitialized) {
-                    nativeSetSurface(surface)
-                }
+
+            onSurfaceChanged = { surface, width, height ->
+                renderController?.surfaceSizeChanged(width, height)
             },
+
             onSurfaceDestroyed = {
-                // Surface destroyed
+                renderController?.surfaceDestroyed()
             }
         )
 
@@ -91,45 +103,73 @@ class GameRuntimeActivity : Activity() {
     override fun onResume() {
         super.onResume()
         hideSystemUI()
-        if (runtimeInitialized) {
-            nativeOnResume()
-        }
+        renderController?.resume()
     }
 
     override fun onPause() {
+        renderController?.pause()
         super.onPause()
-        if (runtimeInitialized) {
-            nativeOnPause()
-        }
     }
 
     override fun onDestroy() {
-        if (runtimeInitialized) {
-            nativeShutdown()
-            runtimeInitialized = false
-        }
+        GameRuntimeInput.detach()
+
+        renderController?.shutdown()
+        renderController = null
+
         stagedResult?.stagedDir?.deleteRecursively()
+        stagedResult = null
+
         super.onDestroy()
     }
 
     override fun onTouchEvent(event: MotionEvent): Boolean {
-        return GameRuntimeInput.handleTouchEvent(event) || super.onTouchEvent(event)
+        return GameRuntimeInput.handleTouchEvent(event)
+            || super.onTouchEvent(event)
     }
 
-    override fun onKeyDown(keyCode: Int, event: KeyEvent): Boolean {
+    override fun onKeyDown(
+        keyCode: Int,
+        event: KeyEvent
+    ): Boolean {
         if (keyCode == KeyEvent.KEYCODE_BACK) {
             finish()
             return true
         }
-        return GameRuntimeInput.handleKeyEvent(event) || super.onKeyDown(keyCode, event)
+
+        return GameRuntimeInput.handleKeyEvent(event)
+            || super.onKeyDown(keyCode, event)
     }
 
-    override fun onKeyUp(keyCode: Int, event: KeyEvent): Boolean {
-        return GameRuntimeInput.handleKeyEvent(event) || super.onKeyUp(keyCode, event)
+    override fun onKeyUp(
+        keyCode: Int,
+        event: KeyEvent
+    ): Boolean {
+        return GameRuntimeInput.handleKeyEvent(event)
+            || super.onKeyUp(keyCode, event)
     }
 
-    override fun onGenericMotionEvent(event: MotionEvent): Boolean {
-        return GameRuntimeInput.handleGenericMotionEvent(event) || super.onGenericMotionEvent(event)
+    override fun onGenericMotionEvent(
+        event: MotionEvent
+    ): Boolean {
+        return GameRuntimeInput.handleGenericMotionEvent(event)
+            || super.onGenericMotionEvent(event)
+    }
+
+    private fun showRuntimeMessage(message: String) {
+        setContentView(
+            FrameLayout(this).apply {
+                addView(
+                    TextView(this@GameRuntimeActivity).apply {
+                        text = message
+                        setTextColor(android.graphics.Color.WHITE)
+                        textSize = 16f
+                        gravity = android.view.Gravity.CENTER
+                        setPadding(32, 32, 32, 32)
+                    }
+                )
+            }
+        )
     }
 
     private fun hideSystemUI() {
@@ -144,3 +184,4 @@ class GameRuntimeActivity : Activity() {
         )
     }
 }
+

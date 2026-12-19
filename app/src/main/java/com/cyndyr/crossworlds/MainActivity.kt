@@ -54,7 +54,6 @@ class MainActivity : ComponentActivity() {
 
     private val importedGames = mutableListOf<GameEntry>()
     private val validationCache = mutableMapOf<String, GameValidationInfo>()
-    private var nativeBridgeLoaded = false
     private var pendingGameTitle = "GameMaker Game"
     private var pendingGameEngine = GameEngine.GAMEMAKER
     private var pendingAutoName = false
@@ -164,8 +163,6 @@ class MainActivity : ComponentActivity() {
             }
         }
 
-    private external fun nativeRuntimeVersion(): String
-
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
 
@@ -174,13 +171,6 @@ class MainActivity : ComponentActivity() {
         iconStore = IconStore(this)
         apiKeyStore = ApiKeyStore(this)
         appearanceStore = AppearanceStore(this)
-
-        nativeBridgeLoaded = try {
-            System.loadLibrary("crossworlds")
-            true
-        } catch (_: UnsatisfiedLinkError) {
-            false
-        }
 
         loadLibrary()
         buildInterface(animateIn = savedInstanceState == null)
@@ -823,22 +813,13 @@ class MainActivity : ComponentActivity() {
             )
         )
 
-        val runtimeText = if (nativeBridgeLoaded) {
-            try {
-                nativeRuntimeVersion()
-            } catch (_: UnsatisfiedLinkError) {
-                nativeBridgeLoaded = false
-                getString(R.string.runtime_bridge_unavailable)
-            }
-        } else {
-            getString(R.string.runtime_bridge_unavailable)
-        }
+        val runtimeText = getString(R.string.runtime_bridge_unavailable)
 
         body.addView(
             CrossworldsComponents.runtimeTelemetryCard(
                 context = this,
                 fonts = fonts,
-                bridgeOnline = nativeBridgeLoaded,
+                bridgeOnline = false,
                 runtimeText = runtimeText
             )
         )
