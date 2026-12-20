@@ -150,43 +150,85 @@ static char* resolveCaseInsensitiveUnder(const char* baseDir, const char* relati
 }
 #endif
 
-// Returns a heap-allocated full path for reads. Absolute inputs pass through as-is.
-// For relative inputs, savePath wins if the file exists there, else bundlePath.
-// On POSIX (Android), falls back to case-insensitive matching for Windows-built games.
-static char* resolveForRead(OverlayFileSystem* ofs, const char* relativePath) {
-    char* normalized = normalizePath(relativePath);
-    if (isAbsolute(normalized)) return normalized;
-
-    // Check if the path is already resolved
-    if (strncmp(normalized, ofs->savePath, strlen(ofs->savePath)) == 0) return normalized;
-    if (strncmp(normalized, ofs->bundlePath, strlen(ofs->bundlePath)) == 0) return normalized;
-
-    char* saveFull = joinPath(ofs->savePath, normalized);
-    if (pathExists(saveFull)) {
-        free(normalized);
-        return saveFull;
-    }
+static char* resolveRelativeInBase(const char* basePath, const char* relPath) {
+    if (basePath == nullptr || relPath == nullptr) return nullptr;
+    char* full = joinPath(basePath, relPath);
+    if (pathExists(full)) return full;
 #ifndef _WIN32
-    char* saveCI = resolveCaseInsensitiveUnder(ofs->savePath, normalized);
-    if (saveCI != nullptr) {
-        free(saveFull);
-        free(normalized);
-        return saveCI;
+    char* ci = resolveCaseInsensitiveUnder(basePath, relPath);
+    if (ci != nullptr) {
+        free(full);
+        return ci;
     }
 #endif
-    free(saveFull);
+    free(full);
+    return nullptr;
+}
 
-    char* bundleFull = joinPath(ofs->bundlePath, normalized);
-#ifndef _WIN32
-    if (!pathExists(bundleFull)) {
-        char* bundleCI = resolveCaseInsensitiveUnder(ofs->bundlePath, normalized);
-        if (bundleCI != nullptr) {
-            free(bundleFull);
-            free(normalized);
-            return bundleCI;
+static const char* stripBasePrefix(const char* basePath, const char* absPath) {
+    if (basePath == nullptr || absPath == nullptr) return nullptr;
+    size_t baseLen = strlen(basePath);
+    if (baseLen == 0) return nullptr;
+    if (strncmp(absPath, basePath, baseLen) == 0) {
+        return absPath + baseLen;
+    }
+    if (basePath[baseLen - 1] == '/' && strncmp(absPath, basePath, baseLen - 1) == 0) {
+        const char* rest = absPath + (baseLen - 1);
+        if (*rest == '\0' || *rest == '/') {
+            while (*rest == '/') rest++;
+            return rest;
         }
     }
-#endif
+    return nullptr;
+}
+
+// Returns a heap-allocated full path for reads.
+// Handles absolute working_directory + "mus/..." paths by falling back to case-insensitive
+// matching and optional parent/root fallbackBundlePath.
+static char* resolveForRead(OverlayFileSystem* ofs, const char* relativePath) {
+    char* normalized = normalizePath(relativePath);
+    if (normalized == nullptr) return safeStrdup("");
+    if (isAbsolute(normalized)) {
+        if (pathExists(normalized)) return normalized;
+        const char* rel = nullptr;
+        if ((rel = stripBasePrefix(ofs->savePath, normalized)) != nullptr && rel[0] != '\0') {
+            char* found = resolveRelativeInBase(ofs->savePath, rel);
+            if (found != nullptr) { free(normalized); return found; }
+            found = resolveRelativeInBase(ofs->bundlePath, rel);
+            if (found != nullptr) { free(normalized); return found; }
+            found = resolveRelativeInBase(ofs->fallbackBundlePath, rel);
+            if (found != nullptr) { free(normalized); return found; }
+        } else if ((rel = stripBasePrefix(ofs->bundlePath, normalized)) != nullptr && rel[0] != '\0') {
+            char* found = resolveRelativeInBase(ofs->bundlePath, rel);
+            if (found != nullptr) { free(normalized); return found; }
+            found = resolveRelativeInBase(ofs->fallbackBundlePath, rel);
+            if (found != nullptr) { free(normalized); return found; }
+        } else if ((rel = stripBasePrefix(ofs->fallbackBundlePath, normalized)) != nullptr && rel[0] != '\0') {
+            char* found = resolveRelativeInBase(ofs->fallbackBundlePath, rel);
+            if (found != nullptr) { free(normalized); return found; }
+        }
+        return normalized;
+    }
+
+    char* found = resolveRelativeInBase(ofs->savePath, normalized);
+    if (found != nullptr) {
+        free(normalized);
+        return found;
+    }
+
+    found = resolveRelativeInBase(ofs->bundlePath, normalized);
+    if (found != nullptr) {
+        free(normalized);
+        return found;
+    }
+
+    found = resolveRelativeInBase(ofs->fallbackBundlePath, normalized);
+    if (found != nullptr) {
+        free(normalized);
+        return found;
+    }
+
+    char* bundleFull = joinPath(ofs->bundlePath, normalized);
     free(normalized);
     return bundleFull;
 }
@@ -228,27 +270,35 @@ static void ensureParentDir(const char* fullPath) {
 
 // ===[ Vtable Implementations ]===
 
-// Resolves a path in the "working_directory" convention (That is, it uses the bundle folder when resolving)
+// Resolves a path in the "working_directory" convention (uses the bundle folder, falling back to fallbackBundlePath when present)
 static char* overlayResolvePath(FileSystem* fs, const char* relativePath) {
     OverlayFileSystem* ofs = (OverlayFileSystem*) fs;
     char* normalized = normalizePath(relativePath);
-    if (isAbsolute(normalized)) return normalized;
+    if (normalized == nullptr) return safeStrdup(ofs->bundlePath);
+    if (isAbsolute(normalized)) {
+        if (pathExists(normalized)) return normalized;
+        const char* rel = stripBasePrefix(ofs->bundlePath, normalized);
+        if (rel != nullptr && rel[0] != '\0') {
+            char* found = resolveRelativeInBase(ofs->bundlePath, rel);
+            if (found != nullptr) { free(normalized); return found; }
+            found = resolveRelativeInBase(ofs->fallbackBundlePath, rel);
+            if (found != nullptr) { free(normalized); return found; }
+        }
+        return normalized;
+    }
 
-    // Check if the path is already resolved
-    if (strncmp(normalized, ofs->savePath, strlen(ofs->savePath)) == 0) return normalized;
-    if (strncmp(normalized, ofs->bundlePath, strlen(ofs->bundlePath)) == 0) return normalized;
+    char* found = resolveRelativeInBase(ofs->bundlePath, normalized);
+    if (found != nullptr) {
+        free(normalized);
+        return found;
+    }
+    found = resolveRelativeInBase(ofs->fallbackBundlePath, normalized);
+    if (found != nullptr) {
+        free(normalized);
+        return found;
+    }
 
     char* full = joinPath(ofs->bundlePath, normalized);
-#ifndef _WIN32
-    if (!pathExists(full)) {
-        char* ci = resolveCaseInsensitiveUnder(ofs->bundlePath, normalized);
-        if (ci != nullptr) {
-            free(full);
-            free(normalized);
-            return ci;
-        }
-    }
-#endif
     free(normalized);
     return full;
 }
@@ -501,6 +551,12 @@ static FileSystemDirEntry* overlayListDirectory(FileSystem* fs, const char* rela
     FileSystemDirEntry* list = nullptr;
     if (isAbsolute(normalized)) {
         listSingleDir(&list, normalized);
+        const char* rel = stripBasePrefix(ofs->bundlePath, normalized);
+        if (rel != nullptr && ofs->fallbackBundlePath != nullptr) {
+            char* fb = joinPath(ofs->fallbackBundlePath, rel);
+            listSingleDir(&list, fb);
+            free(fb);
+        }
     } else {
         // Save area first so it wins on dedupe, matching the read overlay (save shadows bundle).
         char* saveFull = joinPath(ofs->savePath, normalized);
@@ -509,6 +565,11 @@ static FileSystemDirEntry* overlayListDirectory(FileSystem* fs, const char* rela
         char* bundleFull = joinPath(ofs->bundlePath, normalized);
         listSingleDir(&list, bundleFull);
         free(bundleFull);
+        if (ofs->fallbackBundlePath != nullptr) {
+            char* fallbackFull = joinPath(ofs->fallbackBundlePath, normalized);
+            listSingleDir(&list, fallbackFull);
+            free(fallbackFull);
+        }
     }
     free(normalized);
     return list;
@@ -565,9 +626,18 @@ OverlayFileSystem* OverlayFileSystem_create(const char* bundlePath, const char* 
     return fs;
 }
 
+void OverlayFileSystem_setFallbackBundlePath(OverlayFileSystem* fs, const char* fallbackPath) {
+    if (fs == nullptr) return;
+    free(fs->fallbackBundlePath);
+    fs->fallbackBundlePath = (fallbackPath != nullptr && fallbackPath[0] != '\0')
+        ? withTrailingSlash(fallbackPath)
+        : nullptr;
+}
+
 void OverlayFileSystem_destroy(OverlayFileSystem* fs) {
     if (fs == nullptr) return;
     free(fs->bundlePath);
     free(fs->savePath);
+    free(fs->fallbackBundlePath);
     free(fs);
 }

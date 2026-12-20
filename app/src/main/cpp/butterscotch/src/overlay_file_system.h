@@ -16,7 +16,9 @@ typedef struct {
     FileSystem base;
     char* bundlePath; // includes trailing '/'
     char* savePath; // includes trailing '/'
+    char* fallbackBundlePath; // optional parent/root bundle fallback, includes trailing '/'
 } OverlayFileSystem;
 
 OverlayFileSystem* OverlayFileSystem_create(const char* bundlePath, const char* savePath);
+void OverlayFileSystem_setFallbackBundlePath(OverlayFileSystem* fs, const char* fallbackPath);
 void OverlayFileSystem_destroy(OverlayFileSystem* fs);
