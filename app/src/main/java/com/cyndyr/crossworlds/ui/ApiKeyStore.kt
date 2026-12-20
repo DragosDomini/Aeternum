@@ -27,6 +27,8 @@ internal class ApiKeyStore(context: Context) {
         private const val PREF_STEAM_CT = "steam_key_ct"
         private const val PREF_STEAM_IV = "steam_key_iv"
         private const val PREF_STEAM_ID = "steam_id_64"
+        private const val PREF_GITHUB_CT = "github_token_ct"
+        private const val PREF_GITHUB_IV = "github_token_iv"
         private const val GCM_TAG_BITS = 128
     }
 
@@ -93,6 +95,20 @@ internal class ApiKeyStore(context: Context) {
 
     fun saveSteamId64(rawId: String) {
         prefs.edit().putString(PREF_STEAM_ID, rawId.trim()).apply()
+    }
+
+    fun hasGitHubToken(): Boolean = getGitHubToken().isNotBlank()
+
+    fun getGitHubToken(): String = decryptPref(PREF_GITHUB_CT, PREF_GITHUB_IV)
+
+    fun saveGitHubToken(rawToken: String): Boolean =
+        encryptPref(rawToken, PREF_GITHUB_CT, PREF_GITHUB_IV)
+
+    fun clearGitHubToken() {
+        prefs.edit()
+            .remove(PREF_GITHUB_CT)
+            .remove(PREF_GITHUB_IV)
+            .apply()
     }
 
     private fun decryptPref(ctKey: String, ivKey: String): String {

@@ -22,7 +22,10 @@ import com.cyndyr.crossworlds.data.BackupManager
 import com.cyndyr.crossworlds.data.BackupOutcome
 import com.cyndyr.crossworlds.data.GameDataInspector
 import com.cyndyr.crossworlds.data.GameEngine
+import com.cyndyr.crossworlds.data.GameProfileStore
+import com.cyndyr.crossworlds.data.GameStatsStore
 import com.cyndyr.crossworlds.data.GameValidationInfo
+import com.cyndyr.crossworlds.ui.GameProfileDialog
 import com.cyndyr.crossworlds.data.ValidationStatus
 import android.graphics.Color
 import android.graphics.drawable.ColorDrawable
@@ -54,9 +57,46 @@ import com.cyndyr.crossworlds.ui.SettingsDialog
 import com.cyndyr.crossworlds.ui.SgdbAssetType
 import com.cyndyr.crossworlds.ui.SteamGridDbDialog
 import com.cyndyr.crossworlds.ui.SurfaceStyle
+import android.app.AlertDialog
+import android.widget.EditText
+import android.widget.HorizontalScrollView
 import com.cyndyr.crossworlds.ui.dp
 import com.cyndyr.crossworlds.ui.dpF
 import java.util.concurrent.Executors
+
+private enum class LibrarySort(val key: String, val label: String) {
+    NAME_ASC("name_asc", "Name (A → Z)"),
+    NAME_DESC("name_desc", "Name (Z → A)"),
+    RECENTLY_PLAYED("recent_played", "Recently Played"),
+    MOST_PLAYED("most_played", "Most Played"),
+    ENGINE("engine", "Engine"),
+    RECENTLY_ADDED("recent_added", "Recently Added");
+
+    companion object {
+        fun fromKey(key: String?): LibrarySort = entries.firstOrNull { it.key == key } ?: NAME_ASC
+    }
+}
+
+private enum class EngineFilter(val key: String, val label: String) {
+    ALL("all", "All Engines"),
+    GAMEMAKER("gamemaker", "GameMaker"),
+    UNITY("unity", "Unity"),
+    WINDOWS_EXE("exe", "EXE");
+
+    companion object {
+        fun fromKey(key: String?): EngineFilter = entries.firstOrNull { it.key == key } ?: ALL
+    }
+}
+
+private enum class StatusFilter(val key: String, val label: String) {
+    ALL("all", "All Status"),
+    READY("ready", "Ready"),
+    NEEDS_CHECK("needs_check", "Needs Check");
+
+    companion object {
+        fun fromKey(key: String?): StatusFilter = entries.firstOrNull { it.key == key } ?: ALL
+    }
+}
 
 class MainActivity : ComponentActivity() {
 
@@ -79,6 +119,11 @@ class MainActivity : ComponentActivity() {
     private var pendingSaveGame: GameEntry? = null
     private var lastLaunchMs: Long = 0L
     private var isGridMode: Boolean = false
+    private var librarySort: LibrarySort = LibrarySort.NAME_ASC
+    private var engineFilter: EngineFilter = EngineFilter.ALL
+    private var statusFilter: StatusFilter = StatusFilter.ALL
+    private var searchQuery: String = ""
+    private var searchBarExpanded: Boolean = false
 
     private val preferences by lazy {
         getSharedPreferences("crossworlds_library", MODE_PRIVATE)
@@ -120,6 +165,15 @@ class MainActivity : ComponentActivity() {
             engine = GameEngine.UNITY,
             autoName = true,
             accentLeft = false
+        ),
+        ImportTarget(
+            titleRes = R.string.import_exe_title,
+            metaRes = R.string.import_exe_meta,
+            iconRes = R.drawable.ic_game_cube,
+            storageTitle = "Windows EXE",
+            engine = GameEngine.WINDOWS_EXE,
+            autoName = true,
+            accentLeft = false
         )
     )
 
@@ -129,6 +183,16 @@ class MainActivity : ComponentActivity() {
         ) { uri ->
             uri?.let { selected ->
                 importGameFolder(selected, pendingGameTitle, pendingGameEngine, pendingAutoName)
+            }
+        }
+
+    // Zero-permission SAF picker for standalone Windows .exe binaries (PE32/PE32+)
+    private val exeFilePicker =
+        registerForActivityResult(
+            ActivityResultContracts.OpenDocument()
+        ) { uri ->
+            uri?.let { selected ->
+                importExecutableFile(selected)
             }
         }
 
@@ -249,6 +313,9 @@ class MainActivity : ComponentActivity() {
         apiKeyStore = ApiKeyStore(this)
         appearanceStore = AppearanceStore(this)
         isGridMode = preferences.getBoolean("library_grid_mode", false)
+        librarySort = LibrarySort.fromKey(preferences.getString("library_sort", null))
+        engineFilter = EngineFilter.fromKey(preferences.getString("library_engine_filter", null))
+        statusFilter = StatusFilter.fromKey(preferences.getString("library_status_filter", null))
 
         loadLibrary()
         buildInterface(animateIn = savedInstanceState == null)
@@ -305,7 +372,7 @@ class MainActivity : ComponentActivity() {
 
     private fun inspectGameAsync(game: GameEntry, showRescanToast: Boolean = false) {
         ioExecutor.execute {
-            val info = GameDataInspector.inspectFolder(applicationContext, game.uri)
+            val info = GameDataInspector.inspectEntry(applicationContext, game.uri, game.engine)
             runOnUiThread {
                 if (isFinishing || isDestroyed) return@runOnUiThread
                 validationCache[game.uri] = info
@@ -314,7 +381,7 @@ class MainActivity : ComponentActivity() {
                 if (idx >= 0) {
                     val existing = importedGames[idx]
                     val newEngine = if (info.engine != GameEngine.UNKNOWN) info.engine else existing.engine
-                    val isGenericName = existing.title == "GameMaker Game" || existing.title == "Unity Game"
+                    val isGenericName = existing.title == "GameMaker Game" || existing.title == "Unity Game" || existing.title == "Windows EXE"
                     val newTitle = if (isGenericName && !info.detectedTitle.isNullOrBlank()) {
                         info.detectedTitle
                     } else {
@@ -397,26 +464,86 @@ class MainActivity : ComponentActivity() {
         ).show()
     }
 
+    private fun importExecutableFile(uri: Uri) {
+        try {
+            contentResolver.takePersistableUriPermission(
+                uri,
+                Intent.FLAG_GRANT_READ_URI_PERMISSION
+            )
+            if (importedGames.any { it.uri == uri.toString() }) {
+                Toast.makeText(this, getString(R.string.toast_already_imported), Toast.LENGTH_SHORT).show()
+                return
+            }
+            val rawName = resolveDocumentDisplayName(uri)
+            val resolvedTitle = rawName
+                ?.replace(Regex("\\.exe$", RegexOption.IGNORE_CASE), "")
+                ?.trim()
+                ?.takeIf { it.isNotEmpty() }
+                ?: "Windows EXE"
+
+            val entry = GameEntry(resolvedTitle, uri.toString(), GameEngine.WINDOWS_EXE)
+            importedGames.add(entry)
+            importedGames.sortBy { it.title }
+            saveLibrary()
+            buildInterface(animateIn = false)
+            inspectGameAsync(entry)
+            Toast.makeText(this, getString(R.string.toast_folder_imported, resolvedTitle), Toast.LENGTH_SHORT).show()
+        } catch (error: Exception) {
+            Toast.makeText(this, getString(R.string.toast_import_failed, error.message ?: "unknown error"), Toast.LENGTH_LONG).show()
+        }
+    }
+
     private fun chooseGame(target: ImportTarget) {
         pendingGameTitle = target.storageTitle
         pendingGameEngine = target.engine
         pendingAutoName = target.autoName
-        folderPicker.launch(null)
+        if (target.engine == GameEngine.WINDOWS_EXE) {
+            exeFilePicker.launch(arrayOf(
+                "application/vnd.microsoft.portable-executable",
+                "application/x-msdownload",
+                "application/octet-stream",
+                "*/*"
+            ))
+        } else {
+            folderPicker.launch(null)
+        }
     }
 
-    private fun launchGame(game: GameEntry): String? {
+    private fun buildDeltaruneChapterOptions(game: GameEntry, displayTitle: String): List<com.cyndyr.crossworlds.ui.DeltaruneChapterOption>? {
+        val available = com.cyndyr.crossworlds.runtime.GameRuntimeStaging.detectAvailableDeltaruneChapters(this, game.uri)
+        val isDeltarune = com.cyndyr.crossworlds.runtime.GameRuntimeStaging.isDeltaruneTitle(displayTitle) ||
+            com.cyndyr.crossworlds.runtime.GameRuntimeStaging.isDeltaruneTitle(game.title) ||
+            available.isNotEmpty()
+        if (!isDeltarune) return null
+        return (1..5).map { ch ->
+            com.cyndyr.crossworlds.ui.DeltaruneChapterOption(
+                number = ch,
+                label = "Chapter $ch",
+                available = ch in available
+            )
+        }
+    }
+
+    private fun launchGame(game: GameEntry, chapterNumber: Int? = null): String? {
         val now = System.currentTimeMillis()
         if (now - lastLaunchMs < 800L) return null
         val validation = validationCache[game.uri]
-        val engine = validation?.engine?.takeIf { it != GameEngine.UNKNOWN } ?: game.engine
-        if (validation?.status?.isVerified != true) {
+        val profile = GameProfileStore.load(this, game.uri)
+        val detectedEngine = validation?.engine?.takeIf { it != GameEngine.UNKNOWN } ?: game.engine
+        val engine = profile.resolveEngine(detectedEngine)
+        if (validation?.status?.isVerified != true && profile.engineOverrideKey == "auto") {
             return getString(R.string.detail_launch_invalid)
         }
         lastLaunchMs = now
+        val baseTitle = profile.customName.ifBlank { game.title }
+        val launchTitle = if (chapterNumber != null) "$baseTitle — Chapter $chapterNumber" else baseTitle
         val intent = Intent(this, GameRuntimeActivity::class.java).apply {
             putExtra(GameRuntimeActivity.EXTRA_GAME_URI, game.uri)
-            putExtra(GameRuntimeActivity.EXTRA_GAME_TITLE, game.title)
+            putExtra(GameRuntimeActivity.EXTRA_GAME_TITLE, launchTitle)
             putExtra(GameRuntimeActivity.EXTRA_GAME_ENGINE, engine.storageKey)
+            if (chapterNumber != null) {
+                putExtra(GameRuntimeActivity.EXTRA_GAME_CHAPTER_NUM, chapterNumber)
+            }
         }
         startActivity(intent)
         return null
@@ -464,21 +591,41 @@ class MainActivity : ComponentActivity() {
         ).show()
     }
 
+    private fun openGameProfile(game: GameEntry) {
+        val appearance = appearanceStore.load()
+        GameProfileDialog(
+            context = this,
+            fonts = fonts,
+            game = game,
+            validation = validationCache[game.uri],
+            accentColor = appearance.accentColor,
+            onProfileSaved = {
+                buildInterface(animateIn = false)
+            }
+        ).show()
+    }
+
     private fun openGameDetails(game: GameEntry) {
         val validation = validationCache[game.uri]
         val appearance = appearanceStore.load()
+        val displayTitle = GameProfileStore.load(this, game.uri).customName.ifBlank { game.title }
+        val chapterOpts = buildDeltaruneChapterOptions(game, displayTitle)
         GameDetailDialog(
             context = this,
             fonts = fonts,
             game = game,
             iconSpec = iconStore.getGameIcon(game.uri, game.title),
             heroBannerPath = iconStore.getGameHeroBanner(game.uri),
+            gridCoverPath = iconStore.getGameGrid(game.uri),
             validation = validation,
             accentColor = appearance.accentColor,
+            chapterOptions = chapterOpts,
+            onLaunchChapter = { ch -> launchGame(game, chapterNumber = ch) },
             onLaunch = { launchGame(game) },
+            onOpenProfile = { openGameProfile(game) },
             onRescan = { inspectGameAsync(game, showRescanToast = true) },
             onEditIcon = { openGameIconEditor(game) },
-            onFetchArtwork = { openSteamGridDbForGame(game, SgdbAssetType.HERO) },
+            onFetchArtwork = { openSteamGridDbForGame(game, if (isGridMode) SgdbAssetType.GRID else SgdbAssetType.HERO) },
             onManageSaves = { openSaveManager(game) },
             onOpenAchievements = { openAchievementsDialog(game) },
             onRemove = { removeGame(game) }
@@ -560,6 +707,7 @@ class MainActivity : ComponentActivity() {
             initialQuery = importedGames.firstOrNull()?.title ?: "Undertale",
             initialTab = initialTab,
             hasExistingHero = iconStore.getAppHeroBanner() != null,
+            allowGrids = false,
             accentColor = appearanceStore.load().accentColor,
             onIconSelected = { savedPath ->
                 val updated = iconStore.getHeroIcon().copy(customImagePath = savedPath)
@@ -591,6 +739,8 @@ class MainActivity : ComponentActivity() {
             initialQuery = game.title,
             initialTab = initialTab,
             hasExistingHero = iconStore.getGameHeroBanner(game.uri) != null,
+            hasExistingGrid = iconStore.getGameGrid(game.uri) != null,
+            allowGrids = true,
             accentColor = appearanceStore.load().accentColor,
             onIconSelected = { savedPath ->
                 val updated = iconStore.getGameIcon(game.uri, game.title).copy(customImagePath = savedPath)
@@ -603,10 +753,20 @@ class MainActivity : ComponentActivity() {
                 buildInterface(animateIn = false)
                 Toast.makeText(this, getString(R.string.toast_hero_updated), Toast.LENGTH_SHORT).show()
             },
+            onGridSelected = { savedPath ->
+                iconStore.saveGameGrid(game.uri, savedPath)
+                buildInterface(animateIn = false)
+                Toast.makeText(this, getString(R.string.toast_grid_updated), Toast.LENGTH_SHORT).show()
+            },
             onClearHero = {
                 iconStore.resetGameHeroBanner(game.uri)
                 buildInterface(animateIn = false)
                 Toast.makeText(this, getString(R.string.toast_hero_cleared), Toast.LENGTH_SHORT).show()
+            },
+            onClearGrid = {
+                iconStore.resetGameGrid(game.uri)
+                buildInterface(animateIn = false)
+                Toast.makeText(this, getString(R.string.toast_grid_cleared), Toast.LENGTH_SHORT).show()
             }
         ).show()
     }
@@ -683,7 +843,8 @@ class MainActivity : ComponentActivity() {
                 destinationUri = destinationUri,
                 appearance = snapshot,
                 games = gamesCopy,
-                iconStore = iconStore
+                iconStore = iconStore,
+                apiKeyStore = apiKeyStore
             )
             runOnUiThread {
                 if (isFinishing || isDestroyed) return@runOnUiThread
@@ -709,7 +870,8 @@ class MainActivity : ComponentActivity() {
                 context = applicationContext,
                 sourceUri = sourceUri,
                 appearanceStore = appearanceStore,
-                iconStore = iconStore
+                iconStore = iconStore,
+                apiKeyStore = apiKeyStore
             )
             runOnUiThread {
                 if (isFinishing || isDestroyed) return@runOnUiThread
@@ -721,11 +883,12 @@ class MainActivity : ComponentActivity() {
                         saveLibrary()
                         buildInterface(animateIn = false)
                         inspectAllGames()
-                        Toast.makeText(
-                            this,
-                            getString(R.string.toast_backup_restore_ok, outcome.data.gameCount),
-                            Toast.LENGTH_LONG
-                        ).show()
+                        val msg = if (outcome.data.restoredApiKey) {
+                            "${getString(R.string.toast_backup_restore_ok, outcome.data.gameCount)} SteamGridDB API key restored."
+                        } else {
+                            getString(R.string.toast_backup_restore_ok, outcome.data.gameCount)
+                        }
+                        Toast.makeText(this, msg, Toast.LENGTH_LONG).show()
                     }
                     is BackupOutcome.Failure -> Toast.makeText(
                         this,
@@ -856,47 +1019,145 @@ class MainActivity : ComponentActivity() {
             )
         }
 
-        // Section 01: Import Targets
-        body.addView(
-            CrossworldsComponents.sectionHeader(
-                context = this,
-                fonts = fonts,
-                index = "01",
-                title = getString(R.string.section_import_title)
-            )
-        )
-        body.addView(TextView(this).apply {
-            text = getString(R.string.section_import_subtitle)
-            typeface = fonts.bodyRegular
-            setTextSize(TypedValue.COMPLEX_UNIT_SP, 12.5f)
-            setTextColor(inkMuted)
-            setLineSpacing(2f.dpF(this@MainActivity), 1.15f)
-            setPadding(0, 0, 0, 12.dp(this@MainActivity))
-        })
+        val cardGap = appearance.density.cardGapDp
+        val sectionGap = appearance.density.sectionGapDp
 
-        importTargets.forEachIndexed { idx, target ->
+        // Section 01: Import Targets (user-togglable in Appearance settings)
+        if (appearance.showAddGameSection) {
             body.addView(
-                CrossworldsComponents.importTargetCard(
+                CrossworldsComponents.sectionHeader(
                     context = this,
                     fonts = fonts,
-                    target = target,
-                    accentColor = appearance.accentColor,
-                    onClick = { chooseGame(target) }
-                ),
-                LinearLayout.LayoutParams(
-                    LinearLayout.LayoutParams.MATCH_PARENT,
-                    LinearLayout.LayoutParams.WRAP_CONTENT
-                ).apply {
-                    if (idx > 0) topMargin = 10.dp(this@MainActivity)
-                }
+                    index = "01",
+                    title = getString(R.string.section_import_title)
+                )
             )
+            body.addView(TextView(this).apply {
+                text = getString(R.string.section_import_subtitle)
+                typeface = fonts.bodyRegular
+                setTextSize(TypedValue.COMPLEX_UNIT_SP, 12.5f)
+                setTextColor(inkMuted)
+                setLineSpacing(2f.dpF(this@MainActivity), 1.15f)
+                setPadding(0, 0, 0, 12.dp(this@MainActivity))
+            })
+
+            importTargets.forEachIndexed { idx, target ->
+                body.addView(
+                    CrossworldsComponents.importTargetCard(
+                        context = this,
+                        fonts = fonts,
+                        target = target,
+                        accentColor = appearance.accentColor,
+                        onClick = { chooseGame(target) }
+                    ),
+                    LinearLayout.LayoutParams(
+                        LinearLayout.LayoutParams.MATCH_PARENT,
+                        LinearLayout.LayoutParams.WRAP_CONTENT
+                    ).apply {
+                        if (idx > 0) topMargin = cardGap.dp(this@MainActivity)
+                    }
+                )
+            }
+
+            addVerticalSpace(body, sectionGap)
         }
 
-        addVerticalSpace(body, 26)
-
-        // Section 02: Imported Library (with Grid / List toggle)
+        // Section 02: Imported Library (with Sort, Filter, Search & Grid/List toggle)
         val pressedColor = ContextCompat.getColor(this, R.color.cw_surface_pressed)
         val borderColor = ContextCompat.getColor(this, R.color.cw_border)
+        val surfaceColor = ContextCompat.getColor(this, R.color.cw_surface)
+        val surfaceRaisedColor = ContextCompat.getColor(this, R.color.cw_surface_raised)
+        val inkColor = ContextCompat.getColor(this, R.color.cw_ink)
+        val inkSecondaryColor = ContextCompat.getColor(this, R.color.cw_ink_secondary)
+
+        val statsByUri = importedGames.associate { it.uri to GameStatsStore.getGameStats(this, it.uri) }
+        val profileByUri = importedGames.associate { it.uri to GameProfileStore.load(this, it.uri) }
+        val savedOrder = preferences.getStringSet("games", emptySet())?.toList().orEmpty()
+            .mapIndexedNotNull { idx, raw -> raw.split("|", limit = 3).getOrNull(1)?.let { it to idx } }
+            .toMap()
+
+        val filteredGames = importedGames.filter { game ->
+            val profile = profileByUri[game.uri]
+            val validation = validationCache[game.uri]
+            val displayName = profile?.customName?.ifBlank { game.title } ?: game.title
+            val resolvedEng = profile?.resolveEngine(
+                validation?.engine?.takeIf { it != GameEngine.UNKNOWN } ?: game.engine
+            ) ?: game.engine
+            val isReady = validation?.status?.isVerified == true
+
+            val matchesEngine = when (engineFilter) {
+                EngineFilter.ALL -> true
+                EngineFilter.GAMEMAKER -> resolvedEng == GameEngine.GAMEMAKER
+                EngineFilter.UNITY -> resolvedEng == GameEngine.UNITY
+                EngineFilter.WINDOWS_EXE -> resolvedEng == GameEngine.WINDOWS_EXE
+            }
+            val matchesStatus = when (statusFilter) {
+                StatusFilter.ALL -> true
+                StatusFilter.READY -> isReady
+                StatusFilter.NEEDS_CHECK -> !isReady
+            }
+            val q = searchQuery.trim()
+            val matchesQuery = q.isEmpty() ||
+                displayName.contains(q, ignoreCase = true) ||
+                game.title.contains(q, ignoreCase = true) ||
+                resolvedEng.displayName.contains(q, ignoreCase = true)
+            matchesEngine && matchesStatus && matchesQuery
+        }.let { list ->
+            when (librarySort) {
+                LibrarySort.NAME_ASC -> list.sortedBy {
+                    (profileByUri[it.uri]?.customName?.ifBlank { it.title } ?: it.title).lowercase(Locale.US)
+                }
+                LibrarySort.NAME_DESC -> list.sortedByDescending {
+                    (profileByUri[it.uri]?.customName?.ifBlank { it.title } ?: it.title).lowercase(Locale.US)
+                }
+                LibrarySort.RECENTLY_PLAYED -> list.sortedByDescending { statsByUri[it.uri]?.lastPlayedMs ?: 0L }
+                LibrarySort.MOST_PLAYED -> list.sortedByDescending { statsByUri[it.uri]?.totalPlaytimeMs ?: 0L }
+                LibrarySort.ENGINE -> list.sortedWith(
+                    compareBy(
+                        {
+                            val p = profileByUri[it.uri]
+                            val v = validationCache[it.uri]
+                            (p?.resolveEngine(v?.engine?.takeIf { e -> e != GameEngine.UNKNOWN } ?: it.engine) ?: it.engine).displayName
+                        },
+                        { (profileByUri[it.uri]?.customName?.ifBlank { it.title } ?: it.title).lowercase(Locale.US) }
+                    )
+                )
+                LibrarySort.RECENTLY_ADDED -> list.sortedByDescending { savedOrder[it.uri] ?: -1 }
+            }
+        }
+
+        val controlsRow = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+        }
+        val sortBtn = TextView(this).apply {
+            text = "Sort"
+            typeface = fonts.bodyMedium
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f)
+            setTextColor(appearance.accentColor)
+            gravity = Gravity.CENTER
+            minHeight = 48.dp(this@MainActivity)
+            minWidth = 48.dp(this@MainActivity)
+            setPadding(12.dp(this@MainActivity), 0, 12.dp(this@MainActivity), 0)
+            isClickable = true
+            isFocusable = true
+            contentDescription = "Sort library games"
+            background = SurfaceStyle.ripple(this@MainActivity, Color.TRANSPARENT, pressedColor, borderColor, radiusDp = 10f)
+            setOnClickListener {
+                val options = LibrarySort.entries
+                val currentIdx = options.indexOf(librarySort).coerceAtLeast(0)
+                AlertDialog.Builder(this@MainActivity)
+                    .setTitle("Sort Library")
+                    .setSingleChoiceItems(options.map { it.label }.toTypedArray(), currentIdx) { dlg, which ->
+                        librarySort = options[which]
+                        preferences.edit().putString("library_sort", librarySort.key).apply()
+                        dlg.dismiss()
+                        buildInterface(animateIn = false)
+                    }
+                    .setNegativeButton("Cancel", null)
+                    .show()
+            }
+        }
         val viewToggle = TextView(this).apply {
             text = if (isGridMode) "List" else "Grid"
             typeface = fonts.bodyMedium
@@ -916,6 +1177,18 @@ class MainActivity : ComponentActivity() {
                 buildInterface(animateIn = false)
             }
         }
+        controlsRow.addView(sortBtn)
+        controlsRow.addView(viewToggle, LinearLayout.LayoutParams(
+            LinearLayout.LayoutParams.WRAP_CONTENT,
+            LinearLayout.LayoutParams.WRAP_CONTENT
+        ).apply { marginStart = 6.dp(this@MainActivity) })
+
+        val isFiltered = engineFilter != EngineFilter.ALL || statusFilter != StatusFilter.ALL || searchQuery.isNotBlank()
+        val badgeText = if (isFiltered) {
+            "${filteredGames.size}/${importedGames.size}"
+        } else {
+            importedGames.size.toString().padStart(2, '0')
+        }
 
         body.addView(
             CrossworldsComponents.sectionHeader(
@@ -923,10 +1196,144 @@ class MainActivity : ComponentActivity() {
                 fonts = fonts,
                 index = "02",
                 title = getString(R.string.section_library_title),
-                trailingBadge = importedGames.size.toString().padStart(2, '0'),
-                trailingView = if (importedGames.isNotEmpty()) viewToggle else null
+                trailingBadge = badgeText,
+                trailingView = if (importedGames.isNotEmpty()) controlsRow else null
             )
         )
+
+        if (importedGames.isNotEmpty()) {
+            // Compact horizontally scrollable filter chips + Search toggle
+            val chipRow = LinearLayout(this).apply {
+                orientation = LinearLayout.HORIZONTAL
+                gravity = Gravity.CENTER_VERTICAL
+            }
+            fun addFilterChip(label: String, selected: Boolean, onClick: () -> Unit) {
+                val chip = TextView(this).apply {
+                    text = label
+                    typeface = fonts.bodyMedium
+                    setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f)
+                    setTextColor(if (selected) appearance.accentColor else inkSecondaryColor)
+                    gravity = Gravity.CENTER
+                    minHeight = 48.dp(this@MainActivity)
+                    setPadding(12.dp(this@MainActivity), 0, 12.dp(this@MainActivity), 0)
+                    isClickable = true
+                    isFocusable = true
+                    background = SurfaceStyle.ripple(
+                        this@MainActivity,
+                        if (selected) CrossworldsComponents.accentTint(appearance.accentColor, 42) else surfaceRaisedColor,
+                        pressedColor,
+                        if (selected) appearance.accentColor else borderColor,
+                        radiusDp = 10f
+                    )
+                    setOnClickListener { onClick() }
+                }
+                chipRow.addView(chip, LinearLayout.LayoutParams(
+                    LinearLayout.LayoutParams.WRAP_CONTENT,
+                    48.dp(this@MainActivity)
+                ).apply {
+                    if (chipRow.childCount > 0) marginStart = 6.dp(this@MainActivity)
+                })
+            }
+
+            addFilterChip("Search", searchBarExpanded || searchQuery.isNotBlank()) {
+                searchBarExpanded = !searchBarExpanded
+                if (!searchBarExpanded && searchQuery.isNotBlank()) searchQuery = ""
+                buildInterface(animateIn = false)
+            }
+            EngineFilter.entries.forEach { ef ->
+                addFilterChip(if (ef == EngineFilter.ALL) "All" else ef.label, engineFilter == ef) {
+                    engineFilter = ef
+                    preferences.edit().putString("library_engine_filter", ef.key).apply()
+                    buildInterface(animateIn = false)
+                }
+            }
+            addFilterChip("Ready", statusFilter == StatusFilter.READY) {
+                statusFilter = if (statusFilter == StatusFilter.READY) StatusFilter.ALL else StatusFilter.READY
+                preferences.edit().putString("library_status_filter", statusFilter.key).apply()
+                buildInterface(animateIn = false)
+            }
+            addFilterChip("Needs Check", statusFilter == StatusFilter.NEEDS_CHECK) {
+                statusFilter = if (statusFilter == StatusFilter.NEEDS_CHECK) StatusFilter.ALL else StatusFilter.NEEDS_CHECK
+                preferences.edit().putString("library_status_filter", statusFilter.key).apply()
+                buildInterface(animateIn = false)
+            }
+
+            body.addView(
+                HorizontalScrollView(this).apply {
+                    isHorizontalScrollBarEnabled = false
+                    addView(chipRow)
+                },
+                LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply {
+                    bottomMargin = 8.dp(this@MainActivity)
+                }
+            )
+
+            // Active sort readout
+            body.addView(TextView(this).apply {
+                text = "Sorted by: ${librarySort.label}"
+                typeface = fonts.bodyRegular
+                setTextSize(TypedValue.COMPLEX_UNIT_SP, 11.5f)
+                setTextColor(inkMuted)
+                setPadding(2.dp(this@MainActivity), 0, 2.dp(this@MainActivity), 8.dp(this@MainActivity))
+            })
+
+            if (searchBarExpanded || searchQuery.isNotBlank()) {
+                val searchRow = LinearLayout(this).apply {
+                    orientation = LinearLayout.HORIZONTAL
+                    gravity = Gravity.CENTER_VERTICAL
+                }
+                val searchInput = EditText(this).apply {
+                    setText(searchQuery)
+                    setSelection(searchQuery.length)
+                    hint = "Filter games by title or engine…"
+                    setHintTextColor(inkMuted)
+                    setTextColor(inkColor)
+                    typeface = fonts.bodyRegular
+                    setTextSize(TypedValue.COMPLEX_UNIT_SP, 13.5f)
+                    isSingleLine = true
+                    imeOptions = android.view.inputmethod.EditorInfo.IME_ACTION_SEARCH
+                    minimumHeight = 48.dp(this@MainActivity)
+                    setPadding(12.dp(this@MainActivity), 0, 12.dp(this@MainActivity), 0)
+                    background = SurfaceStyle.rounded(this@MainActivity, surfaceColor, appearance.accentColor, 1f, radiusDp = 12f)
+                    setOnEditorActionListener { v, _, _ ->
+                        searchQuery = v.text.toString()
+                        buildInterface(animateIn = false)
+                        true
+                    }
+                }
+                searchRow.addView(searchInput, LinearLayout.LayoutParams(0, 48.dp(this@MainActivity), 1f))
+                val applySearchBtn = TextView(this).apply {
+                    text = "Apply"
+                    typeface = fonts.bodyBold
+                    setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f)
+                    setTextColor(CrossworldsComponents.contrastTextOn(appearance.accentColor))
+                    gravity = Gravity.CENTER
+                    minHeight = 48.dp(this@MainActivity)
+                    setPadding(14.dp(this@MainActivity), 0, 14.dp(this@MainActivity), 0)
+                    isClickable = true
+                    isFocusable = true
+                    background = SurfaceStyle.ripple(this@MainActivity, appearance.accentColor, pressedColor, Color.TRANSPARENT, radiusDp = 10f)
+                    setOnClickListener {
+                        searchQuery = searchInput.text.toString()
+                        buildInterface(animateIn = false)
+                    }
+                }
+                searchRow.addView(applySearchBtn, LinearLayout.LayoutParams(
+                    LinearLayout.LayoutParams.WRAP_CONTENT,
+                    48.dp(this@MainActivity)
+                ).apply { marginStart = 8.dp(this@MainActivity) })
+                body.addView(searchRow, LinearLayout.LayoutParams(
+                    LinearLayout.LayoutParams.MATCH_PARENT,
+                    LinearLayout.LayoutParams.WRAP_CONTENT
+                ).apply { bottomMargin = 10.dp(this@MainActivity) })
+            }
+        }
+
+        val gridHeightDp = when (appearance.artworkSize) {
+            com.cyndyr.crossworlds.ui.ArtworkSize.COMPACT -> 152
+            com.cyndyr.crossworlds.ui.ArtworkSize.STANDARD -> 190
+            com.cyndyr.crossworlds.ui.ArtworkSize.LARGE -> 232
+        }
 
         if (importedGames.isEmpty()) {
             body.addView(
@@ -936,23 +1343,72 @@ class MainActivity : ComponentActivity() {
                     LinearLayout.LayoutParams.WRAP_CONTENT
                 )
             )
+        } else if (filteredGames.isEmpty()) {
+            val emptyFilter = LinearLayout(this).apply {
+                orientation = LinearLayout.VERTICAL
+                gravity = Gravity.CENTER_HORIZONTAL
+                setPadding(20.dp(this@MainActivity), 24.dp(this@MainActivity), 20.dp(this@MainActivity), 24.dp(this@MainActivity))
+                background = SurfaceStyle.rounded(this@MainActivity, surfaceColor, borderColor, 1f, radiusDp = 14f)
+                addView(TextView(this@MainActivity).apply {
+                    text = "No games match your current filter."
+                    typeface = fonts.bodyBold
+                    setTextSize(TypedValue.COMPLEX_UNIT_SP, 14f)
+                    setTextColor(inkColor)
+                    gravity = Gravity.CENTER
+                })
+                addView(TextView(this@MainActivity).apply {
+                    text = "Clear Filters"
+                    typeface = fonts.bodyBold
+                    setTextSize(TypedValue.COMPLEX_UNIT_SP, 13f)
+                    setTextColor(CrossworldsComponents.contrastTextOn(appearance.accentColor))
+                    gravity = Gravity.CENTER
+                    minHeight = 48.dp(this@MainActivity)
+                    setPadding(18.dp(this@MainActivity), 0, 18.dp(this@MainActivity), 0)
+                    isClickable = true
+                    isFocusable = true
+                    background = SurfaceStyle.ripple(this@MainActivity, appearance.accentColor, pressedColor, Color.TRANSPARENT, radiusDp = 10f)
+                    setOnClickListener {
+                        engineFilter = EngineFilter.ALL
+                        statusFilter = StatusFilter.ALL
+                        searchQuery = ""
+                        searchBarExpanded = false
+                        preferences.edit()
+                            .putString("library_engine_filter", EngineFilter.ALL.key)
+                            .putString("library_status_filter", StatusFilter.ALL.key)
+                            .apply()
+                        buildInterface(animateIn = false)
+                    }
+                }, LinearLayout.LayoutParams(
+                    LinearLayout.LayoutParams.WRAP_CONTENT,
+                    48.dp(this@MainActivity)
+                ).apply { topMargin = 12.dp(this@MainActivity) })
+            }
+            body.addView(emptyFilter, LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT,
+                LinearLayout.LayoutParams.WRAP_CONTENT
+            ))
         } else if (isGridMode) {
-            importedGames.chunked(2).forEachIndexed { rowIdx, pair ->
+            filteredGames.chunked(2).forEachIndexed { rowIdx, pair ->
                 val row = LinearLayout(this).apply {
                     orientation = LinearLayout.HORIZONTAL
                 }
                 pair.forEachIndexed { colIdx, game ->
                     val validation = validationCache[game.uri]
+                    val profile = profileByUri[game.uri]
+                    val displayGame = if (!profile?.customName.isNullOrBlank()) game.copy(title = profile!!.customName) else game
+                    val resolvedEng = profile?.resolveEngine(validation?.engine?.takeIf { it != GameEngine.UNKNOWN } ?: game.engine) ?: game.engine
                     row.addView(
                         CrossworldsComponents.gameGridCard(
                             context = this,
                             fonts = fonts,
-                            game = game,
-                            iconSpec = iconStore.getGameIcon(game.uri, game.title),
+                            game = displayGame,
+                            iconSpec = iconStore.getGameIcon(game.uri, displayGame.title),
                             accentColor = appearance.accentColor,
                             heroBannerPath = iconStore.getGameHeroBanner(game.uri),
+                            gridCoverPath = iconStore.getGameGrid(game.uri),
+                            gridHeightDp = gridHeightDp,
                             validationOk = validation?.status?.isVerified == true,
-                            detectedEngine = validation?.engine?.takeIf { it != GameEngine.UNKNOWN } ?: game.engine,
+                            detectedEngine = resolvedEng,
                             onPlay = {
                                 launchGame(game)?.let { err ->
                                     Toast.makeText(this, err, Toast.LENGTH_LONG).show()
@@ -962,13 +1418,13 @@ class MainActivity : ComponentActivity() {
                             onCustomizeIcon = { openGameIconEditor(game) }
                         ),
                         LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f).apply {
-                            if (colIdx > 0) marginStart = 10.dp(this@MainActivity)
+                            if (colIdx > 0) marginStart = cardGap.dp(this@MainActivity)
                         }
                     )
                 }
                 if (pair.size == 1) {
                     row.addView(View(this), LinearLayout.LayoutParams(0, 1, 1f).apply {
-                        marginStart = 10.dp(this@MainActivity)
+                        marginStart = cardGap.dp(this@MainActivity)
                     })
                 }
                 body.addView(
@@ -977,25 +1433,46 @@ class MainActivity : ComponentActivity() {
                         LinearLayout.LayoutParams.MATCH_PARENT,
                         LinearLayout.LayoutParams.WRAP_CONTENT
                     ).apply {
-                        if (rowIdx > 0) topMargin = 10.dp(this@MainActivity)
+                        if (rowIdx > 0) topMargin = cardGap.dp(this@MainActivity)
                     }
                 )
             }
         } else {
-            importedGames.forEachIndexed { idx, game ->
+            filteredGames.forEachIndexed { idx, game ->
                 val validation = validationCache[game.uri]
+                val profile = profileByUri[game.uri]
+                val displayGame = if (!profile?.customName.isNullOrBlank()) game.copy(title = profile!!.customName) else game
+                val resolvedEng = profile?.resolveEngine(validation?.engine?.takeIf { it != GameEngine.UNKNOWN } ?: game.engine) ?: game.engine
+                val stats = if (appearance.showPlaytimeOnCards) statsByUri[game.uri] else null
+                val summaryWithStats = buildString {
+                    append(validation?.summary ?: "")
+                    if (stats != null && stats.launchCount > 0) {
+                        if (isNotEmpty()) append(" · ")
+                        append(GameStatsStore.formatDuration(stats.totalPlaytimeMs))
+                    }
+                }.ifBlank { null }
+                val chapterOpts = if (resolvedEng == GameEngine.GAMEMAKER) {
+                    buildDeltaruneChapterOptions(game, displayGame.title)
+                } else null
                 body.addView(
                     CrossworldsComponents.gameEntryCard(
                         context = this,
                         fonts = fonts,
                         index = idx,
-                        game = game,
-                        iconSpec = iconStore.getGameIcon(game.uri, game.title),
+                        game = displayGame,
+                        iconSpec = iconStore.getGameIcon(game.uri, displayGame.title),
                         accentColor = appearance.accentColor,
                         heroBannerPath = iconStore.getGameHeroBanner(game.uri),
-                        validationSummary = validation?.summary,
+                        gridCoverPath = iconStore.getGameGrid(game.uri),
+                        validationSummary = summaryWithStats,
                         validationOk = validation?.status?.isVerified == true,
-                        detectedEngine = validation?.engine?.takeIf { it != GameEngine.UNKNOWN } ?: game.engine,
+                        detectedEngine = resolvedEng,
+                        chapterOptions = chapterOpts,
+                        onLaunchChapter = { ch ->
+                            launchGame(game, chapterNumber = ch)?.let { err ->
+                                Toast.makeText(this, err, Toast.LENGTH_LONG).show()
+                            }
+                        },
                         onPlay = {
                             launchGame(game)?.let { err ->
                                 Toast.makeText(this, err, Toast.LENGTH_LONG).show()
@@ -1003,14 +1480,14 @@ class MainActivity : ComponentActivity() {
                         },
                         onOpenDetails = { openGameDetails(game) },
                         onCustomizeIcon = { openGameIconEditor(game) },
-                        onFetchArtwork = { openSteamGridDbForGame(game, SgdbAssetType.HERO) },
+                        onFetchArtwork = { openSteamGridDbForGame(game, SgdbAssetType.GRID) },
                         onRemove = { removeGame(game) }
                     ),
                     LinearLayout.LayoutParams(
                         LinearLayout.LayoutParams.MATCH_PARENT,
                         LinearLayout.LayoutParams.WRAP_CONTENT
                     ).apply {
-                        if (idx > 0) topMargin = 10.dp(this@MainActivity)
+                        if (idx > 0) topMargin = cardGap.dp(this@MainActivity)
                     }
                 )
             }

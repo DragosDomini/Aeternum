@@ -2,13 +2,16 @@ package com.cyndyr.crossworlds.data
 
 import android.content.Context
 import android.net.Uri
+import com.cyndyr.crossworlds.ui.ApiKeyStore
 import com.cyndyr.crossworlds.ui.AppearanceSettings
 import com.cyndyr.crossworlds.ui.AppearanceStore
+import com.cyndyr.crossworlds.ui.ArtworkSize
 import com.cyndyr.crossworlds.ui.BackgroundMode
 import com.cyndyr.crossworlds.ui.GameEntry
 import com.cyndyr.crossworlds.ui.IconCatalog
 import com.cyndyr.crossworlds.ui.IconSpec
 import com.cyndyr.crossworlds.ui.IconStore
+import com.cyndyr.crossworlds.ui.InterfaceDensity
 import org.json.JSONArray
 import org.json.JSONObject
 import java.io.ByteArrayOutputStream
@@ -26,6 +29,7 @@ internal data class BackupExportResult(
 internal data class BackupRestoreResult(
     val gameCount: Int,
     val restoredMedia: Boolean,
+    val restoredApiKey: Boolean = false,
     val restoredGames: List<GameEntry>
 )
 
@@ -39,8 +43,8 @@ internal sealed class BackupOutcome<out T> {
  * custom icons, hero banners, and background image/GIF as a portable ZIP archive.
  *
  * Security notes:
- * - The encrypted SteamGridDB API key is intentionally excluded (Android Keystore
- *   keys are device-bound and secrets should not leave the device in plain backups).
+ * - Includes the user's SteamGridDB API key when present so backups can be restored
+ *   without re-entering the key (keep backup .zip files private).
  * - Restore validates entry names (Zip Slip protection), enforces strict entry count
  *   and size limits (Zip Bomb protection), and stages extracted files in cacheDir
  *   before committing them to app-private storage.
@@ -48,25 +52,26 @@ internal sealed class BackupOutcome<out T> {
 internal object BackupManager {
 
     private const val BACKUP_FORMAT = "crossworlds-backup"
-    private const val BACKUP_VERSION = 1
+    private const val BACKUP_VERSION = 2
 
     private const val ENTRY_MANIFEST = "manifest.json"
     private const val ENTRY_SETTINGS = "settings.json"
     private const val ENTRY_LIBRARY = "library.json"
 
-    private const val MAX_ENTRIES = 200
+    private const val MAX_ENTRIES = 250
     private const val MAX_SINGLE_ENTRY_BYTES = 20L * 1024L * 1024L
     private const val MAX_TOTAL_BYTES = 64L * 1024L * 1024L
 
     private val allowedExtensions = setOf("png", "jpg", "jpeg", "gif", "webp")
-    private val allowedPrefixes = listOf("media/", "icons/", "heroes/")
+    private val allowedPrefixes = listOf("media/", "icons/", "heroes/", "grids/")
 
     fun exportBackup(
         context: Context,
         destinationUri: Uri,
         appearance: AppearanceSettings,
         games: List<GameEntry>,
-        iconStore: IconStore
+        iconStore: IconStore,
+        apiKeyStore: ApiKeyStore? = null
     ): BackupOutcome<BackupExportResult> {
         return try {
             var assetCount = 0
@@ -90,6 +95,13 @@ internal object BackupManager {
                         put("bgDimAlpha", appearance.bgDimAlpha.coerceIn(0, 230))
                         put("accentColor", appearance.accentColor)
                         put("bgMediaIsGif", appearance.bgMediaIsGif)
+                        put("artworkSize", appearance.artworkSize.name)
+                        put("density", appearance.density.name)
+                        put("showAddGameSection", appearance.showAddGameSection)
+                        put("showPlaytimeOnCards", appearance.showPlaytimeOnCards)
+                        apiKeyStore?.getSteamGridDbKey()?.trim()?.takeIf { it.isNotEmpty() }?.let { key ->
+                            put("steamGridDbApiKey", key)
+                        }
                     }
                     val bgPath = appearance.bgMediaPath
                     if (!bgPath.isNullOrBlank()) {
@@ -172,6 +184,17 @@ internal object BackupManager {
                             }
                         }
 
+                        iconStore.getGameGrid(game.uri)?.let { path ->
+                            val f = File(path)
+                            if (f.exists() && f.isFile) {
+                                val entryName = "grids/game_$idx.${sanitizeExtension(f.extension, false)}"
+                                if (writeFileEntry(zip, entryName, f)) {
+                                    gameJson.put("gridCoverEntry", entryName)
+                                    assetCount++
+                                }
+                            }
+                        }
+
                         gamesArray.put(gameJson)
                     }
                     libraryJson.put("games", gamesArray)
@@ -189,7 +212,8 @@ internal object BackupManager {
         context: Context,
         sourceUri: Uri,
         appearanceStore: AppearanceStore,
-        iconStore: IconStore
+        iconStore: IconStore,
+        apiKeyStore: ApiKeyStore? = null
     ): BackupOutcome<BackupRestoreResult> {
         val stageDir = File(context.cacheDir, "backup_stage_${System.currentTimeMillis()}").apply {
             mkdirs()
@@ -277,12 +301,13 @@ internal object BackupManager {
                 return BackupOutcome.Failure("Unrecognized backup format.")
             }
             val version = manifest.optInt("version", -1)
-            if (version != BACKUP_VERSION) {
+            if (version != 1 && version != BACKUP_VERSION) {
                 return BackupOutcome.Failure("Unsupported backup version ($version).")
             }
 
-            // Restore settings
+            // Restore settings & SteamGridDB API key
             var restoredMedia = false
+            var restoredApiKey = false
             jsonPayloads[ENTRY_SETTINGS]?.let { raw ->
                 val s = JSONObject(raw)
                 val modeStr = s.optString("bgMode", BackgroundMode.COLOR.name)
@@ -315,9 +340,18 @@ internal object BackupManager {
                     bgMediaPath = newMediaPath,
                     bgMediaIsGif = isGif && newMediaPath != null,
                     bgDimAlpha = dimAlpha,
-                    accentColor = accentColor
+                    accentColor = accentColor,
+                    artworkSize = ArtworkSize.fromName(s.optString("artworkSize", ArtworkSize.STANDARD.name)),
+                    density = InterfaceDensity.fromName(s.optString("density", InterfaceDensity.STANDARD.name)),
+                    showAddGameSection = s.optBoolean("showAddGameSection", true),
+                    showPlaytimeOnCards = s.optBoolean("showPlaytimeOnCards", true)
                 )
                 appearanceStore.save(restoredSettings)
+
+                val savedSgdbKey = s.optString("steamGridDbApiKey", "").trim()
+                if (savedSgdbKey.isNotEmpty() && apiKeyStore != null) {
+                    restoredApiKey = apiKeyStore.saveSteamGridDbKey(savedSgdbKey)
+                }
             }
 
             // Restore library & artwork
@@ -376,6 +410,15 @@ internal object BackupManager {
                             }
                         }
                     }
+
+                    val gridEntry = gObj.optString("gridCoverEntry").takeIf { it.isNotBlank() }
+                    if (gridEntry != null) {
+                        extractedFiles[gridEntry]?.let { staged ->
+                            iconStore.copyGridFileIntoStore(staged, uri)?.let { saved ->
+                                iconStore.saveGameGrid(uri, saved)
+                            }
+                        }
+                    }
                 }
                 restoredGames.sortBy { it.title }
             }
@@ -384,6 +427,7 @@ internal object BackupManager {
                 BackupRestoreResult(
                     gameCount = restoredGames.size,
                     restoredMedia = restoredMedia,
+                    restoredApiKey = restoredApiKey,
                     restoredGames = restoredGames
                 )
             )

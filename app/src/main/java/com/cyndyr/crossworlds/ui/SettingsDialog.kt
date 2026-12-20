@@ -30,10 +30,12 @@ import android.widget.Toast
 import androidx.core.content.ContextCompat
 import com.cyndyr.crossworlds.R
 import com.cyndyr.crossworlds.data.AchievementsStore
+import com.cyndyr.crossworlds.data.GameStatsStore
 import com.cyndyr.crossworlds.data.SaveManager
 import com.cyndyr.crossworlds.runtime.ButterscotchRuntimeStatus
 import com.cyndyr.crossworlds.runtime.CheatsStore
 import com.cyndyr.crossworlds.runtime.ControllerStore
+import com.cyndyr.crossworlds.runtime.EngineRegistry
 import com.cyndyr.crossworlds.runtime.GameRuntimeStaging
 import com.cyndyr.crossworlds.runtime.WidescreenMode
 
@@ -433,6 +435,156 @@ internal class SettingsDialog(
         }
         accentBody.addView(accentRgbaControls.root)
 
+        // Theme presets (sets matching background + accent)
+        accentBody.addView(TextView(context).apply {
+            text = "Theme presets"
+            typeface = fonts.bodyMedium
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f)
+            setTextColor(inkSecondary)
+            setPadding(2.dp(context), 12.dp(context), 2.dp(context), 6.dp(context))
+        })
+        val themePresetRow = LinearLayout(context).apply {
+            orientation = LinearLayout.HORIZONTAL
+        }
+        ThemePresets.all.forEachIndexed { idx, preset ->
+            val chip = TextView(context).apply {
+                text = preset.label
+                typeface = fonts.bodyMedium
+                setTextSize(TypedValue.COMPLEX_UNIT_SP, 11f)
+                setTextColor(preset.accentColor)
+                gravity = Gravity.CENTER
+                minHeight = 48.dp(context)
+                isClickable = true
+                isFocusable = true
+                background = SurfaceStyle.ripple(context, preset.bgColor, pressed, preset.accentColor, radiusDp = 10f)
+                setOnClickListener {
+                    draft = draft.copy(
+                        bgMode = BackgroundMode.COLOR,
+                        bgColor = preset.bgColor,
+                        accentColor = preset.accentColor
+                    )
+                    bgRgbaControls.setColor(preset.bgColor)
+                    accentRgbaControls.setColor(preset.accentColor)
+                    updateBackgroundModeUi()
+                    updateAccentPreview()
+                    updateHeaderSummaries()
+                }
+            }
+            themePresetRow.addView(
+                chip,
+                LinearLayout.LayoutParams(0, 48.dp(context), 1f).apply {
+                    if (idx > 0) marginStart = 4.dp(context)
+                }
+            )
+        }
+        accentBody.addView(themePresetRow)
+
+        // Artwork size & interface density selectors
+        val layoutRow = LinearLayout(context).apply {
+            orientation = LinearLayout.HORIZONTAL
+            setPadding(0, 10.dp(context), 0, 0)
+        }
+        val artworkSizeBtn = TextView(context).apply {
+            typeface = fonts.bodyMedium
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f)
+            setTextColor(draft.accentColor)
+            gravity = Gravity.CENTER
+            minHeight = 48.dp(context)
+            isClickable = true
+            isFocusable = true
+            background = SurfaceStyle.ripple(context, surfaceRaised, pressed, border, radiusDp = 10f)
+        }
+        fun refreshArtworkBtn() {
+            artworkSizeBtn.text = "Artwork: ${draft.artworkSize.label}"
+        }
+        refreshArtworkBtn()
+        artworkSizeBtn.setOnClickListener {
+            val all = ArtworkSize.entries
+            val next = all[(all.indexOf(draft.artworkSize) + 1) % all.size]
+            draft = draft.copy(artworkSize = next)
+            refreshArtworkBtn()
+        }
+        accentOutlineButtons.add(artworkSizeBtn)
+        layoutRow.addView(artworkSizeBtn, LinearLayout.LayoutParams(0, 48.dp(context), 1f))
+
+        val densityBtn = TextView(context).apply {
+            typeface = fonts.bodyMedium
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f)
+            setTextColor(draft.accentColor)
+            gravity = Gravity.CENTER
+            minHeight = 48.dp(context)
+            isClickable = true
+            isFocusable = true
+            background = SurfaceStyle.ripple(context, surfaceRaised, pressed, border, radiusDp = 10f)
+        }
+        fun refreshDensityBtn() {
+            densityBtn.text = "Density: ${draft.density.label}"
+        }
+        refreshDensityBtn()
+        densityBtn.setOnClickListener {
+            val all = InterfaceDensity.entries
+            val next = all[(all.indexOf(draft.density) + 1) % all.size]
+            draft = draft.copy(density = next)
+            refreshDensityBtn()
+        }
+        accentOutlineButtons.add(densityBtn)
+        layoutRow.addView(
+            densityBtn,
+            LinearLayout.LayoutParams(0, 48.dp(context), 1f).apply { marginStart = 8.dp(context) }
+        )
+        accentBody.addView(layoutRow)
+
+        // Section visibility toggles
+        val showAddBtn = TextView(context).apply {
+            typeface = fonts.bodyMedium
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f)
+            gravity = Gravity.CENTER
+            minHeight = 48.dp(context)
+            isClickable = true
+            isFocusable = true
+        }
+        fun refreshShowAdd() {
+            showAddBtn.text = if (draft.showAddGameSection) "Show \"Add a game\" section: ON" else "Show \"Add a game\" section: OFF"
+            styleToggle(showAddBtn, draft.showAddGameSection)
+        }
+        refreshShowAdd()
+        accentRefreshers.add(::refreshShowAdd)
+        showAddBtn.setOnClickListener {
+            draft = draft.copy(showAddGameSection = !draft.showAddGameSection)
+            refreshShowAdd()
+        }
+        accentBody.addView(
+            showAddBtn,
+            LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, 48.dp(context)).apply {
+                topMargin = 8.dp(context)
+            }
+        )
+
+        val showPlaytimeBtn = TextView(context).apply {
+            typeface = fonts.bodyMedium
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f)
+            gravity = Gravity.CENTER
+            minHeight = 48.dp(context)
+            isClickable = true
+            isFocusable = true
+        }
+        fun refreshShowPlaytime() {
+            showPlaytimeBtn.text = if (draft.showPlaytimeOnCards) "Show playtime on cards: ON" else "Show playtime on cards: OFF"
+            styleToggle(showPlaytimeBtn, draft.showPlaytimeOnCards)
+        }
+        refreshShowPlaytime()
+        accentRefreshers.add(::refreshShowPlaytime)
+        showPlaytimeBtn.setOnClickListener {
+            draft = draft.copy(showPlaytimeOnCards = !draft.showPlaytimeOnCards)
+            refreshShowPlaytime()
+        }
+        accentBody.addView(
+            showPlaytimeBtn,
+            LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, 48.dp(context)).apply {
+                topMargin = 8.dp(context)
+            }
+        )
+
         accentSectionController = createDropdownSection(
             title = context.getString(R.string.settings_section_accent),
             summaryView = accentSummaryLabel,
@@ -468,11 +620,14 @@ internal class SettingsDialog(
             setPadding(0, 2.dp(context), 0, 0)
         }
         val apiBody = LinearLayout(context).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(12.dp(context), 10.dp(context), 12.dp(context), 12.dp(context))
+        }
+        val apiTopRow = LinearLayout(context).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
-            setPadding(14.dp(context), 10.dp(context), 10.dp(context), 10.dp(context))
         }
-        apiBody.addView(
+        apiTopRow.addView(
             TextView(context).apply {
                 text = context.getString(
                     if (hasApiKey) R.string.settings_api_saved else R.string.settings_api_missing
@@ -506,7 +661,306 @@ internal class SettingsDialog(
             }
         }
         accentOutlineButtons.add(manageApiBtn)
-        apiBody.addView(manageApiBtn)
+        apiTopRow.addView(manageApiBtn)
+        apiBody.addView(apiTopRow)
+
+        val apiCheckStatus = TextView(context).apply {
+            text = if (hasApiKey) "Ready to verify key & connectivity." else "Add an API key first, then run a live check."
+            typeface = fonts.monoRegular
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 11f)
+            setTextColor(inkMuted)
+            background = SurfaceStyle.rounded(context, surface, border, 1f, radiusDp = 8f)
+            setPadding(10.dp(context), 8.dp(context), 10.dp(context), 8.dp(context))
+        }
+        val checkApiBtn = TextView(context).apply {
+            text = "Test SteamGridDB API"
+            typeface = fonts.bodyBold
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 12.5f)
+            setTextColor(CrossworldsComponents.contrastTextOn(draft.accentColor))
+            gravity = Gravity.CENTER
+            minHeight = 48.dp(context)
+            isClickable = true
+            isFocusable = true
+            background = SurfaceStyle.ripple(context, draft.accentColor, pressed, Color.TRANSPARENT, radiusDp = 10f)
+        }
+        checkApiBtn.setOnClickListener {
+            val savedKey = ApiKeyStore(context).getSteamGridDbKey()
+            if (savedKey.isBlank()) {
+                apiCheckStatus.text = "No key saved · Add your SteamGridDB key under Manage."
+                apiCheckStatus.setTextColor(ContextCompat.getColor(context, R.color.cw_amber))
+                apiSummary.text = "API key missing"
+                apiSummary.setTextColor(ContextCompat.getColor(context, R.color.cw_amber))
+                return@setOnClickListener
+            }
+            checkApiBtn.isEnabled = false
+            checkApiBtn.text = "Checking SteamGridDB…"
+            apiCheckStatus.text = "Contacting www.steamgriddb.com/api/v2…"
+            apiCheckStatus.setTextColor(inkSecondary)
+            val mainHandler = android.os.Handler(android.os.Looper.getMainLooper())
+            Thread {
+                val startMs = System.currentTimeMillis()
+                val res = SteamGridDbClient.searchGames(savedKey, "Undertale")
+                val elapsedMs = (System.currentTimeMillis() - startMs).coerceAtLeast(1L)
+                mainHandler.post {
+                    if (dialog?.isShowing != true) return@post
+                    checkApiBtn.isEnabled = true
+                    checkApiBtn.text = "Test SteamGridDB API"
+                    when (res) {
+                        is SgdbResult.Success -> {
+                            val count = res.data.size
+                            apiCheckStatus.text = "Online · HTTP 200 (${elapsedMs} ms) · Key accepted · $count matches"
+                            apiCheckStatus.setTextColor(ContextCompat.getColor(context, R.color.cw_emerald))
+                            apiSummary.text = "Online (${elapsedMs} ms)"
+                            apiSummary.setTextColor(ContextCompat.getColor(context, R.color.cw_emerald))
+                        }
+                        is SgdbResult.MissingApiKey -> {
+                            apiCheckStatus.text = "No key saved · Add a SteamGridDB API key."
+                            apiCheckStatus.setTextColor(ContextCompat.getColor(context, R.color.cw_amber))
+                            apiSummary.text = "API key missing"
+                            apiSummary.setTextColor(ContextCompat.getColor(context, R.color.cw_amber))
+                        }
+                        is SgdbResult.HttpError -> {
+                            val hint = when (res.code) {
+                                401 -> "Invalid or revoked API key"
+                                403 -> "Access forbidden (check key permissions)"
+                                429 -> "Rate limit reached — retry shortly"
+                                in 500..599 -> "SteamGridDB server issue"
+                                else -> "Unexpected HTTP response"
+                            }
+                            apiCheckStatus.text = "HTTP ${res.code} (${elapsedMs} ms) · $hint"
+                            apiCheckStatus.setTextColor(ContextCompat.getColor(context, R.color.cw_danger))
+                            apiSummary.text = "Error · HTTP ${res.code}"
+                            apiSummary.setTextColor(ContextCompat.getColor(context, R.color.cw_danger))
+                        }
+                        is SgdbResult.NetworkError -> {
+                            apiCheckStatus.text = "Network error (${elapsedMs} ms) · ${res.message}"
+                            apiCheckStatus.setTextColor(ContextCompat.getColor(context, R.color.cw_danger))
+                            apiSummary.text = "Offline / unreachable"
+                            apiSummary.setTextColor(ContextCompat.getColor(context, R.color.cw_danger))
+                        }
+                    }
+                }
+            }.start()
+        }
+        accentFillButtons.add(checkApiBtn)
+        apiBody.addView(
+            checkApiBtn,
+            LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, 48.dp(context)).apply {
+                topMargin = 10.dp(context)
+            }
+        )
+        apiBody.addView(
+            apiCheckStatus,
+            LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply {
+                topMargin = 8.dp(context)
+            }
+        )
+
+        // Divider + GitHub Projects API checker
+        apiBody.addView(
+            View(context).apply { setBackgroundColor(border) },
+            LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, 1.dp(context)).apply {
+                topMargin = 14.dp(context)
+                bottomMargin = 12.dp(context)
+            }
+        )
+
+        val ghStore = ApiKeyStore(context)
+        val hasGhToken = ghStore.hasGitHubToken()
+        apiBody.addView(
+            TextView(context).apply {
+                text = "GitHub Projects API"
+                typeface = fonts.bodyBold
+                setTextSize(TypedValue.COMPLEX_UNIT_SP, 13f)
+                setTextColor(ink)
+            }
+        )
+        val ghTokenHint = TextView(context).apply {
+            text = if (hasGhToken) {
+                "Token saved (encrypted) · Tests REST, repo & Projects v2 GraphQL."
+            } else {
+                "Optional PAT for Projects v2 GraphQL (public REST check works without a token)."
+            }
+            typeface = fonts.bodyRegular
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 11.5f)
+            setTextColor(if (hasGhToken) ContextCompat.getColor(context, R.color.cw_emerald) else inkSecondary)
+            setPadding(0, 2.dp(context), 0, 6.dp(context))
+        }
+        apiBody.addView(ghTokenHint)
+
+        val ghTokenInput = android.widget.EditText(context).apply {
+            hint = "Optional GitHub token (ghp_... / github_pat_...)"
+            setText(ghStore.getGitHubToken())
+            inputType = android.text.InputType.TYPE_CLASS_TEXT or android.text.InputType.TYPE_TEXT_VARIATION_PASSWORD
+            typeface = fonts.monoRegular
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f)
+            setTextColor(ink)
+            setHintTextColor(inkMuted)
+            isSingleLine = true
+            minHeight = 48.dp(context)
+            setPadding(12.dp(context), 10.dp(context), 12.dp(context), 10.dp(context))
+            background = SurfaceStyle.rounded(context, surface, border, 1f, radiusDp = 10f)
+        }
+        apiBody.addView(
+            ghTokenInput,
+            LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT)
+        )
+
+        val ghBtnRow = LinearLayout(context).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+        }
+        val ghSaveBtn = TextView(context).apply {
+            text = "Save Token"
+            typeface = fonts.bodyMedium
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 12.5f)
+            setTextColor(draft.accentColor)
+            gravity = Gravity.CENTER
+            minHeight = 48.dp(context)
+            isClickable = true
+            isFocusable = true
+            background = SurfaceStyle.ripple(context, surfaceRaised, pressed, border, radiusDp = 10f)
+        }
+        val ghClearBtn = TextView(context).apply {
+            text = "Clear"
+            typeface = fonts.bodyMedium
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 12.5f)
+            setTextColor(inkSecondary)
+            gravity = Gravity.CENTER
+            minHeight = 48.dp(context)
+            isClickable = true
+            isFocusable = true
+            background = SurfaceStyle.ripple(context, surfaceRaised, pressed, border, radiusDp = 10f)
+        }
+        accentOutlineButtons.add(ghSaveBtn)
+        ghBtnRow.addView(ghSaveBtn, LinearLayout.LayoutParams(0, 48.dp(context), 1f))
+        ghBtnRow.addView(
+            ghClearBtn,
+            LinearLayout.LayoutParams(88.dp(context), 48.dp(context)).apply { marginStart = 8.dp(context) }
+        )
+        apiBody.addView(
+            ghBtnRow,
+            LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply {
+                topMargin = 8.dp(context)
+            }
+        )
+
+        val ghCheckStatus = TextView(context).apply {
+            text = "Ready to check api.github.com (REST + Projects v2)."
+            typeface = fonts.monoRegular
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 11f)
+            setTextColor(inkMuted)
+            background = SurfaceStyle.rounded(context, surface, border, 1f, radiusDp = 8f)
+            setPadding(10.dp(context), 8.dp(context), 10.dp(context), 8.dp(context))
+        }
+        val checkGhBtn = TextView(context).apply {
+            text = "Test GitHub Projects API"
+            typeface = fonts.bodyBold
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 12.5f)
+            setTextColor(CrossworldsComponents.contrastTextOn(draft.accentColor))
+            gravity = Gravity.CENTER
+            minHeight = 48.dp(context)
+            isClickable = true
+            isFocusable = true
+            background = SurfaceStyle.ripple(context, draft.accentColor, pressed, Color.TRANSPARENT, radiusDp = 10f)
+        }
+        accentFillButtons.add(checkGhBtn)
+
+        ghSaveBtn.setOnClickListener {
+            val raw = ghTokenInput.text?.toString().orEmpty().trim()
+            if (raw.isEmpty()) {
+                ghStore.clearGitHubToken()
+                ghTokenHint.text = "Token cleared · Public REST checks remain available."
+                ghTokenHint.setTextColor(inkSecondary)
+            } else if (ghStore.saveGitHubToken(raw)) {
+                ghTokenHint.text = "Token saved (encrypted) · Tests REST, repo & Projects v2 GraphQL."
+                ghTokenHint.setTextColor(ContextCompat.getColor(context, R.color.cw_emerald))
+            } else {
+                ghTokenHint.text = "Could not encrypt token on this device."
+                ghTokenHint.setTextColor(ContextCompat.getColor(context, R.color.cw_danger))
+            }
+        }
+        ghClearBtn.setOnClickListener {
+            ghStore.clearGitHubToken()
+            ghTokenInput.setText("")
+            ghTokenHint.text = "Token cleared · Public REST checks remain available."
+            ghTokenHint.setTextColor(inkSecondary)
+            ghCheckStatus.text = "Ready to check api.github.com (unauthenticated)."
+            ghCheckStatus.setTextColor(inkMuted)
+        }
+        checkGhBtn.setOnClickListener {
+            val tokenToUse = ghTokenInput.text?.toString()?.trim().orEmpty().ifEmpty { ghStore.getGitHubToken() }
+            checkGhBtn.isEnabled = false
+            checkGhBtn.text = "Checking GitHub Projects API…"
+            ghCheckStatus.text = if (tokenToUse.isNotEmpty()) {
+                "Contacting api.github.com (REST + Projects v2 GraphQL)…"
+            } else {
+                "Contacting api.github.com (REST rate_limit + repo)…"
+            }
+            ghCheckStatus.setTextColor(inkSecondary)
+            val mainHandler = android.os.Handler(android.os.Looper.getMainLooper())
+            Thread {
+                val res = GitHubApiClient.checkProjectsApi(token = tokenToUse)
+                mainHandler.post {
+                    if (dialog?.isShowing != true) return@post
+                    checkGhBtn.isEnabled = true
+                    checkGhBtn.text = "Test GitHub Projects API"
+                    when (res) {
+                        is GitHubCheckResult.Success -> {
+                            val lines = buildList {
+                                add("Online · HTTP ${res.httpCode} (${res.elapsedMs} ms)")
+                                if (res.rateLimit > 0) {
+                                    add("Rate limit: ${res.rateRemaining}/${res.rateLimit} core")
+                                }
+                                if (res.repoReachable) {
+                                    val branch = res.defaultBranch ?: "unknown"
+                                    val issues = res.openIssuesCount?.let { "$it open issues" } ?: "reachable"
+                                    add("Repo ${res.repoFullName} ($branch · $issues)")
+                                } else {
+                                    add("Repo ${res.repoFullName}: unreachable")
+                                }
+                                if (tokenToUse.isNotEmpty()) {
+                                    val user = res.authenticatedUser ?: "unknown user"
+                                    val proj = if (res.projectsV2Ready) "Projects v2 OK" else "Projects v2 denied (needs read:project)"
+                                    add("Auth: @$user · $proj")
+                                    res.scopesHeader?.let { add("Scopes: $it") }
+                                } else {
+                                    add("Projects v2 GraphQL: add a token with read:project to verify")
+                                }
+                            }
+                            ghCheckStatus.text = lines.joinToString("\n")
+                            val allGood = res.repoReachable && (tokenToUse.isEmpty() || res.projectsV2Ready)
+                            ghCheckStatus.setTextColor(
+                                ContextCompat.getColor(
+                                    context,
+                                    if (allGood) R.color.cw_emerald else R.color.cw_amber
+                                )
+                            )
+                        }
+                        is GitHubCheckResult.HttpError -> {
+                            ghCheckStatus.text = "HTTP ${res.code} (${res.elapsedMs} ms) · ${res.message}"
+                            ghCheckStatus.setTextColor(ContextCompat.getColor(context, R.color.cw_danger))
+                        }
+                        is GitHubCheckResult.NetworkError -> {
+                            ghCheckStatus.text = "Network error (${res.elapsedMs} ms) · ${res.message}"
+                            ghCheckStatus.setTextColor(ContextCompat.getColor(context, R.color.cw_danger))
+                        }
+                    }
+                }
+            }.start()
+        }
+        apiBody.addView(
+            checkGhBtn,
+            LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, 48.dp(context)).apply {
+                topMargin = 10.dp(context)
+            }
+        )
+        apiBody.addView(
+            ghCheckStatus,
+            LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply {
+                topMargin = 8.dp(context)
+            }
+        )
 
         apiSectionController = createDropdownSection(
             title = context.getString(R.string.settings_section_api),
@@ -1491,6 +1945,58 @@ internal class SettingsDialog(
         apiRuntimesBody.addView(bsNested.card)
         refreshButterscotchPanel(attemptLoad = true)
 
+        fun addPlannedRuntimeCard(title: String, summary: String, detail: String) {
+            val cardBox = LinearLayout(context).apply {
+                orientation = LinearLayout.VERTICAL
+                background = SurfaceStyle.rounded(context, surface, border, 1f, radiusDp = 12f)
+                setPadding(12.dp(context), 10.dp(context), 12.dp(context), 10.dp(context))
+            }
+            cardBox.addView(TextView(context).apply {
+                text = title
+                typeface = fonts.bodyBold
+                setTextSize(TypedValue.COMPLEX_UNIT_SP, 13.5f)
+                setTextColor(ink)
+            })
+            cardBox.addView(TextView(context).apply {
+                text = summary
+                typeface = fonts.monoRegular
+                setTextSize(TypedValue.COMPLEX_UNIT_SP, 11f)
+                setTextColor(ContextCompat.getColor(context, R.color.cw_amber))
+                setPadding(0, 2.dp(context), 0, 4.dp(context))
+            })
+            cardBox.addView(TextView(context).apply {
+                text = detail
+                typeface = fonts.bodyRegular
+                setTextSize(TypedValue.COMPLEX_UNIT_SP, 11.5f)
+                setTextColor(inkMuted)
+                setLineSpacing(2f.dpF(context), 1.15f)
+            })
+            apiRuntimesBody.addView(
+                cardBox,
+                LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply {
+                    topMargin = 8.dp(context)
+                }
+            )
+        }
+
+        addPlannedRuntimeCard(
+            title = "Unity PC Builds",
+            summary = "Inspector ready · Execution runtime not bundled",
+            detail = "Detects *_Data/, globalgamemanagers, data.unity3d, Mono/IL2CPP backend, StreamingAssets, and companion .exe architecture. Running Windows Unity binaries on Android requires a Wine/x86_64+Direct3D compatibility backend."
+        )
+        addPlannedRuntimeCard(
+            title = "Windows Executables (.exe)",
+            summary = "PE32/PE32+ inspector ready · Wine/Box64 not bundled",
+            detail = "Imports standalone .exe files or folders and parses DOS/PE headers (32/64-bit, x86/x86_64/ARM64, GUI/Console, .NET CLR vs native, engine hints). Native execution of Windows binaries is not supported in this build."
+        )
+        apiRuntimesBody.addView(TextView(context).apply {
+            text = "Registered engine adapters: ${EngineRegistry.adapters.joinToString(" · ") { it.displayName }}"
+            typeface = fonts.monoRegular
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 10.5f)
+            setTextColor(inkMuted)
+            setPadding(2.dp(context), 10.dp(context), 2.dp(context), 0)
+        })
+
         val apiRuntimesSection = createDropdownSection(
             title = "API Runtimes",
             summaryView = runtimeSummary,
@@ -1507,6 +2013,158 @@ internal class SettingsDialog(
             apiRuntimesSection.card,
             LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply {
                 topMargin = 10.dp(context)
+            }
+        )
+
+        // --- Dropdown 9: Statistics & Activity ---
+        val statsSnap = GameStatsStore.snapshot(context)
+        val statsSummary = TextView(context).apply {
+            text = if (statsSnap.totalLaunches == 0) {
+                "No play sessions recorded yet"
+            } else {
+                "${GameStatsStore.formatDuration(statsSnap.totalPlaytimeMs)} total · ${statsSnap.totalLaunches} launches"
+            }
+            typeface = fonts.bodyRegular
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 11.5f)
+            setTextColor(if (statsSnap.totalLaunches > 0) ContextCompat.getColor(context, R.color.cw_emerald) else inkSecondary)
+            setPadding(0, 2.dp(context), 0, 0)
+        }
+        val statsBody = LinearLayout(context).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(12.dp(context), 10.dp(context), 12.dp(context), 12.dp(context))
+        }
+        if (statsSnap.totalLaunches == 0) {
+            statsBody.addView(TextView(context).apply {
+                text = "Launch a compatible GameMaker game to track real playtime, last played date, and session history. No simulated or placeholder stats are stored."
+                typeface = fonts.bodyRegular
+                setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f)
+                setTextColor(inkMuted)
+                setLineSpacing(2f.dpF(context), 1.15f)
+            })
+        } else {
+            statsBody.addView(TextView(context).apply {
+                text = "Total playtime: ${GameStatsStore.formatDuration(statsSnap.totalPlaytimeMs)} across ${statsSnap.totalLaunches} sessions"
+                typeface = fonts.bodyBold
+                setTextSize(TypedValue.COMPLEX_UNIT_SP, 12.5f)
+                setTextColor(ink)
+                setPadding(0, 0, 0, 8.dp(context))
+            })
+            statsSnap.perGame.take(6).forEach { gs ->
+                statsBody.addView(TextView(context).apply {
+                    text = "${gs.gameTitle} · ${GameStatsStore.formatDuration(gs.totalPlaytimeMs)} (${gs.launchCount}×) · Last: ${GameStatsStore.formatTimestamp(gs.lastPlayedMs)}"
+                    typeface = fonts.bodyRegular
+                    setTextSize(TypedValue.COMPLEX_UNIT_SP, 11.5f)
+                    setTextColor(inkSecondary)
+                    setPadding(0, 2.dp(context), 0, 2.dp(context))
+                })
+            }
+            if (statsSnap.recentSessions.isNotEmpty()) {
+                statsBody.addView(TextView(context).apply {
+                    text = "Recent Sessions"
+                    typeface = fonts.bodyBold
+                    setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f)
+                    setTextColor(ink)
+                    setPadding(0, 10.dp(context), 0, 4.dp(context))
+                })
+                statsSnap.recentSessions.take(5).forEach { rec ->
+                    statsBody.addView(TextView(context).apply {
+                        text = "${rec.gameTitle} — ${GameStatsStore.formatDuration(rec.durationMs)} (${GameStatsStore.formatTimestamp(rec.startedAtMs)})"
+                        typeface = fonts.monoRegular
+                        setTextSize(TypedValue.COMPLEX_UNIT_SP, 10.5f)
+                        setTextColor(inkMuted)
+                        setPadding(0, 2.dp(context), 0, 2.dp(context))
+                    })
+                }
+            }
+        }
+        val statsSection = createDropdownSection(
+            title = "Statistics & Activity",
+            summaryView = statsSummary,
+            trailingSwatch = null,
+            bodyContent = statsBody,
+            bgColor = bg,
+            borderColor = border,
+            rippleColor = pressed,
+            inkColor = ink,
+            chevronColor = inkSecondary,
+            initiallyExpanded = false
+        )
+        scrollContent.addView(
+            statsSection.card,
+            LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply {
+                topMargin = 10.dp(context)
+            }
+        )
+
+        // Hidden little G.I.R. easter egg tucked at the bottom of Settings
+        val girQuotesNormal = listOf(
+            "TACOS!",
+            "I'm gonna sing the Doom Song now!",
+            "Want some taquitos?",
+            "Ooh! A rubber piggy!",
+            "I made it myself!",
+            "Wheeeee!"
+        )
+        val girQuotesDuty = listOf(
+            "Yes, my master!",
+            "Reporting for duty, sir!",
+            "Doom doom doom doom doom!",
+            "Initiating SIR unit protocol!"
+        )
+        var girTapCount = 0
+        val girRow = LinearLayout(context).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER
+            setPadding(8.dp(context), 12.dp(context), 8.dp(context), 4.dp(context))
+            alpha = 0.85f
+        }
+        val girView = GirEasterEggView(context).apply {
+            contentDescription = "Tiny G.I.R. robot easter egg. Tap to toggle duty mode."
+            isClickable = true
+            isFocusable = true
+        }
+        val girQuoteText = TextView(context).apply {
+            text = "psst… tap me"
+            typeface = fonts.monoRegular
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 10.5f)
+            setTextColor(inkMuted)
+            setPadding(10.dp(context), 6.dp(context), 10.dp(context), 6.dp(context))
+            background = SurfaceStyle.rounded(context, bg, border, 1f, radiusDp = 10f)
+        }
+        girView.setOnClickListener {
+            girTapCount++
+            val enteringDuty = (girTapCount % 3 == 0)
+            girView.dutyMode = enteringDuty
+            girView.animate()
+                .scaleX(1.18f).scaleY(0.88f)
+                .setDuration(90L)
+                .withEndAction {
+                    girView.animate().scaleX(1f).scaleY(1f).setDuration(140L).start()
+                }
+                .start()
+            val quote = if (enteringDuty) {
+                girQuotesDuty[(girTapCount / 3) % girQuotesDuty.size]
+            } else {
+                girQuotesNormal[girTapCount % girQuotesNormal.size]
+            }
+            girQuoteText.text = quote
+            girQuoteText.setTextColor(
+                if (enteringDuty) Color.rgb(255, 110, 120) else Color.rgb(184, 224, 148)
+            )
+            girRow.alpha = 1f
+        }
+        girRow.addView(girView, LinearLayout.LayoutParams(56.dp(context), 56.dp(context)))
+        girRow.addView(
+            girQuoteText,
+            LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply {
+                marginStart = 8.dp(context)
+            }
+        )
+        scrollContent.addView(
+            girRow,
+            LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply {
+                topMargin = 10.dp(context)
+                bottomMargin = 4.dp(context)
             }
         )
 
@@ -1812,7 +2470,10 @@ internal class SettingsDialog(
         updateBackgroundModeUi()
     }
 
-    private class RgbaControls(val root: LinearLayout)
+    private class RgbaControls(
+        val root: LinearLayout,
+        val setColor: (Int) -> Unit
+    )
 
     private fun buildRgbaControls(
         initialColor: Int,
@@ -1979,7 +2640,24 @@ internal class SettingsDialog(
         }
         root.addView(presetRow)
 
-        return RgbaControls(root)
+        val applyColor: (Int) -> Unit = { presetColor ->
+            suppressCallback = true
+            r = Color.red(presetColor)
+            g = Color.green(presetColor)
+            b = Color.blue(presetColor)
+            a = Color.alpha(presetColor)
+            bars[0].progress = r
+            bars[1].progress = g
+            bars[2].progress = b
+            bars[3].progress = a
+            valLabels[0].text = r.toString()
+            valLabels[1].text = g.toString()
+            valLabels[2].text = b.toString()
+            valLabels[3].text = a.toString()
+            suppressCallback = false
+            notifyColor()
+        }
+        return RgbaControls(root, applyColor)
     }
 
     private fun modeTabButton(label: String, onClick: () -> Unit): TextView = TextView(context).apply {

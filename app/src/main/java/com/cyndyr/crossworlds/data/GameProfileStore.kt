@@ -1,0 +1,136 @@
+package com.cyndyr.crossworlds.data
+
+import android.content.Context
+import org.json.JSONObject
+import java.io.File
+import java.security.MessageDigest
+
+internal enum class ProfileOrientation(val key: String, val label: String) {
+    AUTO("auto", "Auto"),
+    LANDSCAPE("landscape", "Landscape"),
+    PORTRAIT("portrait", "Portrait");
+
+    companion object {
+        fun fromKey(key: String?): ProfileOrientation =
+            entries.firstOrNull { it.key == key } ?: AUTO
+    }
+}
+
+internal enum class ProfileWidescreen(val key: String, val label: String) {
+    GLOBAL("global", "Use Global"),
+    OFF("off", "Native (Off)"),
+    RATIO_16_9("16_9", "16:9"),
+    MATCH_SCREEN("full", "Full Screen");
+
+    companion object {
+        fun fromKey(key: String?): ProfileWidescreen =
+            entries.firstOrNull { it.key == key } ?: GLOBAL
+    }
+}
+
+internal enum class ProfileRuntimeMode(val key: String, val label: String) {
+    AUTO("auto", "Auto (Recommended)"),
+    BUTTERSCOTCH("butterscotch", "Butterscotch (GLES3)"),
+    INSPECTOR_ONLY("inspector", "Inspector Only");
+
+    companion object {
+        fun fromKey(key: String?): ProfileRuntimeMode =
+            entries.firstOrNull { it.key == key } ?: AUTO
+    }
+}
+
+/**
+ * Independent, persistent per-game configuration profile stored atomically under
+ * filesDir/profiles/game_<hash>.json.
+ */
+internal data class GameProfile(
+    val customName: String = "",
+    val description: String = "",
+    val engineOverrideKey: String = "auto", // "auto", "gamemaker", "unity", "exe"
+    val runtimeMode: ProfileRuntimeMode = ProfileRuntimeMode.AUTO,
+    val controllerProfileId: String = "",   // "" = global active profile
+    val touchControlsVisible: Boolean = true,
+    val widescreenOverride: ProfileWidescreen = ProfileWidescreen.GLOBAL,
+    val fpsHudOverride: Int = -1,           // -1 global, 0 off, 1 on
+    val audioVolumePercent: Int = 100,      // 0..100
+    val muteOnLaunch: Boolean = false,
+    val orientation: ProfileOrientation = ProfileOrientation.AUTO,
+    val autoBackupBeforeLaunch: Boolean = true,
+    val maxBackupRetention: Int = 0,        // 0 = global retention
+    val compatibilityNotes: String = ""
+) {
+    fun resolveEngine(detected: GameEngine): GameEngine = when (engineOverrideKey) {
+        "gamemaker" -> GameEngine.GAMEMAKER
+        "unity" -> GameEngine.UNITY
+        "exe" -> GameEngine.WINDOWS_EXE
+        else -> detected
+    }
+}
+
+internal object GameProfileStore {
+
+    private fun gameKey(gameUri: String): String =
+        MessageDigest.getInstance("SHA-256")
+            .digest(gameUri.toByteArray())
+            .take(8)
+            .joinToString("") { "%02x".format(it) }
+
+    private fun fileFor(context: Context, gameUri: String): File {
+        val dir = File(context.filesDir, "profiles").apply { mkdirs() }
+        return File(dir, "game_${gameKey(gameUri)}.json")
+    }
+
+    fun load(context: Context, gameUri: String): GameProfile {
+        val f = fileFor(context, gameUri)
+        if (!f.exists()) return GameProfile()
+        return try {
+            val obj = JSONObject(f.readText(Charsets.UTF_8))
+            GameProfile(
+                customName = obj.optString("customName", ""),
+                description = obj.optString("description", ""),
+                engineOverrideKey = obj.optString("engineOverrideKey", "auto"),
+                runtimeMode = ProfileRuntimeMode.fromKey(obj.optString("runtimeMode")),
+                controllerProfileId = obj.optString("controllerProfileId", ""),
+                touchControlsVisible = obj.optBoolean("touchControlsVisible", true),
+                widescreenOverride = ProfileWidescreen.fromKey(obj.optString("widescreenOverride")),
+                fpsHudOverride = obj.optInt("fpsHudOverride", -1).coerceIn(-1, 1),
+                audioVolumePercent = obj.optInt("audioVolumePercent", 100).coerceIn(0, 100),
+                muteOnLaunch = obj.optBoolean("muteOnLaunch", false),
+                orientation = ProfileOrientation.fromKey(obj.optString("orientation")),
+                autoBackupBeforeLaunch = obj.optBoolean("autoBackupBeforeLaunch", true),
+                maxBackupRetention = obj.optInt("maxBackupRetention", 0).coerceIn(0, 30),
+                compatibilityNotes = obj.optString("compatibilityNotes", "")
+            )
+        } catch (_: Exception) {
+            GameProfile()
+        }
+    }
+
+    fun save(context: Context, gameUri: String, profile: GameProfile) {
+        val obj = JSONObject().apply {
+            put("customName", profile.customName.trim())
+            put("description", profile.description.trim())
+            put("engineOverrideKey", profile.engineOverrideKey)
+            put("runtimeMode", profile.runtimeMode.key)
+            put("controllerProfileId", profile.controllerProfileId)
+            put("touchControlsVisible", profile.touchControlsVisible)
+            put("widescreenOverride", profile.widescreenOverride.key)
+            put("fpsHudOverride", profile.fpsHudOverride.coerceIn(-1, 1))
+            put("audioVolumePercent", profile.audioVolumePercent.coerceIn(0, 100))
+            put("muteOnLaunch", profile.muteOnLaunch)
+            put("orientation", profile.orientation.key)
+            put("autoBackupBeforeLaunch", profile.autoBackupBeforeLaunch)
+            put("maxBackupRetention", profile.maxBackupRetention.coerceIn(0, 30))
+            put("compatibilityNotes", profile.compatibilityNotes.trim())
+        }
+        val target = fileFor(context, gameUri)
+        val tmp = File(target.parentFile, "${target.name}.cw_tmp")
+        tmp.writeText(obj.toString(2), Charsets.UTF_8)
+        if (target.exists()) target.delete()
+        tmp.renameTo(target)
+    }
+
+    fun delete(context: Context, gameUri: String) {
+        fileFor(context, gameUri).delete()
+    }
+}

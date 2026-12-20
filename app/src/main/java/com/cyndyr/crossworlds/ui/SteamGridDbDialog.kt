@@ -39,10 +39,14 @@ internal class SteamGridDbDialog(
     private val initialQuery: String,
     private val initialTab: SgdbAssetType,
     private val hasExistingHero: Boolean,
+    private val hasExistingGrid: Boolean = false,
+    private val allowGrids: Boolean = true,
     private val accentColor: Int? = null,
     private val onIconSelected: (savedPath: String) -> Unit,
     private val onHeroSelected: (savedPath: String) -> Unit,
-    private val onClearHero: () -> Unit
+    private val onGridSelected: (savedPath: String) -> Unit = {},
+    private val onClearHero: () -> Unit,
+    private val onClearGrid: () -> Unit = {}
 ) {
     private var dialog: Dialog? = null
     private var currentTab: SgdbAssetType = initialTab
@@ -55,6 +59,7 @@ internal class SteamGridDbDialog(
     private lateinit var keyInput: EditText
     private lateinit var searchInput: EditText
     private lateinit var tabIconsBtn: TextView
+    private var tabGridsBtn: TextView? = null
     private lateinit var tabHeroesBtn: TextView
     private lateinit var gamesRow: LinearLayout
     private lateinit var gamesScroll: HorizontalScrollView
@@ -263,7 +268,7 @@ internal class SteamGridDbDialog(
         )
         card.addView(searchRow)
 
-        // Tabs: Icons | Heroes
+        // Tabs: Icons | Grids | Heroes
         val tabRow = LinearLayout(activity).apply {
             orientation = LinearLayout.HORIZONTAL
             setPadding(0, 10.dp(activity), 0, 8.dp(activity))
@@ -275,6 +280,23 @@ internal class SteamGridDbDialog(
                 selectedGameId?.let { loadAssets(it) }
             }
         }
+        tabRow.addView(tabIconsBtn, LinearLayout.LayoutParams(0, 48.dp(activity), 1f))
+        if (allowGrids) {
+            val gBtn = buildTabButton(activity.getString(R.string.sgdb_tab_grids)) {
+                if (currentTab != SgdbAssetType.GRID) {
+                    currentTab = SgdbAssetType.GRID
+                    updateTabs()
+                    selectedGameId?.let { loadAssets(it) }
+                }
+            }
+            tabGridsBtn = gBtn
+            tabRow.addView(
+                gBtn,
+                LinearLayout.LayoutParams(0, 48.dp(activity), 1f).apply {
+                    marginStart = 6.dp(activity)
+                }
+            )
+        }
         tabHeroesBtn = buildTabButton(activity.getString(R.string.sgdb_tab_heroes)) {
             if (currentTab != SgdbAssetType.HERO) {
                 currentTab = SgdbAssetType.HERO
@@ -282,11 +304,10 @@ internal class SteamGridDbDialog(
                 selectedGameId?.let { loadAssets(it) }
             }
         }
-        tabRow.addView(tabIconsBtn, LinearLayout.LayoutParams(0, 48.dp(activity), 1f))
         tabRow.addView(
             tabHeroesBtn,
             LinearLayout.LayoutParams(0, 48.dp(activity), 1f).apply {
-                marginStart = 8.dp(activity)
+                marginStart = 6.dp(activity)
             }
         )
         card.addView(tabRow)
@@ -340,6 +361,16 @@ internal class SteamGridDbDialog(
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
             setPadding(0, 8.dp(activity), 0, 0)
+        }
+        if (hasExistingGrid && allowGrids) {
+            bottomRow.addView(smallTextAction(
+                activity.getString(R.string.sgdb_clear_grid),
+                ContextCompat.getColor(activity, R.color.cw_amber),
+                pressed
+            ) {
+                onClearGrid()
+                dlg.dismiss()
+            })
         }
         if (hasExistingHero) {
             bottomRow.addView(smallTextAction(
@@ -446,24 +477,19 @@ internal class SteamGridDbDialog(
         val ink = ContextCompat.getColor(activity, R.color.cw_ink)
         val inkSecondary = ContextCompat.getColor(activity, R.color.cw_ink_secondary)
 
-        val iconsSelected = currentTab == SgdbAssetType.ICON
-        tabIconsBtn.setTextColor(if (iconsSelected) ink else inkSecondary)
-        tabIconsBtn.background = SurfaceStyle.rounded(
-            activity,
-            if (iconsSelected) accentDim else surfaceRaised,
-            if (iconsSelected) accent else border,
-            if (iconsSelected) 1.3f else 1f,
-            radiusDp = 10f
-        )
-
-        tabHeroesBtn.setTextColor(if (!iconsSelected) ink else inkSecondary)
-        tabHeroesBtn.background = SurfaceStyle.rounded(
-            activity,
-            if (!iconsSelected) accentDim else surfaceRaised,
-            if (!iconsSelected) accent else border,
-            if (!iconsSelected) 1.3f else 1f,
-            radiusDp = 10f
-        )
+        fun styleTab(btn: TextView, selected: Boolean) {
+            btn.setTextColor(if (selected) ink else inkSecondary)
+            btn.background = SurfaceStyle.rounded(
+                activity,
+                if (selected) accentDim else surfaceRaised,
+                if (selected) accent else border,
+                if (selected) 1.3f else 1f,
+                radiusDp = 10f
+            )
+        }
+        styleTab(tabIconsBtn, currentTab == SgdbAssetType.ICON)
+        tabGridsBtn?.let { styleTab(it, currentTab == SgdbAssetType.GRID) }
+        styleTab(tabHeroesBtn, currentTab == SgdbAssetType.HERO)
     }
 
     private fun runSearch(query: String) {
@@ -651,6 +677,61 @@ internal class SteamGridDbDialog(
                     }
                 )
             }
+        } else if (tab == SgdbAssetType.GRID) {
+            assets.chunked(2).forEachIndexed { rowIdx, chunk ->
+                val row = LinearLayout(activity).apply { orientation = LinearLayout.HORIZONTAL }
+                chunk.forEachIndexed { colIdx, asset ->
+                    val holder = FrameLayout(activity).apply {
+                        isClickable = true
+                        isFocusable = true
+                        background = SurfaceStyle.ripple(activity, bg, pressed, border, radiusDp = 12f)
+                        clipToOutline = true
+                        setOnClickListener { downloadAndApply(asset, tab) }
+                    }
+                    val img = ImageView(activity).apply {
+                        scaleType = ImageView.ScaleType.CENTER_CROP
+                        contentDescription = "SteamGridDB grid ${asset.width}x${asset.height}"
+                    }
+                    holder.addView(img, FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT))
+                    if (asset.width > 0 && asset.height > 0) {
+                        holder.addView(
+                            TextView(activity).apply {
+                                text = "${asset.width}×${asset.height}"
+                                typeface = fonts.bodyMedium
+                                setTextSize(TypedValue.COMPLEX_UNIT_SP, 10f)
+                                setTextColor(inkSecondary)
+                                setPadding(6.dp(activity), 2.dp(activity), 6.dp(activity), 2.dp(activity))
+                                background = SurfaceStyle.rounded(activity, 0xCC0E1015.toInt(), Color.TRANSPARENT, 0f, radiusDp = 6f)
+                            },
+                            FrameLayout.LayoutParams(
+                                FrameLayout.LayoutParams.WRAP_CONTENT,
+                                FrameLayout.LayoutParams.WRAP_CONTENT,
+                                Gravity.BOTTOM or Gravity.END
+                            ).apply {
+                                rightMargin = 6.dp(activity)
+                                bottomMargin = 6.dp(activity)
+                            }
+                        )
+                    }
+                    loadThumb(asset.thumbUrl, img, 512, reqId)
+
+                    row.addView(
+                        holder,
+                        LinearLayout.LayoutParams(0, 210.dp(activity), 1f).apply {
+                            if (colIdx > 0) marginStart = 8.dp(activity)
+                        }
+                    )
+                }
+                if (chunk.size == 1) {
+                    row.addView(View(activity), LinearLayout.LayoutParams(0, 210.dp(activity), 1f).apply { marginStart = 8.dp(activity) })
+                }
+                resultsContainer.addView(
+                    row,
+                    LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply {
+                        if (rowIdx > 0) topMargin = 8.dp(activity)
+                    }
+                )
+            }
         } else {
             assets.forEachIndexed { idx, asset ->
                 val holder = FrameLayout(activity).apply {
@@ -712,15 +793,16 @@ internal class SteamGridDbDialog(
     private fun downloadAndApply(asset: SgdbAsset, tab: SgdbAssetType) {
         setStatus(activity.getString(R.string.sgdb_downloading), loading = true)
         executor.execute {
-            val fullCandidate = if (tab == SgdbAssetType.HERO) asset.url else asset.thumbUrl.ifBlank { asset.url }
-            val bmp = SteamGridDbClient.downloadBitmap(fullCandidate, if (tab == SgdbAssetType.HERO) 1024 else 512)
+            val maxPx = if (tab == SgdbAssetType.ICON) 512 else 1024
+            val fullCandidate = if (tab == SgdbAssetType.ICON) asset.thumbUrl.ifBlank { asset.url } else asset.url
+            val bmp = SteamGridDbClient.downloadBitmap(fullCandidate, maxPx)
                 ?: SteamGridDbClient.downloadBitmap(asset.thumbUrl, 512)
 
             val savedPath = bmp?.let {
-                if (tab == SgdbAssetType.HERO) {
-                    iconStore.saveHeroBitmap(it, targetTag)
-                } else {
-                    iconStore.saveSquareIconBitmap(it, targetTag)
+                when (tab) {
+                    SgdbAssetType.HERO -> iconStore.saveHeroBitmap(it, targetTag)
+                    SgdbAssetType.GRID -> iconStore.saveGridBitmap(it, targetTag)
+                    SgdbAssetType.ICON -> iconStore.saveSquareIconBitmap(it, targetTag)
                 }
             }
 
@@ -730,7 +812,11 @@ internal class SteamGridDbDialog(
                     setStatus(activity.getString(R.string.sgdb_error_decode), loading = false)
                     Toast.makeText(activity, activity.getString(R.string.sgdb_error_decode), Toast.LENGTH_SHORT).show()
                 } else {
-                    if (tab == SgdbAssetType.HERO) onHeroSelected(savedPath) else onIconSelected(savedPath)
+                    when (tab) {
+                        SgdbAssetType.HERO -> onHeroSelected(savedPath)
+                        SgdbAssetType.GRID -> onGridSelected(savedPath)
+                        SgdbAssetType.ICON -> onIconSelected(savedPath)
+                    }
                     dialog?.dismiss()
                 }
             }

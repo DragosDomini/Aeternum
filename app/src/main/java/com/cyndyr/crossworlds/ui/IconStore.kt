@@ -90,6 +90,8 @@ internal class IconStore(private val context: Context) {
         get() = File(context.filesDir, "icons").apply { mkdirs() }
     private val heroesDir: File
         get() = File(context.filesDir, "heroes").apply { mkdirs() }
+    private val gridsDir: File
+        get() = File(context.filesDir, "grids").apply { mkdirs() }
 
     companion object {
         const val KEY_HERO = "hero_emblem"
@@ -131,6 +133,7 @@ internal class IconStore(private val context: Context) {
     fun removeGameIcon(gameUri: String) {
         resetGameIcon(gameUri)
         resetGameHeroBanner(gameUri)
+        resetGameGrid(gameUri)
     }
 
     fun getAppHeroBanner(): String? = loadHeroPath(KEY_APP_HERO_BANNER)
@@ -162,6 +165,23 @@ internal class IconStore(private val context: Context) {
         val old = loadHeroPath(key)
         prefs.edit().remove(key).apply()
         deleteFileQuietly(old, heroesDir)
+    }
+
+    fun getGameGrid(gameUri: String): String? =
+        loadPathInDir("game_grid_${safeKey(gameUri)}", gridsDir)
+
+    fun saveGameGrid(gameUri: String, path: String) {
+        val key = "game_grid_${safeKey(gameUri)}"
+        val old = loadPathInDir(key, gridsDir)
+        prefs.edit().putString(key, path).apply()
+        if (old != null && old != path) deleteFileQuietly(old, gridsDir)
+    }
+
+    fun resetGameGrid(gameUri: String) {
+        val key = "game_grid_${safeKey(gameUri)}"
+        val old = loadPathInDir(key, gridsDir)
+        prefs.edit().remove(key).apply()
+        deleteFileQuietly(old, gridsDir)
     }
 
     /**
@@ -238,6 +258,32 @@ internal class IconStore(private val context: Context) {
         }
     }
 
+    fun saveGridBitmap(decoded: Bitmap, targetTag: String): String? {
+        return try {
+            val maxDim = 1024
+            val longest = maxOf(decoded.width, decoded.height)
+            val scaled = if (longest > maxDim) {
+                val ratio = maxDim.toFloat() / longest
+                val tw = (decoded.width * ratio).toInt().coerceAtLeast(1)
+                val th = (decoded.height * ratio).toInt().coerceAtLeast(1)
+                Bitmap.createScaledBitmap(decoded, tw, th, true).also {
+                    if (it !== decoded) decoded.recycle()
+                }
+            } else {
+                decoded
+            }
+
+            val outFile = File(gridsDir, "grid_${safeKey(targetTag)}_${System.currentTimeMillis()}.png")
+            FileOutputStream(outFile).use { fos ->
+                scaled.compress(Bitmap.CompressFormat.PNG, 90, fos)
+            }
+            scaled.recycle()
+            outFile.absolutePath
+        } catch (_: Exception) {
+            null
+        }
+    }
+
     fun deleteTempImageIfUnused(path: String?, currentSpec: IconSpec?) {
         if (path != null && path != currentSpec?.customImagePath) {
             deleteFileQuietly(path, iconsDir)
@@ -270,10 +316,25 @@ internal class IconStore(private val context: Context) {
         }
     }
 
-    private fun loadHeroPath(key: String): String? {
+    fun copyGridFileIntoStore(sourceFile: File, targetTag: String): String? {
+        return try {
+            if (!sourceFile.exists() || sourceFile.length() <= 0L) return null
+            val dest = File(gridsDir, "grid_${safeKey(targetTag)}_${System.currentTimeMillis()}_${System.nanoTime() % 10000}.png")
+            sourceFile.inputStream().use { input ->
+                FileOutputStream(dest).use { output -> input.copyTo(output) }
+            }
+            dest.absolutePath
+        } catch (_: Exception) {
+            null
+        }
+    }
+
+    private fun loadHeroPath(key: String): String? = loadPathInDir(key, heroesDir)
+
+    private fun loadPathInDir(key: String, dir: File): String? {
         val raw = prefs.getString(key, null) ?: return null
         val file = File(raw)
-        return if (file.exists() && file.parentFile?.absolutePath == heroesDir.absolutePath) {
+        return if (file.exists() && file.parentFile?.absolutePath == dir.absolutePath) {
             raw
         } else {
             null

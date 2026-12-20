@@ -19,13 +19,54 @@ internal enum class BackgroundMode {
     MEDIA
 }
 
+internal enum class ArtworkSize(val label: String, val iconDp: Int, val heroHeightDp: Int) {
+    COMPACT("Compact", 44, 96),
+    STANDARD("Standard", 54, 128),
+    LARGE("Large", 66, 160);
+
+    companion object {
+        fun fromName(name: String?): ArtworkSize = entries.firstOrNull { it.name == name } ?: STANDARD
+    }
+}
+
+internal enum class InterfaceDensity(val label: String, val sectionGapDp: Int, val cardGapDp: Int) {
+    COMPACT("Compact", 18, 8),
+    STANDARD("Standard", 26, 10),
+    SPACIOUS("Spacious", 34, 14);
+
+    companion object {
+        fun fromName(name: String?): InterfaceDensity = entries.firstOrNull { it.name == name } ?: STANDARD
+    }
+}
+
+internal data class ThemePreset(
+    val id: String,
+    val label: String,
+    val bgColor: Int,
+    val accentColor: Int
+)
+
+internal object ThemePresets {
+    val all: List<ThemePreset> = listOf(
+        ThemePreset("obsidian", "Obsidian", Color.argb(255, 14, 16, 21), Color.argb(255, 167, 139, 250)),
+        ThemePreset("midnight", "Midnight", Color.argb(255, 10, 18, 32), Color.argb(255, 34, 211, 238)),
+        ThemePreset("forest", "Forest", Color.argb(255, 12, 24, 20), Color.argb(255, 52, 211, 153)),
+        ThemePreset("crimson", "Ember", Color.argb(255, 24, 14, 18), Color.argb(255, 251, 113, 133)),
+        ThemePreset("amber", "Dusk", Color.argb(255, 22, 18, 14), Color.argb(255, 245, 158, 11))
+    )
+}
+
 internal data class AppearanceSettings(
     val bgMode: BackgroundMode = BackgroundMode.COLOR,
     val bgColor: Int = DEFAULT_BG_COLOR,
     val bgMediaPath: String? = null,
     val bgMediaIsGif: Boolean = false,
     val bgDimAlpha: Int = 110,
-    val accentColor: Int = DEFAULT_ACCENT_COLOR
+    val accentColor: Int = DEFAULT_ACCENT_COLOR,
+    val artworkSize: ArtworkSize = ArtworkSize.STANDARD,
+    val density: InterfaceDensity = InterfaceDensity.STANDARD,
+    val showAddGameSection: Boolean = true,
+    val showPlaytimeOnCards: Boolean = true
 ) {
     companion object {
         val DEFAULT_BG_COLOR: Int = Color.argb(255, 14, 16, 21)     // #0E1015
@@ -62,7 +103,11 @@ internal class AppearanceStore(private val context: Context) {
                 bgMediaPath = path,
                 bgMediaIsGif = json.optBoolean("bgMediaIsGif", false) && path != null,
                 bgDimAlpha = json.optInt("bgDimAlpha", 110).coerceIn(0, 230),
-                accentColor = json.optInt("accentColor", AppearanceSettings.DEFAULT_ACCENT_COLOR)
+                accentColor = json.optInt("accentColor", AppearanceSettings.DEFAULT_ACCENT_COLOR),
+                artworkSize = ArtworkSize.fromName(json.optString("artworkSize", ArtworkSize.STANDARD.name)),
+                density = InterfaceDensity.fromName(json.optString("density", InterfaceDensity.STANDARD.name)),
+                showAddGameSection = json.optBoolean("showAddGameSection", true),
+                showPlaytimeOnCards = json.optBoolean("showPlaytimeOnCards", true)
             )
         } catch (_: Exception) {
             AppearanceSettings()
@@ -80,6 +125,10 @@ internal class AppearanceStore(private val context: Context) {
             put("bgMediaIsGif", settings.bgMediaIsGif)
             put("bgDimAlpha", settings.bgDimAlpha.coerceIn(0, 230))
             put("accentColor", settings.accentColor)
+            put("artworkSize", settings.artworkSize.name)
+            put("density", settings.density.name)
+            put("showAddGameSection", settings.showAddGameSection)
+            put("showPlaytimeOnCards", settings.showPlaytimeOnCards)
         }
         prefs.edit().putString(KEY_JSON, json.toString()).apply()
         if (old.bgMediaPath != null && old.bgMediaPath != settings.bgMediaPath) {

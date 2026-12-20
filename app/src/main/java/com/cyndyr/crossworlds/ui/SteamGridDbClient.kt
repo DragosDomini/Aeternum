@@ -12,6 +12,7 @@ import javax.net.ssl.HttpsURLConnection
 
 internal enum class SgdbAssetType(val pathSegment: String, val label: String) {
     ICON("icons", "icons"),
+    GRID("grids", "grids"),
     HERO("heroes", "heroes")
 }
 

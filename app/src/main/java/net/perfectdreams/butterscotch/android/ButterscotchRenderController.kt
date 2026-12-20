@@ -52,6 +52,9 @@ internal class ButterscotchRenderController(
     private var pendingWidescreenAspect: Float = 0f
     private var pendingCameraZoom: Float = 1.0f
 
+    @Volatile
+    private var audioMuted: Boolean = false
+
     // These fields are owned exclusively by the render thread.
     private var runnerStarted = false
     private var rendering = false
@@ -120,6 +123,9 @@ internal class ButterscotchRenderController(
                 runCatching {
                     ButterscotchNative.setWidescreenHackAspectRatio(pendingWidescreenAspect)
                     ButterscotchNative.setFreeCamera(0f, 0f, pendingCameraZoom)
+                }
+                if (audioMuted) {
+                    runCatching { ButterscotchNative.suspendAudio() }
                 }
                 val gfxOk = runCatching { ButterscotchNative.isGraphicsInitialized() }.getOrDefault(true)
                 val audioOk = runCatching { ButterscotchNative.isAudioInitialized() }.getOrDefault(false)
@@ -193,7 +199,7 @@ internal class ButterscotchRenderController(
 
             paused = false
 
-            if (runnerStarted) {
+            if (runnerStarted && !audioMuted) {
                 try {
                     ButterscotchNative.resumeAudio()
                 } catch (error: Exception) {
@@ -210,6 +216,22 @@ internal class ButterscotchRenderController(
             Log.i(TAG, "Runtime resumed")
         }
     }
+
+    fun setAudioMuted(muted: Boolean) {
+        audioMuted = muted
+        if (closed) return
+        handler.post {
+            if (closed || !runnerStarted) return@post
+            try {
+                if (muted) ButterscotchNative.suspendAudio()
+                else if (!paused) ButterscotchNative.resumeAudio()
+            } catch (error: Exception) {
+                Log.e(TAG, "Could not toggle audio mute", error)
+            }
+        }
+    }
+
+    fun isAudioMuted(): Boolean = audioMuted
 
     /**
      * Queue keyboard input for processing between beginFrame and stepAndDraw.

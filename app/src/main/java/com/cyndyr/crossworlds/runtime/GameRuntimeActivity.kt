@@ -18,7 +18,13 @@ import android.widget.ProgressBar
 import android.widget.SeekBar
 import android.widget.TextView
 import android.widget.Toast
+import android.content.pm.ActivityInfo
 import com.cyndyr.crossworlds.data.GameEngine
+import com.cyndyr.crossworlds.data.GameProfile
+import com.cyndyr.crossworlds.data.GameProfileStore
+import com.cyndyr.crossworlds.data.GameStatsStore
+import com.cyndyr.crossworlds.data.ProfileOrientation
+import com.cyndyr.crossworlds.data.ProfileWidescreen
 import com.cyndyr.crossworlds.data.SaveManager
 import com.cyndyr.crossworlds.ui.AppearanceStore
 import net.perfectdreams.butterscotch.android.ButterscotchRenderController
@@ -30,6 +36,7 @@ class GameRuntimeActivity : Activity() {
         const val EXTRA_GAME_URI = "extra_game_uri"
         const val EXTRA_GAME_TITLE = "extra_game_title"
         const val EXTRA_GAME_ENGINE = "extra_game_engine"
+        const val EXTRA_GAME_CHAPTER_NUM = "extra_game_chapter_num"
     }
 
     private var renderController: ButterscotchRenderController? = null
@@ -43,9 +50,14 @@ class GameRuntimeActivity : Activity() {
     private lateinit var cheatsStore: CheatsStore
     private var gameUri: String = ""
     private var gameTitle: String = "Game"
+    private var currentEngine: GameEngine = GameEngine.GAMEMAKER
+    private var activeGameProfile: GameProfile = GameProfile()
     private var accentColor: Int = Color.parseColor("#A78BFA")
     private var hasPhysicalGamepad = false
     private var isPausedByMenu = false
+    private var sessionStartedAtMs: Long = 0L
+    private var lastFps: Int = 0
+    private var lastFrameCount: Long = 0L
     private val stagingExecutor = Executors.newSingleThreadExecutor()
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -58,6 +70,8 @@ class GameRuntimeActivity : Activity() {
         gameTitle = intent.getStringExtra(EXTRA_GAME_TITLE) ?: "Game"
         val engineKey = intent.getStringExtra(EXTRA_GAME_ENGINE) ?: GameEngine.GAMEMAKER.storageKey
         val engine = GameEngine.fromStorageKey(engineKey)
+        val targetChapter = intent.getIntExtra(EXTRA_GAME_CHAPTER_NUM, -1).takeIf { it in 1..9 }
+        currentEngine = engine
 
         if (gameUri.isBlank()) {
             finish()
@@ -67,20 +81,41 @@ class GameRuntimeActivity : Activity() {
         controllerStore = ControllerStore(this)
         cheatsStore = CheatsStore(this)
         accentColor = AppearanceStore(this).load().accentColor
+        activeGameProfile = GameProfileStore.load(this, gameUri)
+        applyOrientation(activeGameProfile.orientation)
 
         showStagingProgressView("Preparing $gameTitle…")
+
+        if (engine == GameEngine.UNITY || engine == GameEngine.WINDOWS_EXE) {
+            stagingExecutor.execute {
+                val adapter = EngineRegistry.forEngine(engine)
+                val info = adapter.validate(applicationContext, gameUri)
+                val report = adapter.compatibilityReport(info)
+                val diagnostics = adapter.diagnosticsSummary(applicationContext)
+                val saveDir = GameRuntimeStaging.saveDirForGame(applicationContext, gameUri)
+                runOnUiThread {
+                    if (isFinishing || isDestroyed) return@runOnUiThread
+                    showUnsupportedRuntimeInspector(engine, info, report, diagnostics, saveDir.absolutePath)
+                }
+            }
+            return
+        }
+
         ButterscotchRuntimeStatus.recordLaunchStart(gameTitle)
 
         // Stage files off the main UI thread so large Deltarune chapters + mus/ never cause ANRs.
         stagingExecutor.execute {
-            // Automatic pre-launch backup if durable saves already exist
-            SaveManager.createBackup(applicationContext, gameUri, gameTitle, reason = "pre-launch", isManual = false)
+            // Automatic pre-launch backup if enabled in this game's profile and durable saves already exist
+            if (activeGameProfile.autoBackupBeforeLaunch) {
+                SaveManager.createBackup(applicationContext, gameUri, gameTitle, reason = "pre-launch", isManual = false)
+            }
 
             var lastUpdateMs = 0L
             val staged = GameRuntimeStaging.stageGameFiles(
                 context = applicationContext,
                 treeUriString = gameUri,
-                engine = engine
+                engine = engine,
+                targetChapterNumber = targetChapter
             ) { label, copied, skipped ->
                 val now = System.currentTimeMillis()
                 if (now - lastUpdateMs > 120L) {
@@ -96,8 +131,13 @@ class GameRuntimeActivity : Activity() {
             runOnUiThread {
                 if (isFinishing || isDestroyed) return@runOnUiThread
                 if (staged == null) {
-                    ButterscotchRuntimeStatus.recordError("Failed to stage game files for $gameTitle.")
-                    showRuntimeMessage("Failed to stage game files for $gameTitle.\nCheck that the folder contains valid GameMaker data files.")
+                    val errMsg = if (targetChapter != null) {
+                        "Chapter $targetChapter was not found in the imported folder for $gameTitle.\nMake sure the chapter folder (e.g. chapter${targetChapter}_windows/) is included."
+                    } else {
+                        "Failed to stage game files for $gameTitle.\nCheck that the folder contains valid GameMaker data files."
+                    }
+                    ButterscotchRuntimeStatus.recordError(errMsg)
+                    showRuntimeMessage(errMsg)
                     return@runOnUiThread
                 }
                 stagedResult = staged
@@ -132,6 +172,172 @@ class GameRuntimeActivity : Activity() {
         stagingStatusText?.text = text
     }
 
+    private fun showUnsupportedRuntimeInspector(
+        engine: GameEngine,
+        info: com.cyndyr.crossworlds.data.GameValidationInfo,
+        report: EngineCompatibilityReport,
+        diagnostics: String,
+        saveDirPath: String
+    ) {
+        val scroll = android.widget.ScrollView(this).apply {
+            setBackgroundColor(Color.rgb(14, 16, 21))
+        }
+        val box = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(24), dp(36), dp(24), dp(28))
+        }
+
+        val badge = TextView(this).apply {
+            text = if (engine == GameEngine.UNITY) "UNITY BUILD INSPECTOR" else "WINDOWS PE EXECUTABLE"
+            setTextColor(accentColor)
+            textSize = 11f
+            letterSpacing = 0.08f
+            setPadding(0, 0, 0, dp(6))
+        }
+        box.addView(badge)
+
+        box.addView(TextView(this).apply {
+            text = info.detectedTitle ?: gameTitle
+            setTextColor(Color.rgb(242, 244, 248))
+            textSize = 22f
+            setPadding(0, 0, 0, dp(6))
+        })
+
+        box.addView(TextView(this).apply {
+            text = info.summary
+            setTextColor(Color.rgb(176, 184, 200))
+            textSize = 13.5f
+            setPadding(0, 0, 0, dp(16))
+        })
+
+        val card = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            background = GradientDrawable().apply {
+                setColor(Color.rgb(22, 25, 33))
+                cornerRadius = dp(14).toFloat()
+                setStroke(dp(1), Color.rgb(44, 50, 64))
+            }
+            setPadding(dp(16), dp(14), dp(16), dp(14))
+        }
+        fun addRow(label: String, value: String) {
+            val row = LinearLayout(this).apply {
+                orientation = LinearLayout.HORIZONTAL
+                setPadding(0, dp(4), 0, dp(4))
+            }
+            row.addView(TextView(this).apply {
+                text = label
+                setTextColor(Color.rgb(138, 146, 164))
+                textSize = 12.5f
+            }, LinearLayout.LayoutParams(dp(116), LinearLayout.LayoutParams.WRAP_CONTENT))
+            row.addView(TextView(this).apply {
+                text = value
+                setTextColor(Color.rgb(232, 236, 244))
+                textSize = 12.5f
+            }, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
+            card.addView(row)
+        }
+
+        addRow("Status", info.status.name.replace('_', ' '))
+        info.developer?.let { addRow("Developer", it) }
+        info.dataFileName?.let { addRow("Primary file", it) }
+        info.engineVersion?.let { addRow("Unity version", it) }
+        info.scriptingBackend?.let { addRow("Scripting", it) }
+        info.exeFileName?.let { addRow("Executable", it) }
+        info.peFormat?.let { addRow("PE format", it) }
+        info.peArchitecture?.let { addRow("CPU arch", it) }
+        info.peSubsystem?.let { addRow("Subsystem", it) }
+        if (info.peFormat != null) {
+            addRow("Runtime type", if (info.peIsDotNet) ".NET (CLR)" else "Native machine code")
+        }
+        info.peSectionCount?.let { addRow("Sections", it.toString()) }
+        info.exeEngineHint?.let { addRow("Detected hint", it) }
+        info.exeSizeBytes?.takeIf { it > 0L }?.let { bytes ->
+            val mb = bytes / (1024.0 * 1024.0)
+            addRow("File size", String.format(java.util.Locale.US, "%.2f MB", mb))
+        }
+        if (info.hasStreamingAssets) addRow("StreamingAssets", "Present")
+        addRow("Confidence", info.confidence.label)
+        addRow("Diagnostics", diagnostics)
+        if (report.missingItems.isNotEmpty()) {
+            addRow("Missing", report.missingItems.joinToString("\n• ", prefix = "• "))
+        }
+        addRow("Recommended", report.recommendedConfig)
+        addRow("Durable saves", saveDirPath)
+        box.addView(card)
+
+        val notice = TextView(this).apply {
+            text = if (engine == GameEngine.UNITY) {
+                getString(com.cyndyr.crossworlds.R.string.detail_launch_unity_unavailable)
+            } else {
+                getString(com.cyndyr.crossworlds.R.string.detail_launch_exe_unavailable)
+            }
+            setTextColor(Color.rgb(206, 212, 224))
+            textSize = 13f
+            setLineSpacing(dp(3).toFloat(), 1.15f)
+            background = GradientDrawable().apply {
+                setColor(Color.argb(38, Color.red(accentColor), Color.green(accentColor), Color.blue(accentColor)))
+                cornerRadius = dp(12).toFloat()
+                setStroke(dp(1), accentColor)
+            }
+            setPadding(dp(14), dp(12), dp(14), dp(12))
+        }
+        box.addView(notice, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply {
+            topMargin = dp(16)
+        })
+
+        val backupBtn = TextView(this).apply {
+            text = "Back Up Saves Now"
+            setTextColor(accentColor)
+            textSize = 13.5f
+            gravity = Gravity.CENTER
+            minHeight = dp(48)
+            isClickable = true
+            isFocusable = true
+            background = GradientDrawable().apply {
+                setColor(Color.rgb(22, 25, 33))
+                cornerRadius = dp(12).toFloat()
+                setStroke(dp(1), accentColor)
+            }
+            setOnClickListener {
+                stagingExecutor.execute {
+                    val res = SaveManager.createBackup(applicationContext, gameUri, gameTitle, reason = "inspector", isManual = true)
+                    runOnUiThread {
+                        if (isFinishing || isDestroyed) return@runOnUiThread
+                        val msg = when (res) {
+                            is com.cyndyr.crossworlds.data.SaveResult.Ok -> "Save backup created."
+                            is com.cyndyr.crossworlds.data.SaveResult.Err -> res.message
+                        }
+                        Toast.makeText(this@GameRuntimeActivity, msg, Toast.LENGTH_LONG).show()
+                    }
+                }
+            }
+        }
+        box.addView(backupBtn, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, dp(48)).apply {
+            topMargin = dp(14)
+        })
+
+        val backBtn = TextView(this).apply {
+            text = "Back to Library"
+            setTextColor(com.cyndyr.crossworlds.ui.CrossworldsComponents.contrastTextOn(accentColor))
+            textSize = 14f
+            gravity = Gravity.CENTER
+            minHeight = dp(48)
+            isClickable = true
+            isFocusable = true
+            background = GradientDrawable().apply {
+                setColor(accentColor)
+                cornerRadius = dp(12).toFloat()
+            }
+            setOnClickListener { finish() }
+        }
+        box.addView(backBtn, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, dp(48)).apply {
+            topMargin = dp(10)
+        })
+
+        scroll.addView(box)
+        setContentView(scroll)
+    }
+
     private fun startGameView(staged: StagedGameResult) {
         val controller = ButterscotchRenderController(
             dataWinPath = staged.primaryDataPath,
@@ -145,13 +351,17 @@ class GameRuntimeActivity : Activity() {
         )
         renderController = controller
         GameRuntimeInput.attach(controller)
+        sessionStartedAtMs = System.currentTimeMillis()
+        if (activeGameProfile.muteOnLaunch) {
+            controller.setAudioMuted(true)
+        }
 
-        // Apply saved Cheats/runtime modifiers immediately
+        // Apply saved Cheats / per-game profile runtime modifiers immediately
         controller.gameSpeedMultiplier = cheatsStore.getGameSpeed()
         controller.applyFreeCamera(0f, 0f, cheatsStore.getCameraZoom())
         val dm = resources.displayMetrics
         controller.applyWidescreen(
-            CheatsStore.resolveAspectRatio(cheatsStore.getWidescreenMode(), dm.widthPixels, dm.heightPixels)
+            CheatsStore.resolveAspectRatio(effectiveWidescreenMode(), dm.widthPixels, dm.heightPixels)
         )
 
         val surfaceView = GameRuntimeSurfaceView(
@@ -160,7 +370,7 @@ class GameRuntimeActivity : Activity() {
             onSurfaceChanged = { _, width, height ->
                 controller.surfaceSizeChanged(width, height)
                 controller.applyWidescreen(
-                    CheatsStore.resolveAspectRatio(cheatsStore.getWidescreenMode(), width, height)
+                    CheatsStore.resolveAspectRatio(effectiveWidescreenMode(), width, height)
                 )
             },
             onSurfaceDestroyed = { controller.surfaceDestroyed() }
@@ -177,7 +387,10 @@ class GameRuntimeActivity : Activity() {
             )
         )
 
-        val activeProfile = controllerStore.getActiveProfile(gameUri)
+        val activeProfile = activeGameProfile.controllerProfileId
+            .takeIf { it.isNotBlank() }
+            ?.let { id -> controllerStore.getAllProfiles().firstOrNull { it.id == id } }
+            ?: controllerStore.getActiveProfile(gameUri)
         val gamepadView = VirtualGamepadView(
             context = this,
             accentColor = accentColor,
@@ -237,7 +450,7 @@ class GameRuntimeActivity : Activity() {
                 setColor(Color.argb(175, 14, 16, 21))
                 setStroke(dp(1), accentColor)
             }
-            visibility = if (cheatsStore.isShowHud()) View.VISIBLE else View.GONE
+            visibility = if (effectiveShowHud()) View.VISIBLE else View.GONE
         }
         hudBadge = hud
         root.addView(
@@ -249,7 +462,9 @@ class GameRuntimeActivity : Activity() {
             ).apply { setMargins(dp(14), dp(14), 0, 0) }
         )
         controller.onHudUpdate = { fps, fc ->
-            if (!isFinishing && !isDestroyed && cheatsStore.isShowHud()) {
+            lastFps = fps
+            lastFrameCount = fc
+            if (!isFinishing && !isDestroyed && effectiveShowHud()) {
                 val spd = CheatsStore.formatSpeed(cheatsStore.getGameSpeed())
                 hudBadge?.text = "$fps FPS · #$fc · $spd"
             }
@@ -281,10 +496,31 @@ class GameRuntimeActivity : Activity() {
     }
 
     private fun applyGamepadVisibility() {
-        val forceHidden = controllerStore.isForceHideTouch()
+        val forceHidden = controllerStore.isForceHideTouch() || !activeGameProfile.touchControlsVisible
         val autoHide = controllerStore.isAutoHideOnPhysical()
         val shouldHide = forceHidden || (autoHide && hasPhysicalGamepad && virtualGamepad?.editMode != true)
         virtualGamepad?.visibility = if (shouldHide) View.GONE else View.VISIBLE
+    }
+
+    private fun applyOrientation(orientation: ProfileOrientation) {
+        requestedOrientation = when (orientation) {
+            ProfileOrientation.AUTO -> ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED
+            ProfileOrientation.LANDSCAPE -> ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
+            ProfileOrientation.PORTRAIT -> ActivityInfo.SCREEN_ORIENTATION_SENSOR_PORTRAIT
+        }
+    }
+
+    private fun effectiveWidescreenMode(): WidescreenMode = when (activeGameProfile.widescreenOverride) {
+        ProfileWidescreen.GLOBAL -> cheatsStore.getWidescreenMode()
+        ProfileWidescreen.OFF -> WidescreenMode.OFF
+        ProfileWidescreen.RATIO_16_9 -> WidescreenMode.RATIO_16_9
+        ProfileWidescreen.MATCH_SCREEN -> WidescreenMode.MATCH_SCREEN
+    }
+
+    private fun effectiveShowHud(): Boolean = when (activeGameProfile.fpsHudOverride) {
+        1 -> true
+        0 -> false
+        else -> cheatsStore.isShowHud()
     }
 
     private fun buildEditBanner(): LinearLayout = LinearLayout(this).apply {
@@ -479,6 +715,15 @@ class GameRuntimeActivity : Activity() {
                 applyGamepadVisibility()
             }
         )
+        val muted = renderController?.isAudioMuted() == true
+        actions.add(
+            (if (muted) "Audio: Muted (Tap to Unmute)" else "Audio: Active (Tap to Mute)") to {
+                renderController?.setAudioMuted(!muted)
+                Toast.makeText(this, if (!muted) "Audio muted." else "Audio resumed.", Toast.LENGTH_SHORT).show()
+            }
+        )
+        actions.add("Display Settings (Aspect / Orientation / HUD)" to { showQuickDisplayDialog() })
+        actions.add("Runtime & Performance Info" to { showRuntimeInfoDialog() })
         actions.add(
             "Back Up Saves Now" to {
                 stagingExecutor.execute {
@@ -493,13 +738,69 @@ class GameRuntimeActivity : Activity() {
                 }
             }
         )
-        actions.add("Exit Game" to { finish() })
+        actions.add(
+            "Save Backup & Return to Library" to {
+                Toast.makeText(this, "Backing up saves and exiting…", Toast.LENGTH_SHORT).show()
+                finish()
+            }
+        )
 
         AlertDialog.Builder(this)
             .setTitle(gameTitle)
             .setItems(actions.map { it.first }.toTypedArray()) { _, which ->
                 actions[which].second.invoke()
             }
+            .show()
+    }
+
+    private fun showQuickDisplayDialog() {
+        val items = arrayOf(
+            "Widescreen (${effectiveWidescreenMode().label})",
+            "Orientation (${activeGameProfile.orientation.label})",
+            "Performance HUD (${if (effectiveShowHud()) "ON" else "OFF"})"
+        )
+        AlertDialog.Builder(this)
+            .setTitle("Display Settings")
+            .setItems(items) { _, which ->
+                when (which) {
+                    0 -> showWidescreenDialog()
+                    1 -> {
+                        val all = ProfileOrientation.entries
+                        val next = all[(all.indexOf(activeGameProfile.orientation) + 1) % all.size]
+                        activeGameProfile = activeGameProfile.copy(orientation = next)
+                        GameProfileStore.save(this, gameUri, activeGameProfile)
+                        applyOrientation(next)
+                        Toast.makeText(this, "Orientation: ${next.label}", Toast.LENGTH_SHORT).show()
+                    }
+                    2 -> {
+                        val nextOn = !effectiveShowHud()
+                        activeGameProfile = activeGameProfile.copy(fpsHudOverride = if (nextOn) 1 else 0)
+                        GameProfileStore.save(this, gameUri, activeGameProfile)
+                        hudBadge?.visibility = if (nextOn) View.VISIBLE else View.GONE
+                    }
+                }
+            }
+            .setNegativeButton("Close", null)
+            .show()
+    }
+
+    private fun showRuntimeInfoDialog() {
+        val adapter = EngineRegistry.forEngine(currentEngine)
+        val elapsedMs = if (sessionStartedAtMs > 0L) System.currentTimeMillis() - sessionStartedAtMs else 0L
+        val info = buildString {
+            append("Engine: ${adapter.displayName}\n")
+            append("Runtime: ${adapter.diagnosticsSummary(this@GameRuntimeActivity)}\n")
+            append("Live FPS: ${if (lastFps > 0) "$lastFps FPS" else "Sampling…"}\n")
+            append("Frame count: $lastFrameCount\n")
+            append("Session duration: ${GameStatsStore.formatDuration(elapsedMs)}\n")
+            append("Audio: ${if (renderController?.isAudioMuted() == true) "Muted" else "Active (miniaudio)"}\n")
+            append("Game speed: ${CheatsStore.formatSpeed(cheatsStore.getGameSpeed())}\n")
+            append("Aspect: ${effectiveWidescreenMode().label}")
+        }
+        AlertDialog.Builder(this)
+            .setTitle("Runtime & Performance")
+            .setMessage(info)
+            .setPositiveButton("OK", null)
             .show()
     }
 
@@ -783,11 +1084,23 @@ class GameRuntimeActivity : Activity() {
         renderController?.shutdown()
         renderController = null
 
-        // Automatic post-clean-exit save & achievement backup (runs quietly off UI thread)
+        // Automatic post-clean-exit save, achievement backup, and real session playtime tracking
         val uriSnapshot = gameUri
         val titleSnapshot = gameTitle
+        val startedSnapshot = sessionStartedAtMs
+        val engineSnapshot = currentEngine
         if (uriSnapshot.isNotBlank()) {
             stagingExecutor.execute {
+                if (engineSnapshot == GameEngine.GAMEMAKER && startedSnapshot > 0L) {
+                    val durationMs = (System.currentTimeMillis() - startedSnapshot).coerceAtLeast(1000L)
+                    GameStatsStore.recordSession(
+                        context = applicationContext,
+                        gameUri = uriSnapshot,
+                        gameTitle = titleSnapshot,
+                        startedAtMs = startedSnapshot,
+                        durationMs = durationMs
+                    )
+                }
                 SaveManager.createBackup(applicationContext, uriSnapshot, titleSnapshot, reason = "post-exit", isManual = false)
                 if (com.cyndyr.crossworlds.data.AchievementsStore.isAutosaveEnabled(applicationContext)) {
                     com.cyndyr.crossworlds.data.AchievementsStore.createBackupSnapshot(applicationContext, uriSnapshot, titleSnapshot)

@@ -19,6 +19,8 @@ import android.widget.TextView
 import androidx.core.content.ContextCompat
 import com.cyndyr.crossworlds.R
 import com.cyndyr.crossworlds.data.GameEngine
+import com.cyndyr.crossworlds.data.GameProfileStore
+import com.cyndyr.crossworlds.data.GameStatsStore
 import com.cyndyr.crossworlds.data.GameValidationInfo
 import com.cyndyr.crossworlds.data.ValidationStatus
 import java.io.File
@@ -33,9 +35,13 @@ internal class GameDetailDialog(
     private val game: GameEntry,
     private val iconSpec: IconSpec,
     private val heroBannerPath: String?,
+    private val gridCoverPath: String? = null,
     private val validation: GameValidationInfo?,
     private val accentColor: Int,
+    private val chapterOptions: List<DeltaruneChapterOption>? = null,
+    private val onLaunchChapter: ((Int) -> String?)? = null,
     private val onLaunch: () -> String?,
+    private val onOpenProfile: () -> Unit = {},
     private val onManageSaves: () -> Unit = {},
     private val onOpenAchievements: () -> Unit = {},
     private val onRescan: () -> Unit,
@@ -59,8 +65,13 @@ internal class GameDetailDialog(
         val inkMuted = ContextCompat.getColor(context, R.color.cw_ink_muted)
         val emerald = ContextCompat.getColor(context, R.color.cw_emerald)
 
-        val resolvedEngine = validation?.engine?.takeIf { it != GameEngine.UNKNOWN } ?: game.engine
+        val profile = GameProfileStore.load(context, game.uri)
+        val stats = GameStatsStore.getGameStats(context, game.uri)
+        val resolvedEngine = profile.resolveEngine(
+            validation?.engine?.takeIf { it != GameEngine.UNKNOWN } ?: game.engine
+        )
         val isVerified = validation?.status?.isVerified == true
+        val displayTitle = profile.customName.ifBlank { game.title }
 
         val outer = FrameLayout(context).apply {
             setPadding(16.dp(context), 24.dp(context), 16.dp(context), 24.dp(context))
@@ -74,7 +85,9 @@ internal class GameDetailDialog(
 
         // Optional hero banner header
         val headerFrame = FrameLayout(context)
-        val heroBitmap = heroBannerPath?.takeIf { File(it).exists() }?.let { BitmapFactory.decodeFile(it) }
+        val headerPath = heroBannerPath?.takeIf { File(it).exists() }
+            ?: gridCoverPath?.takeIf { File(it).exists() }
+        val heroBitmap = headerPath?.let { BitmapFactory.decodeFile(it) }
         if (heroBitmap != null) {
             headerFrame.addView(
                 ImageView(context).apply {
@@ -117,7 +130,7 @@ internal class GameDetailDialog(
             setPadding(14.dp(context), 0, 0, 0)
         }
         titleCol.addView(TextView(context).apply {
-            text = game.title
+            text = displayTitle
             typeface = fonts.bodyBold
             setTextSize(TypedValue.COMPLEX_UNIT_SP, 17f)
             setTextColor(ink)
@@ -128,6 +141,7 @@ internal class GameDetailDialog(
                 when (resolvedEngine) {
                     GameEngine.GAMEMAKER -> context.getString(R.string.engine_gamemaker)
                     GameEngine.UNITY -> context.getString(R.string.engine_unity)
+                    GameEngine.WINDOWS_EXE -> context.getString(R.string.engine_exe)
                     GameEngine.UNKNOWN -> context.getString(R.string.engine_unknown)
                 }
             )
@@ -158,7 +172,8 @@ internal class GameDetailDialog(
         }
 
         val statusLabel = when (validation?.status) {
-            ValidationStatus.VALID_GAMEMAKER, ValidationStatus.VALID_UNITY -> context.getString(R.string.detail_status_ready)
+            ValidationStatus.VALID_GAMEMAKER, ValidationStatus.VALID_UNITY, ValidationStatus.VALID_WINDOWS_EXE ->
+                context.getString(R.string.detail_status_ready)
             ValidationStatus.MISSING_DATA_FILE -> context.getString(R.string.detail_status_missing)
             ValidationStatus.INVALID_CONTAINER -> context.getString(R.string.detail_status_invalid)
             ValidationStatus.UNREADABLE, null -> context.getString(R.string.detail_status_unreadable)
@@ -189,9 +204,59 @@ internal class GameDetailDialog(
             validation?.scriptingBackend?.let {
                 addMetaRow(metaBox, context.getString(R.string.detail_label_backend), it, inkMuted, inkSecondary)
             }
+            validation?.exeFileName?.let {
+                val arch = listOfNotNull(validation.peFormat, validation.peArchitecture).joinToString(" · ")
+                addMetaRow(metaBox, context.getString(R.string.detail_label_binary), if (arch.isNotEmpty()) "$it ($arch)" else it, inkMuted, inkSecondary)
+            }
             if (validation?.hasStreamingAssets == true) {
                 addMetaRow(metaBox, context.getString(R.string.detail_label_extras), "StreamingAssets", inkMuted, inkSecondary)
             }
+        } else if (resolvedEngine == GameEngine.WINDOWS_EXE) {
+            validation?.exeEngineHint?.let {
+                addMetaRow(metaBox, context.getString(R.string.detail_label_engine), it, inkMuted, inkSecondary)
+            }
+            val fmtArch = listOfNotNull(validation?.peFormat, validation?.peArchitecture).joinToString(" · ")
+            if (fmtArch.isNotEmpty()) {
+                addMetaRow(metaBox, context.getString(R.string.detail_label_arch), fmtArch, inkMuted, inkSecondary)
+            }
+            validation?.peSubsystem?.let {
+                val kind = if (validation.peIsDotNet) ".NET CLR" else "Native"
+                addMetaRow(metaBox, context.getString(R.string.detail_label_subsystem), "$it ($kind)", inkMuted, inkSecondary)
+            }
+            validation?.exeSizeBytes?.takeIf { it > 0L }?.let { bytes ->
+                val mb = bytes / (1024.0 * 1024.0)
+                addMetaRow(metaBox, context.getString(R.string.detail_label_extras), String.format(java.util.Locale.US, "%.2f MB · %d sections", mb, validation.peSectionCount ?: 0), inkMuted, inkSecondary)
+            }
+        }
+        validation?.let { info ->
+            addMetaRow(metaBox, "Confidence", info.confidence.label, inkMuted, if (info.confidence.name == "HIGH") emerald else accentColor)
+            if (info.missingDependencies.isNotEmpty()) {
+                addMetaRow(
+                    metaBox,
+                    "Missing",
+                    info.missingDependencies.joinToString("; "),
+                    inkMuted,
+                    ContextCompat.getColor(context, R.color.cw_amber)
+                )
+            }
+            info.recommendedConfig?.let {
+                addMetaRow(metaBox, "Recommended", it, inkMuted, inkSecondary)
+            }
+        }
+        if (profile.engineOverrideKey != "auto") {
+            addMetaRow(metaBox, "Override", resolvedEngine.displayName, inkMuted, accentColor)
+        }
+        if (profile.description.isNotBlank()) {
+            addMetaRow(metaBox, "Notes", profile.description, inkMuted, inkSecondary)
+        }
+        if (profile.compatibilityNotes.isNotBlank()) {
+            addMetaRow(metaBox, "Compat", profile.compatibilityNotes, inkMuted, inkSecondary)
+        }
+        if (stats.launchCount > 0) {
+            addMetaRow(metaBox, "Playtime", "${GameStatsStore.formatDuration(stats.totalPlaytimeMs)} (${stats.launchCount} launches)", inkMuted, inkSecondary)
+            addMetaRow(metaBox, "Last played", GameStatsStore.formatTimestamp(stats.lastPlayedMs), inkMuted, inkSecondary)
+        } else {
+            addMetaRow(metaBox, "Playtime", "No recorded sessions yet", inkMuted, inkMuted)
         }
         body.addView(metaBox)
 
@@ -215,7 +280,11 @@ internal class GameDetailDialog(
         // Primary Launch button
         body.addView(
             TextView(context).apply {
-                text = "▶  ${context.getString(R.string.detail_btn_launch)}"
+                text = when (resolvedEngine) {
+                    GameEngine.UNITY -> context.getString(R.string.detail_btn_inspect_unity)
+                    GameEngine.WINDOWS_EXE -> context.getString(R.string.detail_btn_inspect_exe)
+                    else -> "▶  ${context.getString(R.string.detail_btn_launch)}"
+                }
                 typeface = fonts.bodyBold
                 setTextSize(TypedValue.COMPLEX_UNIT_SP, 14f)
                 setTextColor(CrossworldsComponents.contrastTextOn(accentColor))
@@ -238,6 +307,30 @@ internal class GameDetailDialog(
                 topMargin = 12.dp(context)
             }
         )
+
+        if (!chapterOptions.isNullOrEmpty() && onLaunchChapter != null) {
+            body.addView(
+                CrossworldsComponents.buildChapterDropdown(
+                    context = context,
+                    fonts = fonts,
+                    chapters = chapterOptions,
+                    accentColor = accentColor,
+                    pressedColor = pressed,
+                    onLaunchChapter = { chNum ->
+                        val msg = onLaunchChapter.invoke(chNum)
+                        if (msg != null) {
+                            launchNotice.text = msg
+                            launchNotice.visibility = View.VISIBLE
+                        } else {
+                            dlg.dismiss()
+                        }
+                    }
+                ),
+                LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply {
+                    topMargin = 8.dp(context)
+                }
+            )
+        }
 
         // Secondary action row: Saves / Re-scan / Edit icon / Artwork
         val utilRow = LinearLayout(context).apply {
@@ -262,16 +355,28 @@ internal class GameDetailDialog(
         }, LinearLayout.LayoutParams(0, 48.dp(context), 1f).apply { marginStart = 6.dp(context) })
         body.addView(utilRow)
 
-        // Achievements action button (Steam sync + Backup fallback)
-        body.addView(
-            secondaryBtn("Achievements (Steam / Backup)", surfaceRaised, pressed, accentColor, accentColor) {
+        // Profile & Achievements action row
+        val profileAchRow = LinearLayout(context).apply {
+            orientation = LinearLayout.HORIZONTAL
+            setPadding(0, 8.dp(context), 0, 0)
+        }
+        profileAchRow.addView(
+            secondaryBtn("Game Profile", surfaceRaised, pressed, accentColor, accentColor) {
+                dlg.dismiss()
+                onOpenProfile()
+            },
+            LinearLayout.LayoutParams(0, 48.dp(context), 1f)
+        )
+        profileAchRow.addView(
+            secondaryBtn("Achievements", surfaceRaised, pressed, accentColor, accentColor) {
                 dlg.dismiss()
                 onOpenAchievements()
             },
-            LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, 48.dp(context)).apply {
-                topMargin = 8.dp(context)
+            LinearLayout.LayoutParams(0, 48.dp(context), 1f).apply {
+                marginStart = 8.dp(context)
             }
         )
+        body.addView(profileAchRow)
 
         // Bottom row: Remove / Close
         val footerRow = LinearLayout(context).apply {

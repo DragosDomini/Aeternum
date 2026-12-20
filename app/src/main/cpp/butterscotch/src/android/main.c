@@ -28,6 +28,7 @@
 static Runner* gRunner = nullptr;
 
 // Global attributes that we need to store to persist between game_change calls.
+static char* gRootGameDir = nullptr;
 static char* gCurrentDataWinPath = nullptr;
 static char* gSavesPath = nullptr;
 static char gLastError[512] = "";
@@ -42,6 +43,25 @@ static void setLastError(const char* msg) {
         snprintf(gLastError, sizeof(gLastError), "%s", msg);
         LOGE("%s", gLastError);
     }
+}
+
+static char* parentDirectoryOf(const char* path) {
+    if (path == nullptr || path[0] == '\0') return safeStrdup(".");
+    char* copy = safeStrdup(path);
+    char* lastSlash = strrchr(copy, '/');
+    char* lastBackslash = strrchr(copy, '\\');
+    char* sep = (lastSlash > lastBackslash) ? lastSlash : lastBackslash;
+    if (sep != nullptr) {
+        if (sep == copy) {
+            copy[1] = '\0';
+        } else {
+            *sep = '\0';
+        }
+    } else {
+        free(copy);
+        return safeStrdup(".");
+    }
+    return copy;
 }
 
 static char* findPathCaseInsensitive(const char* baseDir, const char* relPath) {
@@ -60,6 +80,16 @@ static char* findPathCaseInsensitive(const char* baseDir, const char* relPath) {
     bool ok = true;
     while (token != nullptr) {
         if (strcmp(token, ".") == 0 || token[0] == '\0') {
+            token = strtok_r(nullptr, "/", &saveptr);
+            continue;
+        }
+        if (strcmp(token, "..") == 0) {
+            char* lastSlash = strrchr(current, '/');
+            if (lastSlash != nullptr && lastSlash != current) {
+                *lastSlash = '\0';
+            } else if (lastSlash == current) {
+                current[1] = '\0';
+            }
             token = strtok_r(nullptr, "/", &saveptr);
             continue;
         }
@@ -343,19 +373,37 @@ JNIEXPORT jstring JNICALL JNI_FN(dataWinDetectedGmsVersion)(JNIEnv* env, MAYBE_U
 // Returns the modified array
 // (From desktop/main.c)
 static char** extractRunnerArguments(char* rawArguments) {
-    // The "saveptr" is used for strtok_r to store its state, so it is thread safe™
-    char* saveptr;
-    // We create a copy because strtok_r completely obliterates the original char buffer
-    char* copy = safeStrdup(rawArguments);
-    char* token = strtok_r(copy, " \t\r\n", &saveptr);
     char** array = nullptr;
+    if (rawArguments == nullptr) return array;
 
-    while (token != nullptr) {
-        arrput(array, safeStrdup(token));
-        token = strtok_r(nullptr, " \t\r\n", &saveptr);
+    const char* p = rawArguments;
+    while (*p != '\0') {
+        while (*p == ' ' || *p == '\t' || *p == '\r' || *p == '\n') p++;
+        if (*p == '\0') break;
+
+        char quote = 0;
+        if (*p == '"' || *p == '\'') {
+            quote = *p++;
+        }
+
+        const char* start = p;
+        while (*p != '\0') {
+            if (quote != 0) {
+                if (*p == quote) break;
+            } else if (*p == ' ' || *p == '\t' || *p == '\r' || *p == '\n') {
+                break;
+            }
+            p++;
+        }
+
+        size_t len = (size_t) (p - start);
+        char* token = safeMalloc(len + 1);
+        memcpy(token, start, len);
+        token[len] = '\0';
+        arrput(array, token);
+
+        if (quote != 0 && *p == quote) p++;
     }
-
-    free(copy);
     return array;
 }
 
@@ -511,6 +559,18 @@ JNIEXPORT jboolean JNICALL JNI_FN(startRunner)(JNIEnv* env, MAYBE_UNUSED jclass 
     arrput(gameArgs, safeStrdup("butterscotch")); // Synthetic argv[0]
 
     bool ok = startRunnerFromPath(dataWinPath, savesPath, gameArgs, jOsType);
+    if (ok) {
+        free(gRootGameDir);
+        char* directDir = parentDirectoryOf(dataWinPath);
+        const char* baseName = strrchr(directDir, '/');
+        baseName = baseName ? (baseName + 1) : directDir;
+        if (strncasecmp(baseName, "chapter", 7) == 0 || (strncasecmp(baseName, "ch", 2) == 0 && baseName[2] >= '0' && baseName[2] <= '9')) {
+            gRootGameDir = parentDirectoryOf(directDir);
+            free(directDir);
+        } else {
+            gRootGameDir = directDir;
+        }
+    }
     gWidescreenHackAspectRatio = 0.0f; // Reset the widescreen hack aspect ratio
     gFreeCamPanX = 0.0f; // Reset the free camera back to identity
     gFreeCamPanY = 0.0f;
@@ -742,19 +802,8 @@ static bool performGameChange(const char* workingDirectory, char* launchParamete
         return false;
     }
 
-    // Get the parent directory of the main data.win file
-    char* parentDir = safeStrdup(gCurrentDataWinPath);
-    {
-        char* lastSlash = strrchr(parentDir, '/');
-        char* lastBackslash = strrchr(parentDir, '\\');
-        char* sep = (lastSlash > lastBackslash) ? lastSlash : lastBackslash;
-        if (sep != nullptr) {
-            *sep = '\0';
-        } else {
-            parentDir[0] = '.';
-            parentDir[1] = '\0';
-        }
-    }
+    // Get the parent directory of the currently running chapter/launcher data.win
+    char* parentDir = parentDirectoryOf(gCurrentDataWinPath);
 
     // Normalize workingDirectory and dataWinFilename (replace backslashes, trim leading/trailing slashes)
     char* relDir = safeStrdup(workingDirectory ? workingDirectory : "");
@@ -781,13 +830,28 @@ static bool performGameChange(const char* workingDirectory, char* launchParamete
         snprintf(relCombined, relCombinedLen, "%s", dataStart);
     }
 
+    // Try resolving chapter data.win against:
+    //  1) current chapter/launcher dir + workingDirectory + dataFile
+    //  2) original root install dir + workingDirectory + dataFile (crucial for Ch1->Ch2->Ch3->Ch4->Ch5+ switches)
+    //  3) original root install dir + dataFile directly (returning to chapter select)
     char* newPath = findPathCaseInsensitive(parentDir, relCombined);
-    if (newPath == nullptr) {
-        size_t fallbackLen = strlen(parentDir) + 1 + strlen(relCombined) + 1;
-        newPath = safeMalloc(fallbackLen);
-        snprintf(newPath, fallbackLen, "%s/%s", parentDir, relCombined);
+    if (newPath == nullptr && gRootGameDir != nullptr) {
+        newPath = findPathCaseInsensitive(gRootGameDir, relCombined);
     }
-    LOGI("performGameChange: '%s' + '%s' -> '%s'", workingDirectory, dataWinFilename, newPath);
+    if (newPath == nullptr && gRootGameDir != nullptr && strcmp(relCombined, dataStart) != 0) {
+        newPath = findPathCaseInsensitive(gRootGameDir, dataStart);
+    }
+    if (newPath == nullptr) {
+        const char* base = (gRootGameDir != nullptr) ? gRootGameDir : parentDir;
+        size_t fallbackLen = strlen(base) + 1 + strlen(relCombined) + 1;
+        newPath = safeMalloc(fallbackLen);
+        snprintf(newPath, fallbackLen, "%s/%s", base, relCombined);
+    }
+    LOGI("performGameChange: '%s' + '%s' -> '%s' (root='%s')",
+         workingDirectory ? workingDirectory : "",
+         dataWinFilename,
+         newPath,
+         gRootGameDir ? gRootGameDir : "");
 
     free(relCombined);
     free(cleanDataFile);
@@ -957,6 +1021,8 @@ JNIEXPORT void JNICALL JNI_FN(stopRunner)(MAYBE_UNUSED JNIEnv* env, MAYBE_UNUSED
     gGraphicsInitialized = false;
     gAudioInitialized = false;
 
+    free(gRootGameDir);
+    gRootGameDir = nullptr;
     free(gCurrentDataWinPath);
     gCurrentDataWinPath = nullptr;
     free(gSavesPath);

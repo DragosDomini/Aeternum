@@ -36,6 +36,12 @@ internal data class GameEntry(
     val engine: GameEngine = GameEngine.GAMEMAKER
 )
 
+internal data class DeltaruneChapterOption(
+    val number: Int,
+    val label: String,
+    val available: Boolean
+)
+
 internal object CrossworldsComponents {
 
     fun contrastTextOn(color: Int): Int {
@@ -198,9 +204,12 @@ internal object CrossworldsComponents {
         iconSpec: IconSpec,
         accentColor: Int,
         heroBannerPath: String? = null,
+        gridCoverPath: String? = null,
         validationSummary: String? = null,
         validationOk: Boolean = false,
         detectedEngine: GameEngine = game.engine,
+        chapterOptions: List<DeltaruneChapterOption>? = null,
+        onLaunchChapter: ((Int) -> Unit)? = null,
         onPlay: () -> Unit,
         onOpenDetails: () -> Unit,
         onCustomizeIcon: () -> Unit,
@@ -228,7 +237,9 @@ internal object CrossworldsComponents {
             setOnClickListener { onOpenDetails() }
         }
 
-        val heroBitmap = heroBannerPath?.takeIf { File(it).exists() }?.let {
+        val backdropPath = heroBannerPath?.takeIf { File(it).exists() }
+            ?: gridCoverPath?.takeIf { File(it).exists() }
+        val heroBitmap = backdropPath?.let {
             BitmapFactory.decodeFile(it)
         }
         if (heroBitmap != null) {
@@ -318,6 +329,7 @@ internal object CrossworldsComponents {
             val statusLabel = when {
                 validationOk && detectedEngine == GameEngine.UNITY -> context.getString(R.string.status_verified_unity)
                 validationOk && detectedEngine == GameEngine.GAMEMAKER -> context.getString(R.string.status_verified_gm)
+                validationOk && detectedEngine == GameEngine.WINDOWS_EXE -> context.getString(R.string.status_verified_exe)
                 validationSummary != null -> context.getString(R.string.status_needs_check)
                 else -> context.getString(R.string.status_imported_pending)
             }
@@ -330,9 +342,9 @@ internal object CrossworldsComponents {
             })
             addView(infoCol, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
 
-            // Dedicated always-visible Play button
+            // Dedicated always-visible Play / Inspect button
             addView(
-                buildPlayButton(context, fonts, game.title, accentColor, pressed, validationOk, onPlay),
+                buildPlayButton(context, fonts, game.title, accentColor, pressed, validationOk, detectedEngine, onPlay),
                 LinearLayout.LayoutParams(
                     LinearLayout.LayoutParams.WRAP_CONTENT,
                     48.dp(context)
@@ -389,6 +401,18 @@ internal object CrossworldsComponents {
         )
         container.addView(utilRow)
 
+        if (!chapterOptions.isNullOrEmpty() && onLaunchChapter != null) {
+            container.addView(
+                buildChapterDropdown(context, fonts, chapterOptions, accentColor, pressed, onLaunchChapter),
+                LinearLayout.LayoutParams(
+                    LinearLayout.LayoutParams.MATCH_PARENT,
+                    LinearLayout.LayoutParams.WRAP_CONTENT
+                ).apply {
+                    topMargin = 4.dp(context)
+                }
+            )
+        }
+
         cardFrame.addView(
             container,
             FrameLayout.LayoutParams(
@@ -397,6 +421,128 @@ internal object CrossworldsComponents {
             )
         )
         return cardFrame
+    }
+
+    /**
+     * Expandable dropdown for launching Deltarune Chapters 1-5 directly.
+     */
+    fun buildChapterDropdown(
+        context: Context,
+        fonts: CwFonts,
+        chapters: List<DeltaruneChapterOption>,
+        accentColor: Int,
+        pressedColor: Int,
+        onLaunchChapter: (Int) -> Unit
+    ): View {
+        val surfaceRaised = ContextCompat.getColor(context, R.color.cw_surface_raised)
+        val border = ContextCompat.getColor(context, R.color.cw_border)
+        val ink = ContextCompat.getColor(context, R.color.cw_ink)
+        val inkMuted = ContextCompat.getColor(context, R.color.cw_ink_muted)
+        val emerald = ContextCompat.getColor(context, R.color.cw_emerald)
+
+        val root = LinearLayout(context).apply {
+            orientation = LinearLayout.VERTICAL
+            background = SurfaceStyle.rounded(context, surfaceRaised, border, 1f, radiusDp = 10f)
+        }
+
+        var expanded = false
+        val readyCount = chapters.count { it.available }
+        val chevronView = TextView(context).apply {
+            text = "▾"
+            typeface = fonts.bodyBold
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 14f)
+            setTextColor(accentColor)
+        }
+
+        val listContainer = LinearLayout(context).apply {
+            orientation = LinearLayout.VERTICAL
+            visibility = View.GONE
+            setPadding(8.dp(context), 2.dp(context), 8.dp(context), 8.dp(context))
+        }
+
+        val headerRow = LinearLayout(context).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            minimumHeight = 48.dp(context)
+            setPadding(12.dp(context), 0, 12.dp(context), 0)
+            isClickable = true
+            isFocusable = true
+            contentDescription = "Toggle Deltarune chapters 1 to 5 dropdown"
+            background = SurfaceStyle.ripple(context, Color.TRANSPARENT, pressedColor, Color.TRANSPARENT, radiusDp = 10f)
+            setOnClickListener {
+                expanded = !expanded
+                listContainer.visibility = if (expanded) View.VISIBLE else View.GONE
+                chevronView.text = if (expanded) "▴" else "▾"
+            }
+        }
+        headerRow.addView(
+            TextView(context).apply {
+                text = "Chapters (1–5)"
+                typeface = fonts.bodyBold
+                setTextSize(TypedValue.COMPLEX_UNIT_SP, 12.5f)
+                setTextColor(ink)
+            },
+            LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
+        )
+        headerRow.addView(
+            TextView(context).apply {
+                text = if (readyCount > 0) "$readyCount/${chapters.size} found" else "Select chapter"
+                typeface = fonts.bodyRegular
+                setTextSize(TypedValue.COMPLEX_UNIT_SP, 11.5f)
+                setTextColor(if (readyCount > 0) emerald else inkMuted)
+                setPadding(0, 0, 8.dp(context), 0)
+            }
+        )
+        headerRow.addView(chevronView)
+        root.addView(headerRow)
+
+        chapters.forEachIndexed { idx, ch ->
+            val row = LinearLayout(context).apply {
+                orientation = LinearLayout.HORIZONTAL
+                gravity = Gravity.CENTER_VERTICAL
+                minimumHeight = 48.dp(context)
+                setPadding(10.dp(context), 0, 10.dp(context), 0)
+                isClickable = true
+                isFocusable = true
+                contentDescription = "Launch ${ch.label}"
+                background = SurfaceStyle.ripple(
+                    context,
+                    if (ch.available) accentTint(accentColor, 26) else Color.TRANSPARENT,
+                    pressedColor,
+                    border,
+                    radiusDp = 8f
+                )
+                setOnClickListener { onLaunchChapter(ch.number) }
+            }
+            row.addView(
+                TextView(context).apply {
+                    text = ch.label
+                    typeface = fonts.bodyMedium
+                    setTextSize(TypedValue.COMPLEX_UNIT_SP, 12.5f)
+                    setTextColor(if (ch.available) ink else inkMuted)
+                },
+                LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
+            )
+            row.addView(
+                TextView(context).apply {
+                    text = if (ch.available) "▶ Play" else "Missing"
+                    typeface = fonts.bodyBold
+                    setTextSize(TypedValue.COMPLEX_UNIT_SP, 11.5f)
+                    setTextColor(if (ch.available) accentColor else inkMuted)
+                }
+            )
+            listContainer.addView(
+                row,
+                LinearLayout.LayoutParams(
+                    LinearLayout.LayoutParams.MATCH_PARENT,
+                    48.dp(context)
+                ).apply {
+                    if (idx > 0) topMargin = 6.dp(context)
+                }
+            )
+        }
+        root.addView(listContainer)
+        return root
     }
 
     /**
@@ -409,6 +555,8 @@ internal object CrossworldsComponents {
         iconSpec: IconSpec,
         accentColor: Int,
         heroBannerPath: String? = null,
+        gridCoverPath: String? = null,
+        gridHeightDp: Int = 188,
         validationOk: Boolean = false,
         detectedEngine: GameEngine = game.engine,
         onPlay: () -> Unit,
@@ -440,13 +588,13 @@ internal object CrossworldsComponents {
         val artBox = FrameLayout(context).apply {
             setBackgroundColor(surfaceRaised)
         }
-        val heroBitmap = heroBannerPath?.takeIf { File(it).exists() }?.let {
-            BitmapFactory.decodeFile(it)
-        }
-        if (heroBitmap != null) {
+        val validGridPath = gridCoverPath?.takeIf { File(it).exists() }
+        val validHeroPath = heroBannerPath?.takeIf { File(it).exists() }
+        val coverBitmap = (validGridPath ?: validHeroPath)?.let { BitmapFactory.decodeFile(it) }
+        if (coverBitmap != null) {
             artBox.addView(
                 ImageView(context).apply {
-                    setImageBitmap(heroBitmap)
+                    setImageBitmap(coverBitmap)
                     scaleType = ImageView.ScaleType.CENTER_CROP
                     importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
                 },
@@ -459,7 +607,8 @@ internal object CrossworldsComponents {
                 View(context).apply {
                     background = GradientDrawable(
                         GradientDrawable.Orientation.TOP_BOTTOM,
-                        intArrayOf(0x220E1015, 0xCC161921.toInt())
+                        if (validGridPath != null) intArrayOf(0x000E1015, 0x55161921)
+                        else intArrayOf(0x220E1015, 0xCC161921.toInt())
                     )
                 },
                 FrameLayout.LayoutParams(
@@ -481,11 +630,23 @@ internal object CrossworldsComponents {
             iconSpec.applyTo(iv, padPx = 10.dp(context), accentColor = accentColor)
             addView(iv, FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT))
         }
-        artBox.addView(
-            iconTile,
-            FrameLayout.LayoutParams(48.dp(context), 48.dp(context), Gravity.CENTER)
-        )
-        col.addView(artBox, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, 88.dp(context)))
+        if (validGridPath != null) {
+            // Keep Steam Grid cover art unobstructed; tuck 48dp touch-target icon button neatly in top-end corner
+            artBox.addView(
+                iconTile,
+                FrameLayout.LayoutParams(48.dp(context), 48.dp(context), Gravity.TOP or Gravity.END).apply {
+                    topMargin = 6.dp(context)
+                    marginEnd = 6.dp(context)
+                }
+            )
+        } else {
+            artBox.addView(
+                iconTile,
+                FrameLayout.LayoutParams(48.dp(context), 48.dp(context), Gravity.CENTER)
+            )
+        }
+        val targetArtHeight = if (validGridPath != null) gridHeightDp else 96
+        col.addView(artBox, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, targetArtHeight.dp(context)))
 
         val body = LinearLayout(context).apply {
             orientation = LinearLayout.VERTICAL
@@ -508,7 +669,7 @@ internal object CrossworldsComponents {
             setPadding(0, 1.dp(context), 0, 8.dp(context))
         })
         body.addView(
-            buildPlayButton(context, fonts, game.title, accentColor, pressed, validationOk, onPlay),
+            buildPlayButton(context, fonts, game.title, accentColor, pressed, validationOk, detectedEngine, onPlay),
             LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, 48.dp(context))
         )
         col.addView(body)
@@ -530,12 +691,18 @@ internal object CrossworldsComponents {
         accentColor: Int,
         pressedColor: Int,
         verified: Boolean,
+        engine: GameEngine,
         onPlay: () -> Unit
     ): TextView {
         val fill = if (verified) accentColor else Color.argb(65, Color.red(accentColor), Color.green(accentColor), Color.blue(accentColor))
         val textCol = if (verified) contrastTextOn(accentColor) else ContextCompat.getColor(context, R.color.cw_ink)
+        val label = if (engine == GameEngine.UNITY || engine == GameEngine.WINDOWS_EXE) {
+            context.getString(R.string.library_inspect_label)
+        } else {
+            "▶  ${context.getString(R.string.library_play_label)}"
+        }
         return TextView(context).apply {
-            text = "▶  ${context.getString(R.string.library_play_label)}"
+            text = label
             typeface = fonts.bodyBold
             setTextSize(TypedValue.COMPLEX_UNIT_SP, 13f)
             setTextColor(textCol)

@@ -49,10 +49,60 @@ internal object GameRuntimeStaging {
         return File(stagingRoot, "game_$gameHash")
     }
 
+    private val DELTARUNE_CHAPTER_DIR_REGEX = Regex("""^(?:chapter|ch)[\s_-]?([1-9])\b""", RegexOption.IGNORE_CASE)
+    private val GM_DATA_NAMES = setOf("data.win", "game.unx", "game.droid", "game.ios")
+
+    fun isDeltaruneTitle(title: String): Boolean =
+        title.contains("deltarune", ignoreCase = true)
+
+    fun detectAvailableDeltaruneChapters(context: Context, treeUriString: String): Set<Int> {
+        val found = mutableSetOf<Int>()
+        // Fast path: check cached staged directory first
+        val stagedDir = stagedDirForGame(context, treeUriString)
+        if (stagedDir.exists() && stagedDir.isDirectory) {
+            stagedDir.listFiles()?.forEach { child ->
+                if (!child.isDirectory) return@forEach
+                val chNum = DELTARUNE_CHAPTER_DIR_REGEX.find(child.name)?.groupValues?.getOrNull(1)?.toIntOrNull()
+                    ?: return@forEach
+                val hasData = child.listFiles()?.any { f -> f.isFile && f.name.lowercase() in GM_DATA_NAMES } == true
+                if (hasData) found.add(chNum)
+            }
+        }
+        if (found.isNotEmpty()) return found
+
+        // Fallback: inspect top-level folder names via SAF tree cursor
+        try {
+            val treeUri = Uri.parse(treeUriString)
+            if (!DocumentsContract.isTreeUri(treeUri)) return found
+            val rootDocId = DocumentsContract.getTreeDocumentId(treeUri)
+            val childrenUri = DocumentsContract.buildChildDocumentsUriUsingTree(treeUri, rootDocId)
+            val projection = arrayOf(
+                DocumentsContract.Document.COLUMN_DISPLAY_NAME,
+                DocumentsContract.Document.COLUMN_MIME_TYPE
+            )
+            context.contentResolver.query(childrenUri, projection, null, null, null)?.use { cursor ->
+                val nameCol = cursor.getColumnIndex(DocumentsContract.Document.COLUMN_DISPLAY_NAME)
+                val mimeCol = cursor.getColumnIndex(DocumentsContract.Document.COLUMN_MIME_TYPE)
+                while (cursor.moveToNext()) {
+                    if (nameCol < 0 || mimeCol < 0) continue
+                    val mime = cursor.getString(mimeCol) ?: continue
+                    if (mime != DocumentsContract.Document.MIME_TYPE_DIR) continue
+                    val name = cursor.getString(nameCol) ?: continue
+                    DELTARUNE_CHAPTER_DIR_REGEX.find(name)?.groupValues?.getOrNull(1)?.toIntOrNull()?.let {
+                        found.add(it)
+                    }
+                }
+            }
+        } catch (_: Exception) {
+        }
+        return found
+    }
+
     fun stageGameFiles(
         context: Context,
         treeUriString: String,
         engine: GameEngine,
+        targetChapterNumber: Int? = null,
         onProgress: ((label: String, copied: Int, skipped: Int) -> Unit)? = null
     ): StagedGameResult? {
         return try {
@@ -121,19 +171,40 @@ internal object GameRuntimeStaging {
                     if (lower == "data.win" || lower == "game.unx" || lower == "game.droid" || lower == "game.ios" ||
                         lower == "globalgamemanagers" || lower == "maindata"
                     ) {
-                        primaryPath = outFile.absolutePath
+                        // Prefer root-level data.win / game.unx over any other root match
+                        if (primaryPath == null || lower == "data.win" || lower == "game.unx") {
+                            primaryPath = outFile.absolutePath
+                        }
                     }
                 }
             }
 
             if (primaryPath == null) {
-                // Fallback: look for data.win/game.unx inside immediate subdirectories (e.g. assets/data.win)
+                // Fallback: look for data.win/game.unx inside subdirectories (e.g. assets/data.win or standalone chapter*_windows/data.win)
+                val dataCandidates = setOf("data.win", "game.unx", "game.droid", "game.ios", "globalgamemanagers", "maindata")
                 primaryPath = stagedDir.walkTopDown()
-                    .maxDepth(2)
-                    .firstOrNull { f ->
-                        f.isFile && f.name.lowercase() in setOf("data.win", "game.unx", "game.droid", "game.ios", "globalgamemanagers", "maindata")
-                    }?.absolutePath
+                    .maxDepth(3)
+                    .filter { f -> f.isFile && f.name.lowercase() in dataCandidates }
+                    .sortedWith(
+                        compareBy<File>(
+                            { if (it.parentFile?.name?.lowercase()?.startsWith("chapter") == true) 1 else 0 },
+                            { it.relativeTo(stagedDir).path.count { c -> c == File.separatorChar } },
+                            { it.absolutePath.lowercase() }
+                        )
+                    )
+                    .firstOrNull()?.absolutePath
                     ?: stagedDir.listFiles()?.firstOrNull { it.isFile }?.absolutePath
+            }
+
+            if (targetChapterNumber != null) {
+                val chapterDataPath = findStagedChapterDataPath(stagedDir, targetChapterNumber)
+                if (chapterDataPath == null) {
+                    ButterscotchRuntimeStatus.recordError(
+                        "Chapter $targetChapterNumber was not found in the imported folder."
+                    )
+                    return null
+                }
+                primaryPath = chapterDataPath
             }
 
             if (primaryPath == null) {
@@ -154,6 +225,26 @@ internal object GameRuntimeStaging {
             ButterscotchRuntimeStatus.recordError("Staging failed: ${e.message ?: "unknown error"}")
             null
         }
+    }
+
+    private fun findStagedChapterDataPath(stagedDir: File, chapterNumber: Int): String? {
+        val matchingDirs = stagedDir.walkTopDown()
+            .maxDepth(2)
+            .filter { dir ->
+                if (!dir.isDirectory || dir == stagedDir) return@filter false
+                val match = DELTARUNE_CHAPTER_DIR_REGEX.find(dir.name) ?: return@filter false
+                match.groupValues.getOrNull(1)?.toIntOrNull() == chapterNumber
+            }
+            .sortedBy { it.absolutePath.lowercase() }
+            .toList()
+
+        for (dir in matchingDirs) {
+            val dataFile = dir.walkTopDown()
+                .maxDepth(2)
+                .firstOrNull { f -> f.isFile && f.name.lowercase() in GM_DATA_NAMES }
+            if (dataFile != null) return dataFile.absolutePath
+        }
+        return null
     }
 
     private fun shouldStageRootFile(lower: String, engine: GameEngine): Boolean = when (engine) {

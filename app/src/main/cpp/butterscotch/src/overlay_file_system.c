@@ -91,6 +91,16 @@ static char* resolveCaseInsensitiveUnder(const char* baseDir, const char* relati
             token = strtok_r(nullptr, "/", &saveptr);
             continue;
         }
+        if (strcmp(token, "..") == 0) {
+            char* lastSlash = strrchr(current, '/');
+            if (lastSlash != nullptr && lastSlash != current) {
+                *lastSlash = '\0';
+            } else if (lastSlash == current) {
+                current[1] = '\0';
+            }
+            token = strtok_r(nullptr, "/", &saveptr);
+            continue;
+        }
 
         size_t baseLen = strlen(current);
         size_t tokLen = strlen(token);

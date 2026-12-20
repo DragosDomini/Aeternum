@@ -40,6 +40,7 @@ static SoundInstance* findFreeSlot(MaAudioSystem* ma) {
     // First pass: find an inactive slot
     repeat(MAX_SOUND_INSTANCES, i) {
         if (!ma->instances[i].active) {
+            memset(&ma->instances[i], 0, sizeof(SoundInstance));
             return &ma->instances[i];
         }
     }
@@ -48,19 +49,33 @@ static SoundInstance* findFreeSlot(MaAudioSystem* ma) {
     SoundInstance* best = nullptr;
     repeat(MAX_SOUND_INSTANCES, i) {
         SoundInstance* inst = &ma->instances[i];
-        if (!ma_sound_is_playing(&inst->maSound)) {
+        if (!ma_sound_is_playing(&inst->maSound) && !ma_sound_is_looping(&inst->maSound)) {
             if (best == nullptr || best->priority > inst->priority) {
                 best = inst;
             }
         }
     }
 
+    // Third pass: if every slot is actively playing, preempt the lowest-priority non-looping sound
+    // so rapid Undertale text blips/battle SFX never silently drop while preserving looping music.
+    if (best == nullptr) {
+        repeat(MAX_SOUND_INSTANCES, i) {
+            SoundInstance* inst = &ma->instances[i];
+            if (!ma_sound_is_looping(&inst->maSound)) {
+                if (best == nullptr || best->priority > inst->priority) {
+                    best = inst;
+                }
+            }
+        }
+    }
+
     if (best != nullptr) {
+        ma_sound_stop(&best->maSound);
         ma_sound_uninit(&best->maSound);
         if (best->ownsDecoder) {
             ma_decoder_uninit(&best->decoder);
         }
-        best->active = false;
+        memset(best, 0, sizeof(SoundInstance));
     }
 
     return best;
@@ -71,33 +86,74 @@ static bool isValidSoundInstanceId(int32_t instanceId) {
 }
 
 static SoundInstance* findInstanceById(MaAudioSystem* ma, int32_t instanceId) {
-    int32_t slotIndex = instanceId - SOUND_INSTANCE_ID_BASE;
-    if (0 > slotIndex || slotIndex >= MAX_SOUND_INSTANCES)
+    if (!isValidSoundInstanceId(instanceId))
         return nullptr;
 
-    SoundInstance* inst = &ma->instances[slotIndex];
-    if (!inst->active || inst->instanceId != instanceId)
-        return nullptr;
-
-    return inst;
+    repeat(MAX_SOUND_INSTANCES, i) {
+        SoundInstance* inst = &ma->instances[i];
+        if (inst->active && inst->instanceId == instanceId) {
+            return inst;
+        }
+    }
+    return nullptr;
 }
 
-// Helper: resolve external audio file path from Sound entry
+static char* tryResolveWithExtension(MaAudioSystem* ma, const char* base, const char* ext) {
+    char candidate[512];
+    snprintf(candidate, sizeof(candidate), "%s%s", base, ext);
+    if (ma->fileSystem->vtable->fileExists(ma->fileSystem, candidate)) {
+        return ma->fileSystem->vtable->resolvePath(ma->fileSystem, candidate);
+    }
+    return nullptr;
+}
+
+// Helper: resolve external audio file path from Sound entry (handles backslashes, dot-containing dirs, and extension fallbacks)
 static char* resolveExternalPath(MaAudioSystem* ma, Sound* sound) {
     const char* file = sound->file;
     if (file == nullptr || file[0] == '\0') return nullptr;
 
-    // If the filename has no extension, append ".ogg"
-    bool hasExtension = (strchr(file, '.') != nullptr);
+    char normalized[512];
+    size_t len = strlen(file);
+    if (len >= sizeof(normalized)) len = sizeof(normalized) - 1;
+    for (size_t i = 0; i < len; i++) {
+        normalized[i] = (file[i] == '\\') ? '/' : file[i];
+    }
+    normalized[len] = '\0';
 
-    char filename[512];
+    // Check for an extension only in the basename (after the last '/')
+    const char* lastSlash = strrchr(normalized, '/');
+    const char* baseName = lastSlash ? (lastSlash + 1) : normalized;
+    bool hasExtension = (strchr(baseName, '.') != nullptr);
+
     if (hasExtension) {
-        snprintf(filename, sizeof(filename), "%s", file);
-    } else {
-        snprintf(filename, sizeof(filename), "%s.ogg", file);
+        char* resolved = ma->fileSystem->vtable->resolvePath(ma->fileSystem, normalized);
+        if (resolved != nullptr && ma->fileSystem->vtable->fileExists(ma->fileSystem, normalized)) {
+            return resolved;
+        }
+        free(resolved);
+
+        // Fallback: try swapping common GameMaker audio extensions (e.g. .wav -> .ogg)
+        char stem[512];
+        snprintf(stem, sizeof(stem), "%s", normalized);
+        char* dot = strrchr(stem, '.');
+        if (dot != nullptr) *dot = '\0';
+        const char* exts[] = {".ogg", ".wav", ".mp3", ".flac"};
+        for (size_t i = 0; i < sizeof(exts) / sizeof(exts[0]); i++) {
+            char* alt = tryResolveWithExtension(ma, stem, exts[i]);
+            if (alt != nullptr) return alt;
+        }
+        return nullptr;
     }
 
-    return ma->fileSystem->vtable->resolvePath(ma->fileSystem, filename);
+    const char* exts[] = {".ogg", ".wav", ".mp3", ".flac"};
+    for (size_t i = 0; i < sizeof(exts) / sizeof(exts[0]); i++) {
+        char* alt = tryResolveWithExtension(ma, normalized, exts[i]);
+        if (alt != nullptr) return alt;
+    }
+
+    char fallback[512];
+    snprintf(fallback, sizeof(fallback), "%s.ogg", normalized);
+    return ma->fileSystem->vtable->resolvePath(ma->fileSystem, fallback);
 }
 
 // ===[ Vtable Implementations ]===
@@ -188,7 +244,7 @@ static void maUpdate(AudioSystem* audio, float deltaTime) {
             if (inst->ownsDecoder) {
                 ma_decoder_uninit(&inst->decoder);
             }
-            inst->active = false;
+            memset(inst, 0, sizeof(SoundInstance));
         }
     }
 }
@@ -228,15 +284,14 @@ static int32_t maPlaySound(AudioSystem* audio, int32_t soundIndex, int32_t prior
         return -1;
     }
 
-    int32_t slotIndex = (int32_t) (slot - ma->instances);
     ma_result result;
 
     if (isStream) {
-        // Stream audio: stream incrementally from disk to avoid full-decode stalls/stuttering on Android
+        // Stream incrementally from disk (without ASYNC so length/seek/isPlaying are accurate on frame 1).
         result = ma_sound_init_from_file(
             &ma->engine,
             streamPath,
-            MA_SOUND_FLAG_STREAM | MA_SOUND_FLAG_ASYNC,
+            MA_SOUND_FLAG_STREAM,
             nullptr,
             nullptr,
             &slot->maSound
@@ -251,55 +306,58 @@ static int32_t maPlaySound(AudioSystem* audio, int32_t soundIndex, int32_t prior
         bool isEmbedded = (sound->flags & AUDIO_ENTRY_FLAG_IS_EMBEDDED) != 0;
         bool isCompressed = (sound->flags & AUDIO_ENTRY_FLAG_IS_COMPRESSED) != 0;
         bool inAudo = !isRegular || isEmbedded || isCompressed;
+        bool loadedEmbedded = false;
 
         if (inAudo) {
             int32_t groupIdx = sound->audioGroup;
-            if (groupIdx < 0 || groupIdx >= (int32_t) arrlen(ma->base.audioGroups) ||
-                ma->base.audioGroups[groupIdx] == nullptr) {
+            DataWin* groupDw = (groupIdx >= 0 && groupIdx < (int32_t) arrlen(ma->base.audioGroups))
+                ? ma->base.audioGroups[groupIdx]
+                : nullptr;
+
+            if (groupDw == nullptr) {
                 AUDIO_LOGW("Audio: Audio group %d not loaded for sound '%s'", groupIdx, sound->name);
-                return -1;
-            }
-            DataWin* groupDw = ma->base.audioGroups[groupIdx];
-            // Embedded audio: decode from AUDO chunk memory
-            if (0 > sound->audioFile || (uint32_t) sound->audioFile >= groupDw->audo.count) {
+            } else if (0 > sound->audioFile || (uint32_t) sound->audioFile >= groupDw->audo.count) {
                 AUDIO_LOGW("Audio: Invalid audio file index %d (count=%u) in group %d for sound '%s'",
                            sound->audioFile, groupDw->audo.count, groupIdx, sound->name);
-                return -1;
-            }
+            } else {
+                AudioEntry* entry = &groupDw->audo.entries[sound->audioFile];
+                if (entry->data == nullptr || entry->dataSize == 0) {
+                    AUDIO_LOGW("Audio: Empty AUDO entry %d for sound '%s'", sound->audioFile, sound->name);
+                } else {
+                    ma_decoder_config decoderConfig = ma_decoder_config_init_default();
+                    result = ma_decoder_init_memory(entry->data, entry->dataSize, &decoderConfig, &slot->decoder);
+                    if (result != MA_SUCCESS) {
+                        AUDIO_LOGE("Audio: Failed to init decoder for '%s' (error %d, size=%u)",
+                                   sound->name, result, entry->dataSize);
+                        return -1;
+                    }
+                    slot->ownsDecoder = true;
 
-            AudioEntry* entry = &groupDw->audo.entries[sound->audioFile];
-            if (entry->data == nullptr || entry->dataSize == 0) {
-                AUDIO_LOGW("Audio: Empty AUDO entry %d for sound '%s'", sound->audioFile, sound->name);
-                return -1;
+                    result = ma_sound_init_from_data_source(&ma->engine, &slot->decoder, 0, nullptr, &slot->maSound);
+                    if (result != MA_SUCCESS) {
+                        AUDIO_LOGE("Audio: Failed to init sound from decoder for '%s' (error %d)", sound->name, result);
+                        ma_decoder_uninit(&slot->decoder);
+                        slot->ownsDecoder = false;
+                        return -1;
+                    }
+                    loadedEmbedded = true;
+                }
             }
+        }
 
-            ma_decoder_config decoderConfig = ma_decoder_config_init_default();
-            result = ma_decoder_init_memory(entry->data, entry->dataSize, &decoderConfig, &slot->decoder);
-            if (result != MA_SUCCESS) {
-                AUDIO_LOGE("Audio: Failed to init decoder for '%s' (error %d)", sound->name, result);
-                return -1;
-            }
-            slot->ownsDecoder = true;
-
-            result = ma_sound_init_from_data_source(&ma->engine, &slot->decoder, 0, nullptr, &slot->maSound);
-            if (result != MA_SUCCESS) {
-                AUDIO_LOGE("Audio: Failed to init sound from decoder for '%s' (error %d)", sound->name, result);
-                ma_decoder_uninit(&slot->decoder);
-                return -1;
-            }
-        } else {
-            // External audio: stream from file asynchronously to prevent audio hiccups
+        if (!loadedEmbedded) {
+            // External audio (or fallback when AUDO entry is empty/missing): stream from file synchronously.
             char* path = resolveExternalPath(ma, sound);
             if (path == nullptr) {
-                AUDIO_LOGW("Audio: Could not resolve path for sound '%s' (file='%s')",
-                           sound->name, sound->file ? sound->file : "");
+                AUDIO_LOGW("Audio: Could not resolve path for sound '%s' (file='%s', flags=0x%x)",
+                           sound->name, sound->file ? sound->file : "", sound->flags);
                 return -1;
             }
 
             result = ma_sound_init_from_file(
                 &ma->engine,
                 path,
-                MA_SOUND_FLAG_STREAM | MA_SOUND_FLAG_ASYNC,
+                MA_SOUND_FLAG_STREAM,
                 nullptr,
                 nullptr,
                 &slot->maSound
@@ -318,24 +376,30 @@ static int32_t maPlaySound(AudioSystem* audio, int32_t soundIndex, int32_t prior
     float volume = isStream ? streamGain : sound->volume;
     float pitch = isStream ? streamPitch : sound->pitch;
     ma_sound_set_volume(&slot->maSound, volume);
-    if (pitch != 1.0f) {
+    if (pitch != 1.0f && pitch > 0.0f) {
         ma_sound_set_pitch(&slot->maSound, pitch);
     }
     ma_sound_set_looping(&slot->maSound, loop);
 
+    // Assign a monotonically increasing unique ID inside [SOUND_INSTANCE_ID_BASE, AUDIO_STREAM_INDEX_BASE)
+    // so recycled slots never collide with stale instance handles held by GML scripts.
+    const int32_t idSpan = AUDIO_STREAM_INDEX_BASE - SOUND_INSTANCE_ID_BASE;
+    int32_t newInstanceId = SOUND_INSTANCE_ID_BASE + (ma->nextInstanceCounter % idSpan);
+    ma->nextInstanceCounter++;
+    if (ma->nextInstanceCounter >= idSpan) {
+        ma->nextInstanceCounter = 0;
+    }
+
     // Set up instance tracking
     slot->active = true;
     slot->soundIndex = soundIndex;
-    slot->instanceId = SOUND_INSTANCE_ID_BASE + slotIndex;
+    slot->instanceId = newInstanceId;
     slot->currentGain = volume;
     slot->targetGain = volume;
     slot->fadeTimeRemaining = 0.0f;
     slot->fadeTotalTime = 0.0f;
     slot->startGain = volume;
     slot->priority = priority;
-
-    // Track unique IDs for disambiguation
-    ma->nextInstanceCounter++;
 
     ma_sound_start(&slot->maSound);
 
@@ -627,19 +691,28 @@ static float maGetTrackPosition(AudioSystem* audio, int32_t soundOrInstance) {
     return 0.0f;
 }
 
+static void seekInstanceSeconds(SoundInstance* inst, float positionSeconds) {
+    if (positionSeconds < 0.0f) positionSeconds = 0.0f;
+    ma_uint32 sampleRate = 44100;
+    if (ma_sound_get_data_format(&inst->maSound, nullptr, nullptr, &sampleRate, nullptr, 0) != MA_SUCCESS || sampleRate == 0) {
+        sampleRate = 44100;
+    }
+    ma_sound_seek_to_pcm_frame(&inst->maSound, (ma_uint64) (positionSeconds * (float) sampleRate));
+}
+
 static void maSetTrackPosition(AudioSystem* audio, int32_t soundOrInstance, float positionSeconds) {
     MaAudioSystem* ma = (MaAudioSystem*) audio;
 
     if (soundOrInstance >= SOUND_INSTANCE_ID_BASE) {
         SoundInstance* inst = findInstanceById(ma, soundOrInstance);
         if (inst != nullptr) {
-            ma_sound_seek_to_pcm_frame(&inst->maSound, (ma_uint64) (positionSeconds * 44100.0f));
+            seekInstanceSeconds(inst, positionSeconds);
         }
     } else {
         repeat(MAX_SOUND_INSTANCES, i) {
             SoundInstance* inst = &ma->instances[i];
             if (inst->active && inst->soundIndex == soundOrInstance) {
-                ma_sound_seek_to_pcm_frame(&inst->maSound, (ma_uint64) (positionSeconds * 44100.0f));
+                seekInstanceSeconds(inst, positionSeconds);
             }
         }
     }

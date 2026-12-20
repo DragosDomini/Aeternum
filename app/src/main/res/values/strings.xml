@@ -56,12 +56,14 @@
     <string name="toast_icon_load_failed">Could not load that image.</string>
     <string name="icon_editor_fetch_sgdb">SteamGridDB</string>
     <string name="sgdb_title">SteamGridDB</string>
-    <string name="sgdb_subtitle">Search icons and hero banners</string>
+    <string name="sgdb_subtitle">Search icons, grids, and hero banners</string>
     <string name="sgdb_search_hint">Search a game…</string>
     <string name="sgdb_search_action">Search</string>
     <string name="sgdb_tab_icons">Icons</string>
+    <string name="sgdb_tab_grids">Grids</string>
     <string name="sgdb_tab_heroes">Heroes</string>
     <string name="sgdb_clear_hero">Clear hero</string>
+    <string name="sgdb_clear_grid">Clear grid</string>
     <string name="sgdb_close">Close</string>
     <string name="sgdb_missing_key">Enter your SteamGridDB API key above to search artwork.</string>
     <string name="sgdb_key_hint">Paste SteamGridDB API key</string>
@@ -83,6 +85,8 @@
     <string name="sgdb_error_decode">That image format isn’t supported.</string>
     <string name="toast_hero_updated">Hero banner saved.</string>
     <string name="toast_hero_cleared">Hero banner removed.</string>
+    <string name="toast_grid_updated">Grid cover saved.</string>
+    <string name="toast_grid_cleared">Grid cover removed.</string>
     <string name="cd_fetch_sgdb">Browse SteamGridDB artwork</string>
     <string name="cd_open_settings">Open settings</string>
     <string name="settings_title">Settings</string>
@@ -116,7 +120,7 @@
     <string name="cd_toggle_section">Toggle %1$s section</string>
     <string name="settings_section_backup">Backup &amp; restore</string>
     <string name="settings_backup_summary">%1$d games · Settings &amp; art</string>
-    <string name="settings_backup_help">Saves your settings, library list, icons, hero banners, and background image or GIF to a .zip file. Your SteamGridDB API key stays on this device.</string>
+    <string name="settings_backup_help">Saves your settings, library list, icons, grids, hero banners, background image or GIF, and your SteamGridDB API key to a .zip file for easy restore. Keep your backup file private.</string>
     <string name="settings_backup_export">Export backup</string>
     <string name="settings_backup_restore">Restore</string>
     <string name="toast_backup_export_ok">Backup saved (%1$d games, %2$d images).</string>
@@ -125,10 +129,15 @@
     <string name="toast_backup_restore_failed">Restore failed: %1$s</string>
     <string name="import_unity_title">Unity game</string>
     <string name="import_unity_meta">Select any Unity PC folder</string>
+    <string name="import_exe_title">Windows executable (.exe)</string>
+    <string name="import_exe_meta">Inspect PE32/PE32+ binary (runtime not bundled)</string>
     <string name="engine_gamemaker">GameMaker</string>
     <string name="engine_unity">Unity</string>
+    <string name="engine_exe">Windows EXE</string>
     <string name="engine_unknown">Unknown</string>
     <string name="detail_btn_launch">Launch</string>
+    <string name="detail_btn_inspect_unity">Inspect Unity Build</string>
+    <string name="detail_btn_inspect_exe">Inspect Executable</string>
     <string name="detail_btn_rescan">Re-scan</string>
     <string name="detail_btn_icon">Edit icon</string>
     <string name="detail_btn_art">Artwork</string>
@@ -141,10 +150,15 @@
     <string name="detail_label_backend">Backend</string>
     <string name="detail_label_display">Resolution</string>
     <string name="detail_label_extras">Extras</string>
+    <string name="detail_label_binary">Executable</string>
+    <string name="detail_label_arch">Arch</string>
+    <string name="detail_label_subsystem">Subsystem</string>
     <string name="detail_launch_gm_unavailable">Butterscotch runtime is integrated in this build. Launch the game from the library after verifying your folder contains data.win or game.unx.</string>
-    <string name="detail_launch_unity_unavailable">This build inspects Unity files, but does not include a native PC Unity runtime (Mono/IL2CPP) to execute them on device.</string>
-    <string name="detail_launch_invalid">Add a valid GameMaker or Unity game folder before launching.</string>
+    <string name="detail_launch_unity_unavailable">Unity PC builds (Mono/IL2CPP) are verified and tracked here, but executing them on Android requires a Wine/x86_64+Direct3D compatibility backend or an Android-native build.</string>
+    <string name="detail_launch_exe_unavailable">Windows PE (.exe) binaries are parsed and verified here, but native execution on Android requires a Wine/Box64 compatibility backend that is not bundled in this build.</string>
+    <string name="detail_launch_invalid">Add a valid GameMaker folder, Unity folder, or Windows .exe file before opening.</string>
     <string name="library_play_label">Play</string>
+    <string name="library_inspect_label">Inspect</string>
     <string name="library_info_label">Info &amp; Saves</string>
     <string name="cd_play_game">Play %1$s</string>
     <string name="cd_toggle_view_mode">Switch between grid and list view</string>
@@ -155,6 +169,7 @@
     <string name="cd_open_game_details">Open details for %1$s</string>
     <string name="status_verified_gm">GameMaker · Verified</string>
     <string name="status_verified_unity">Unity · Verified</string>
+    <string name="status_verified_exe">Windows EXE · Verified</string>
     <string name="status_needs_check">Needs folder check</string>
-    <string name="toast_rescan_done">Folder re-scanned.</string>
+    <string name="toast_rescan_done">Re-scan complete.</string>
 </resources>
