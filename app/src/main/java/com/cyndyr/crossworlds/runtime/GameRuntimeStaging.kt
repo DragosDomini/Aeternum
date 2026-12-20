@@ -1,4 +1,3 @@
-
 package com.cyndyr.crossworlds.runtime
 
 import android.content.Context
@@ -13,131 +12,229 @@ internal data class StagedGameResult(
     val stagedDir: File,
     val primaryDataPath: String,
     val durableSaveDir: File,
-    val engine: GameEngine
+    val engine: GameEngine,
+    val filesCopied: Int = 0,
+    val filesSkipped: Int = 0
 )
 
 /**
- * Safely stages user-imported game files (GameMaker data.win/unx/audiogroups or Unity *_Data)
- * into app-private cache storage for read-only runtime access, while allocating a durable
- * persistent directory in filesDir/saves/ for game saves and user configuration.
+ * Safely stages user-imported game files (GameMaker data.win/unx/audiogroups, Deltarune
+ * chapter*_windows/, mus/, lang/, or Unity *_Data) into app-private cache storage for
+ * read-only runtime access, while allocating a durable persistent directory in
+ * filesDir/saves/game_<hash>/ for game saves and user configuration.
  */
 internal object GameRuntimeStaging {
 
     private val GM_DATA_FILES = setOf("data.win", "game.unx", "game.droid", "game.ios", "options.ini")
 
-    fun stageGameFiles(context: Context, treeUriString: String, engine: GameEngine): StagedGameResult? {
+    private val GM_INCLUDE_EXTENSIONS = setOf(
+        "win", "unx", "droid", "ios", "ini", "dat",
+        "ogg", "wav", "mp3", "flac",
+        "json", "txt", "cfg", "xml", "csv", "bin",
+        "font", "ttf", "otf", "png", "jpg", "jpeg", "bmp", "gif",
+        "shader", "glsl", "lang", "str", "loc"
+    )
+
+    private val GM_SKIP_EXTENSIONS = setOf("exe", "dll", "pdb", "so", "dylib", "app", "msi", "bat", "sh")
+    private val GM_SKIP_DIRS = setOf("__macosx", ".git", "directx", "redist", "_commonredist")
+
+    fun saveDirForGame(context: Context, treeUriString: String): File {
+        val gameHash = safeKey(treeUriString)
+        return File(context.filesDir, "saves/game_$gameHash").apply { mkdirs() }
+    }
+
+    fun stagedDirForGame(context: Context, treeUriString: String): File {
+        val stagingRoot = File(context.cacheDir, "runtime_staging").apply { mkdirs() }
+        val gameHash = safeKey(treeUriString)
+        return File(stagingRoot, "game_$gameHash")
+    }
+
+    fun stageGameFiles(
+        context: Context,
+        treeUriString: String,
+        engine: GameEngine,
+        onProgress: ((label: String, copied: Int, skipped: Int) -> Unit)? = null
+    ): StagedGameResult? {
         return try {
             val treeUri = Uri.parse(treeUriString)
             val rootDocId = DocumentsContract.getTreeDocumentId(treeUri)
-            val stagingRoot = File(context.cacheDir, "runtime_staging").apply { mkdirs() }
-            val gameHash = safeKey(treeUriString)
-            val stagedDir = File(stagingRoot, "game_$gameHash").apply { mkdirs() }
-            val durableSaveDir = File(context.filesDir, "saves/game_$gameHash").apply { mkdirs() }
+            val stagedDir = stagedDirForGame(context, treeUriString).apply { mkdirs() }
+            val durableSaveDir = saveDirForGame(context, treeUriString)
 
             val resolver = context.contentResolver
             val childrenUri = DocumentsContract.buildChildDocumentsUriUsingTree(treeUri, rootDocId)
             val projection = arrayOf(
                 DocumentsContract.Document.COLUMN_DOCUMENT_ID,
                 DocumentsContract.Document.COLUMN_DISPLAY_NAME,
-                DocumentsContract.Document.COLUMN_MIME_TYPE
+                DocumentsContract.Document.COLUMN_MIME_TYPE,
+                DocumentsContract.Document.COLUMN_SIZE
             )
 
             var primaryPath: String? = null
+            var copiedCount = 0
+            var skippedCount = 0
 
             resolver.query(childrenUri, projection, null, null, null)?.use { cursor ->
                 val idCol = cursor.getColumnIndex(DocumentsContract.Document.COLUMN_DOCUMENT_ID)
                 val nameCol = cursor.getColumnIndex(DocumentsContract.Document.COLUMN_DISPLAY_NAME)
                 val mimeCol = cursor.getColumnIndex(DocumentsContract.Document.COLUMN_MIME_TYPE)
+                val sizeCol = cursor.getColumnIndex(DocumentsContract.Document.COLUMN_SIZE)
 
                 while (cursor.moveToNext()) {
                     if (idCol < 0 || nameCol < 0) continue
                     val childId = cursor.getString(idCol) ?: continue
                     val name = cursor.getString(nameCol) ?: continue
                     val mime = if (mimeCol >= 0) cursor.getString(mimeCol) else null
+                    val size = if (sizeCol >= 0 && !cursor.isNull(sizeCol)) cursor.getLong(sizeCol) else -1L
+                    val lower = name.lowercase()
 
                     if (mime == DocumentsContract.Document.MIME_TYPE_DIR) {
-                        // If it's a directory (e.g. Unity *_Data or assets folder), stage recursive contents
-                        if (engine == GameEngine.UNITY || name.lowercase().endsWith("_data") || name.lowercase() in setOf("assets", "resources", "game")) {
+                        val shouldRecurse = when (engine) {
+                            GameEngine.UNITY -> true
+                            GameEngine.GAMEMAKER -> lower !in GM_SKIP_DIRS
+                            else -> lower !in GM_SKIP_DIRS
+                        }
+                        if (shouldRecurse) {
                             val subDir = File(stagedDir, name).apply { mkdirs() }
-                            stageSubtree(context, treeUri, childId, subDir)
+                            val (c, s) = stageSubtree(context, treeUri, childId, subDir, engine, name, onProgress)
+                            copiedCount += c
+                            skippedCount += s
                         }
                         continue
                     }
 
-                    val lower = name.lowercase()
-                    val shouldStage = when (engine) {
-                        GameEngine.GAMEMAKER ->
-                            lower in GM_DATA_FILES ||
-                            lower.startsWith("audiogroup") ||
-                            lower.endsWith(".ogg")
+                    val shouldStage = shouldStageRootFile(lower, engine)
+                    if (!shouldStage) continue
 
-                        GameEngine.UNITY ->
-                            lower.endsWith(".assets") ||
-                            lower.endsWith(".resource") ||
-                            lower == "globalgamemanagers" ||
-                            lower == "maindata" ||
-                            lower == "data.unity3d"
-
-                        else -> true
+                    val outFile = File(stagedDir, name)
+                    if (isAlreadyStaged(outFile, size)) {
+                        skippedCount++
+                        onProgress?.invoke(name, copiedCount, skippedCount)
+                    } else {
+                        val childUri = DocumentsContract.buildDocumentUriUsingTree(treeUri, childId)
+                        if (copySafFileAtomic(resolver, childUri, outFile)) {
+                            copiedCount++
+                            onProgress?.invoke(name, copiedCount, skippedCount)
+                        }
                     }
 
-                    if (shouldStage) {
-                        val childUri = DocumentsContract.buildDocumentUriUsingTree(treeUri, childId)
-                        val outFile = File(stagedDir, name)
-                        resolver.openInputStream(childUri)?.use { input ->
-                            FileOutputStream(outFile).use { output ->
-                                input.copyTo(output)
-                            }
-                        }
-
-                        if (lower == "data.win" || lower == "game.unx" || lower == "globalgamemanagers" || lower == "maindata") {
-                            primaryPath = outFile.absolutePath
-                        }
+                    if (lower == "data.win" || lower == "game.unx" || lower == "game.droid" || lower == "game.ios" ||
+                        lower == "globalgamemanagers" || lower == "maindata"
+                    ) {
+                        primaryPath = outFile.absolutePath
                     }
                 }
             }
 
             if (primaryPath == null) {
-                // Fallback: pick any staged file
-                primaryPath = stagedDir.listFiles()?.firstOrNull { it.isFile }?.absolutePath
+                // Fallback: look for data.win/game.unx inside immediate subdirectories (e.g. assets/data.win)
+                primaryPath = stagedDir.walkTopDown()
+                    .maxDepth(2)
+                    .firstOrNull { f ->
+                        f.isFile && f.name.lowercase() in setOf("data.win", "game.unx", "game.droid", "game.ios", "globalgamemanagers", "maindata")
+                    }?.absolutePath
+                    ?: stagedDir.listFiles()?.firstOrNull { it.isFile }?.absolutePath
             }
 
-            if (primaryPath == null) return null
-            StagedGameResult(stagedDir, primaryPath, durableSaveDir, engine)
-        } catch (_: Exception) {
+            if (primaryPath == null) {
+                ButterscotchRuntimeStatus.recordError("No launchable game data file found after staging.")
+                return null
+            }
+
+            ButterscotchRuntimeStatus.log("Staged game files: copied=$copiedCount, cached=$skippedCount, primary=${File(primaryPath!!).name}")
+            StagedGameResult(
+                stagedDir = stagedDir,
+                primaryDataPath = primaryPath!!,
+                durableSaveDir = durableSaveDir,
+                engine = engine,
+                filesCopied = copiedCount,
+                filesSkipped = skippedCount
+            )
+        } catch (e: Exception) {
+            ButterscotchRuntimeStatus.recordError("Staging failed: ${e.message ?: "unknown error"}")
             null
         }
     }
 
-    private fun stageSubtree(context: Context, treeUri: Uri, parentDocId: String, targetDir: File) {
+    private fun shouldStageRootFile(lower: String, engine: GameEngine): Boolean = when (engine) {
+        GameEngine.GAMEMAKER -> {
+            val ext = lower.substringAfterLast('.', "")
+            lower in GM_DATA_FILES ||
+                lower.startsWith("audiogroup") ||
+                lower.endsWith(".ogg") ||
+                (ext.isNotEmpty() && ext !in GM_SKIP_EXTENSIONS && ext in GM_INCLUDE_EXTENSIONS)
+        }
+        GameEngine.UNITY ->
+            lower.endsWith(".assets") ||
+                lower.endsWith(".resource") ||
+                lower == "globalgamemanagers" ||
+                lower == "maindata" ||
+                lower == "data.unity3d"
+        else -> true
+    }
+
+    private fun shouldStageSubtreeFile(lower: String, engine: GameEngine): Boolean = when (engine) {
+        GameEngine.GAMEMAKER -> {
+            val ext = lower.substringAfterLast('.', "")
+            lower in GM_DATA_FILES ||
+                lower.startsWith("audiogroup") ||
+                lower.endsWith(".ogg") ||
+                ext !in GM_SKIP_EXTENSIONS
+        }
+        else -> true
+    }
+
+    private fun stageSubtree(
+        context: Context,
+        treeUri: Uri,
+        parentDocId: String,
+        targetDir: File,
+        engine: GameEngine,
+        relPrefix: String,
+        onProgress: ((label: String, copied: Int, skipped: Int) -> Unit)?
+    ): Pair<Int, Int> {
+        var copied = 0
+        var skipped = 0
         try {
             val childrenUri = DocumentsContract.buildChildDocumentsUriUsingTree(treeUri, parentDocId)
             val projection = arrayOf(
                 DocumentsContract.Document.COLUMN_DOCUMENT_ID,
                 DocumentsContract.Document.COLUMN_DISPLAY_NAME,
-                DocumentsContract.Document.COLUMN_MIME_TYPE
+                DocumentsContract.Document.COLUMN_MIME_TYPE,
+                DocumentsContract.Document.COLUMN_SIZE
             )
             val resolver = context.contentResolver
             resolver.query(childrenUri, projection, null, null, null)?.use { cursor ->
                 val idCol = cursor.getColumnIndex(DocumentsContract.Document.COLUMN_DOCUMENT_ID)
                 val nameCol = cursor.getColumnIndex(DocumentsContract.Document.COLUMN_DISPLAY_NAME)
                 val mimeCol = cursor.getColumnIndex(DocumentsContract.Document.COLUMN_MIME_TYPE)
+                val sizeCol = cursor.getColumnIndex(DocumentsContract.Document.COLUMN_SIZE)
 
                 while (cursor.moveToNext()) {
                     if (idCol < 0 || nameCol < 0) continue
                     val childId = cursor.getString(idCol) ?: continue
                     val name = cursor.getString(nameCol) ?: continue
                     val mime = if (mimeCol >= 0) cursor.getString(mimeCol) else null
+                    val size = if (sizeCol >= 0 && !cursor.isNull(sizeCol)) cursor.getLong(sizeCol) else -1L
+                    val lower = name.lowercase()
                     val outFile = File(targetDir, name)
+                    val relPath = "$relPrefix/$name"
 
                     if (mime == DocumentsContract.Document.MIME_TYPE_DIR) {
+                        if (engine == GameEngine.GAMEMAKER && lower in GM_SKIP_DIRS) continue
                         outFile.mkdirs()
-                        stageSubtree(context, treeUri, childId, outFile)
-                    } else {
-                        val childUri = DocumentsContract.buildDocumentUriUsingTree(treeUri, childId)
-                        resolver.openInputStream(childUri)?.use { input ->
-                            FileOutputStream(outFile).use { output ->
-                                input.copyTo(output)
+                        val (c, s) = stageSubtree(context, treeUri, childId, outFile, engine, relPath, onProgress)
+                        copied += c
+                        skipped += s
+                    } else if (shouldStageSubtreeFile(lower, engine)) {
+                        if (isAlreadyStaged(outFile, size)) {
+                            skipped++
+                            onProgress?.invoke(relPath, copied, skipped)
+                        } else {
+                            val childUri = DocumentsContract.buildDocumentUriUsingTree(treeUri, childId)
+                            if (copySafFileAtomic(resolver, childUri, outFile)) {
+                                copied++
+                                onProgress?.invoke(relPath, copied, skipped)
                             }
                         }
                     }
@@ -145,6 +242,38 @@ internal object GameRuntimeStaging {
             }
         } catch (_: Exception) {
         }
+        return copied to skipped
+    }
+
+    private fun isAlreadyStaged(outFile: File, expectedSize: Long): Boolean {
+        return outFile.exists() && outFile.isFile &&
+            outFile.length() > 0L &&
+            (expectedSize <= 0L || outFile.length() == expectedSize)
+    }
+
+    private fun copySafFileAtomic(
+        resolver: android.content.ContentResolver,
+        sourceUri: Uri,
+        destFile: File
+    ): Boolean {
+        val tempFile = File(destFile.parentFile, "${destFile.name}.tmp")
+        return try {
+            val stream = resolver.openInputStream(sourceUri) ?: return false
+            stream.use { input ->
+                FileOutputStream(tempFile).use { output ->
+                    input.copyTo(output, bufferSize = 32 * 1024)
+                }
+            }
+            if (destFile.exists()) destFile.delete()
+            tempFile.renameTo(destFile)
+        } catch (_: Exception) {
+            tempFile.delete()
+            false
+        }
+    }
+
+    fun clearStagedCache(context: Context) {
+        File(context.cacheDir, "runtime_staging").deleteRecursively()
     }
 
     private fun safeKey(input: String): String {

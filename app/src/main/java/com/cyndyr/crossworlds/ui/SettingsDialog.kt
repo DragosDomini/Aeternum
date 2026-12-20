@@ -24,8 +24,18 @@ import android.widget.LinearLayout
 import android.widget.ScrollView
 import android.widget.SeekBar
 import android.widget.TextView
+import android.content.ClipData
+import android.content.ClipboardManager
+import android.widget.Toast
 import androidx.core.content.ContextCompat
 import com.cyndyr.crossworlds.R
+import com.cyndyr.crossworlds.data.AchievementsStore
+import com.cyndyr.crossworlds.data.SaveManager
+import com.cyndyr.crossworlds.runtime.ButterscotchRuntimeStatus
+import com.cyndyr.crossworlds.runtime.CheatsStore
+import com.cyndyr.crossworlds.runtime.ControllerStore
+import com.cyndyr.crossworlds.runtime.GameRuntimeStaging
+import com.cyndyr.crossworlds.runtime.WidescreenMode
 
 private class MaxHeightScrollView(
     context: Context,
@@ -93,6 +103,7 @@ internal class SettingsDialog(
     private val onManageApiKey: () -> Unit,
     private val onExportBackup: (draftSettings: AppearanceSettings) -> Unit,
     private val onRestoreBackup: () -> Unit,
+    private val onExportAllSaves: () -> Unit = {},
     private val onSave: (AppearanceSettings) -> Unit,
     private val onReset: () -> Unit,
     private val onDismissUnapplied: (draftMediaPath: String?) -> Unit
@@ -110,6 +121,14 @@ internal class SettingsDialog(
     private lateinit var mediaPreviewScrim: View
     private lateinit var mediaStatusLabel: TextView
     private lateinit var accentPreviewText: TextView
+    private var saveActionBtn: TextView? = null
+    private var exportBackupBtn: TextView? = null
+    private var pickMediaBtn: TextView? = null
+    private val accentFillButtons = mutableListOf<TextView>()
+    private val accentOutlineButtons = mutableListOf<TextView>()
+    private val themedSeekBars = mutableListOf<SeekBar>()
+    private val dropdownChevrons = mutableListOf<ImageView>()
+    private val accentRefreshers = mutableListOf<() -> Unit>()
     private lateinit var bgRgbaControls: RgbaControls
     private lateinit var accentRgbaControls: RgbaControls
     private lateinit var dimValueLabel: TextView
@@ -147,7 +166,6 @@ internal class SettingsDialog(
         val bg = ContextCompat.getColor(context, R.color.cw_bg)
         val border = ContextCompat.getColor(context, R.color.cw_border)
         val pressed = ContextCompat.getColor(context, R.color.cw_surface_pressed)
-        val accent = ContextCompat.getColor(context, R.color.cw_accent)
         val ink = ContextCompat.getColor(context, R.color.cw_ink)
         val inkSecondary = ContextCompat.getColor(context, R.color.cw_ink_secondary)
         val inkMuted = ContextCompat.getColor(context, R.color.cw_ink_muted)
@@ -269,40 +287,42 @@ internal class SettingsDialog(
             orientation = LinearLayout.HORIZONTAL
             setPadding(0, 10.dp(context), 0, 4.dp(context))
         }
+        val pickBtn = TextView(context).apply {
+            text = context.getString(R.string.settings_pick_media)
+            typeface = fonts.bodyBold
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 13f)
+            setTextColor(CrossworldsComponents.contrastTextOn(draft.accentColor))
+            gravity = Gravity.CENTER
+            minHeight = 48.dp(context)
+            setPadding(14.dp(context), 0, 14.dp(context), 0)
+            isClickable = true
+            isFocusable = true
+            background = SurfaceStyle.ripple(context, draft.accentColor, pressed, Color.TRANSPARENT, radiusDp = 10f)
+            setOnClickListener { onPickBackgroundMedia() }
+        }
+        pickMediaBtn = pickBtn
+        accentFillButtons.add(pickBtn)
+        mediaBtnRow.addView(pickBtn, LinearLayout.LayoutParams(0, 48.dp(context), 1f))
+        val clearMediaBtn = TextView(context).apply {
+            text = context.getString(R.string.settings_clear_media)
+            typeface = fonts.bodyMedium
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 12.5f)
+            setTextColor(draft.accentColor)
+            gravity = Gravity.CENTER
+            minHeight = 48.dp(context)
+            setPadding(12.dp(context), 0, 12.dp(context), 0)
+            isClickable = true
+            isFocusable = true
+            background = SurfaceStyle.ripple(context, surfaceRaised, pressed, border, radiusDp = 10f)
+            setOnClickListener {
+                draft = draft.copy(bgMediaPath = null, bgMediaIsGif = false)
+                updateMediaPreview()
+                updateHeaderSummaries()
+            }
+        }
+        accentOutlineButtons.add(clearMediaBtn)
         mediaBtnRow.addView(
-            TextView(context).apply {
-                text = context.getString(R.string.settings_pick_media)
-                typeface = fonts.bodyBold
-                setTextSize(TypedValue.COMPLEX_UNIT_SP, 13f)
-                setTextColor(bg)
-                gravity = Gravity.CENTER
-                minHeight = 48.dp(context)
-                setPadding(14.dp(context), 0, 14.dp(context), 0)
-                isClickable = true
-                isFocusable = true
-                background = SurfaceStyle.ripple(context, accent, ContextCompat.getColor(context, R.color.cw_accent_bright), Color.TRANSPARENT, radiusDp = 10f)
-                setOnClickListener { onPickBackgroundMedia() }
-            },
-            LinearLayout.LayoutParams(0, 48.dp(context), 1f)
-        )
-        mediaBtnRow.addView(
-            TextView(context).apply {
-                text = context.getString(R.string.settings_clear_media)
-                typeface = fonts.bodyMedium
-                setTextSize(TypedValue.COMPLEX_UNIT_SP, 12.5f)
-                setTextColor(inkSecondary)
-                gravity = Gravity.CENTER
-                minHeight = 48.dp(context)
-                setPadding(12.dp(context), 0, 12.dp(context), 0)
-                isClickable = true
-                isFocusable = true
-                background = SurfaceStyle.ripple(context, surfaceRaised, pressed, border, radiusDp = 10f)
-                setOnClickListener {
-                    draft = draft.copy(bgMediaPath = null, bgMediaIsGif = false)
-                    updateMediaPreview()
-                    updateHeaderSummaries()
-                }
-            },
+            clearMediaBtn,
             LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, 48.dp(context)).apply {
                 marginStart = 8.dp(context)
             }
@@ -331,11 +351,11 @@ internal class SettingsDialog(
         dimHeader.addView(dimValueLabel)
         bgMediaPanel.addView(dimHeader)
 
-        bgMediaPanel.addView(SeekBar(context).apply {
+        val dimSeekBar = SeekBar(context).apply {
             max = 230
             progress = draft.bgDimAlpha
-            progressTintList = ColorStateList.valueOf(accent)
-            thumbTintList = ColorStateList.valueOf(ink)
+            progressTintList = ColorStateList.valueOf(draft.accentColor)
+            thumbTintList = ColorStateList.valueOf(draft.accentColor)
             setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
                 override fun onProgressChanged(seekBar: SeekBar?, progress: Int, fromUser: Boolean) {
                     draft = draft.copy(bgDimAlpha = progress)
@@ -345,7 +365,9 @@ internal class SettingsDialog(
                 override fun onStartTrackingTouch(seekBar: SeekBar?) {}
                 override fun onStopTrackingTouch(seekBar: SeekBar?) {}
             })
-        })
+        }
+        themedSeekBars.add(dimSeekBar)
+        bgMediaPanel.addView(dimSeekBar)
         bgBody.addView(bgMediaPanel)
 
         bgSectionController = createDropdownSection(
@@ -466,11 +488,11 @@ internal class SettingsDialog(
             },
             LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
         )
-        apiBody.addView(TextView(context).apply {
+        val manageApiBtn = TextView(context).apply {
             text = context.getString(R.string.settings_api_manage)
             typeface = fonts.bodyMedium
             setTextSize(TypedValue.COMPLEX_UNIT_SP, 13f)
-            setTextColor(ink)
+            setTextColor(draft.accentColor)
             gravity = Gravity.CENTER
             minHeight = 48.dp(context)
             setPadding(14.dp(context), 0, 14.dp(context), 0)
@@ -482,7 +504,9 @@ internal class SettingsDialog(
                 dlg.dismiss()
                 onManageApiKey()
             }
-        })
+        }
+        accentOutlineButtons.add(manageApiBtn)
+        apiBody.addView(manageApiBtn)
 
         apiSectionController = createDropdownSection(
             title = context.getString(R.string.settings_section_api),
@@ -526,54 +550,126 @@ internal class SettingsDialog(
         val backupBtnRow = LinearLayout(context).apply {
             orientation = LinearLayout.HORIZONTAL
         }
+        val expBtn = TextView(context).apply {
+            text = context.getString(R.string.settings_backup_export)
+            typeface = fonts.bodyBold
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 13f)
+            setTextColor(CrossworldsComponents.contrastTextOn(draft.accentColor))
+            gravity = Gravity.CENTER
+            minHeight = 48.dp(context)
+            setPadding(14.dp(context), 0, 14.dp(context), 0)
+            isClickable = true
+            isFocusable = true
+            background = SurfaceStyle.ripple(context, draft.accentColor, pressed, Color.TRANSPARENT, radiusDp = 10f)
+            setOnClickListener {
+                val snapshot = draft
+                onExportBackup(snapshot)
+            }
+        }
+        exportBackupBtn = expBtn
+        accentFillButtons.add(expBtn)
+        backupBtnRow.addView(expBtn, LinearLayout.LayoutParams(0, 48.dp(context), 1f))
+        val restoreBackupBtn = TextView(context).apply {
+            text = context.getString(R.string.settings_backup_restore)
+            typeface = fonts.bodyMedium
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 13f)
+            setTextColor(draft.accentColor)
+            gravity = Gravity.CENTER
+            minHeight = 48.dp(context)
+            setPadding(16.dp(context), 0, 16.dp(context), 0)
+            isClickable = true
+            isFocusable = true
+            background = SurfaceStyle.ripple(context, surfaceRaised, pressed, border, radiusDp = 10f)
+            setOnClickListener {
+                savedOrReset = true
+                dlg.dismiss()
+                onRestoreBackup()
+            }
+        }
+        accentOutlineButtons.add(restoreBackupBtn)
         backupBtnRow.addView(
-            TextView(context).apply {
-                text = context.getString(R.string.settings_backup_export)
-                typeface = fonts.bodyBold
-                setTextSize(TypedValue.COMPLEX_UNIT_SP, 13f)
-                setTextColor(bg)
-                gravity = Gravity.CENTER
-                minHeight = 48.dp(context)
-                setPadding(14.dp(context), 0, 14.dp(context), 0)
-                isClickable = true
-                isFocusable = true
-                background = SurfaceStyle.ripple(
-                    context,
-                    accent,
-                    ContextCompat.getColor(context, R.color.cw_accent_bright),
-                    Color.TRANSPARENT,
-                    radiusDp = 10f
-                )
-                setOnClickListener {
-                    val snapshot = draft
-                    onExportBackup(snapshot)
-                }
-            },
-            LinearLayout.LayoutParams(0, 48.dp(context), 1f)
-        )
-        backupBtnRow.addView(
-            TextView(context).apply {
-                text = context.getString(R.string.settings_backup_restore)
-                typeface = fonts.bodyMedium
-                setTextSize(TypedValue.COMPLEX_UNIT_SP, 13f)
-                setTextColor(ink)
-                gravity = Gravity.CENTER
-                minHeight = 48.dp(context)
-                setPadding(16.dp(context), 0, 16.dp(context), 0)
-                isClickable = true
-                isFocusable = true
-                background = SurfaceStyle.ripple(context, surfaceRaised, pressed, border, radiusDp = 10f)
-                setOnClickListener {
-                    savedOrReset = true
-                    dlg.dismiss()
-                    onRestoreBackup()
-                }
-            },
+            restoreBackupBtn,
             LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, 48.dp(context)).apply {
                 marginStart = 8.dp(context)
             }
         )
         backupBody.addView(backupBtnRow)
+
+        // Auto-backup toggle + Collection Saves Export
+        val autoRow = LinearLayout(context).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            setPadding(0, 10.dp(context), 0, 0)
+        }
+        val autoBtn = TextView(context).apply {
+            typeface = fonts.bodyMedium
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f)
+            gravity = Gravity.CENTER
+            minHeight = 48.dp(context)
+            isClickable = true
+            isFocusable = true
+        }
+        fun refreshAuto() {
+            val on = SaveManager.isAutoBackupEnabled(context)
+            val keep = SaveManager.getRetentionCount(context)
+            autoBtn.text = if (on) "Auto-backup saves: ON (keep $keep)" else "Auto-backup saves: OFF"
+            styleToggle(autoBtn, on)
+        }
+        refreshAuto()
+        accentRefreshers.add(::refreshAuto)
+        autoBtn.setOnClickListener {
+            SaveManager.setAutoBackupEnabled(context, !SaveManager.isAutoBackupEnabled(context))
+            refreshAuto()
+        }
+        autoRow.addView(autoBtn, LinearLayout.LayoutParams(0, 48.dp(context), 1f))
+        val exportSavesBtn = TextView(context).apply {
+            text = "Export Saves"
+            typeface = fonts.bodyMedium
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f)
+            setTextColor(draft.accentColor)
+            gravity = Gravity.CENTER
+            minHeight = 48.dp(context)
+            setPadding(12.dp(context), 0, 12.dp(context), 0)
+            isClickable = true
+            isFocusable = true
+            background = SurfaceStyle.ripple(context, surfaceRaised, pressed, border, radiusDp = 10f)
+            setOnClickListener { onExportAllSaves() }
+        }
+        accentOutlineButtons.add(exportSavesBtn)
+        autoRow.addView(
+            exportSavesBtn,
+            LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, 48.dp(context)).apply {
+                marginStart = 8.dp(context)
+            }
+        )
+        backupBody.addView(autoRow)
+
+        val retentionLabel = TextView(context).apply {
+            text = "Auto-backups kept per game: ${SaveManager.getRetentionCount(context)}"
+            typeface = fonts.bodyRegular
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f)
+            setTextColor(inkSecondary)
+            setPadding(2.dp(context), 10.dp(context), 2.dp(context), 0)
+        }
+        backupBody.addView(retentionLabel)
+        val retentionSeekBar = SeekBar(context).apply {
+            max = 27 // 3..30
+            progress = (SaveManager.getRetentionCount(context) - 3).coerceIn(0, 27)
+            progressTintList = ColorStateList.valueOf(draft.accentColor)
+            thumbTintList = ColorStateList.valueOf(draft.accentColor)
+            setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
+                override fun onProgressChanged(seekBar: SeekBar?, progress: Int, fromUser: Boolean) {
+                    val count = progress + 3
+                    SaveManager.setRetentionCount(context, count)
+                    retentionLabel.text = "Auto-backups kept per game: $count"
+                    refreshAuto()
+                }
+                override fun onStartTrackingTouch(seekBar: SeekBar?) {}
+                override fun onStopTrackingTouch(seekBar: SeekBar?) {}
+            })
+        }
+        themedSeekBars.add(retentionSeekBar)
+        backupBody.addView(retentionSeekBar)
 
         val backupSection = createDropdownSection(
             title = context.getString(R.string.settings_section_backup),
@@ -589,6 +685,826 @@ internal class SettingsDialog(
         )
         scrollContent.addView(
             backupSection.card,
+            LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply {
+                topMargin = 10.dp(context)
+            }
+        )
+
+        // --- Dropdown 5: Controllers & Turbo ---
+        val ctrlStore = ControllerStore(context)
+        val ctrlSummary = TextView(context).apply {
+            text = "${ctrlStore.getActiveProfile().name} · Turbo ${ctrlStore.getGlobalTurboRateHz()} Hz"
+            typeface = fonts.bodyRegular
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 11.5f)
+            setTextColor(inkSecondary)
+            setPadding(0, 2.dp(context), 0, 0)
+        }
+        val ctrlBody = LinearLayout(context).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(12.dp(context), 10.dp(context), 12.dp(context), 12.dp(context))
+        }
+        val autoHideBtn = TextView(context).apply {
+            typeface = fonts.bodyMedium
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f)
+            gravity = Gravity.CENTER
+            minHeight = 48.dp(context)
+            setPadding(10.dp(context), 0, 10.dp(context), 0)
+            isClickable = true
+            isFocusable = true
+        }
+        fun refreshAutoHide() {
+            val on = ctrlStore.isAutoHideOnPhysical()
+            autoHideBtn.text = if (on) "Auto-hide touch controls on physical gamepad: ON" else "Auto-hide touch controls on physical gamepad: OFF"
+            styleToggle(autoHideBtn, on)
+        }
+        refreshAutoHide()
+        accentRefreshers.add(::refreshAutoHide)
+        autoHideBtn.setOnClickListener {
+            ctrlStore.setAutoHideOnPhysical(!ctrlStore.isAutoHideOnPhysical())
+            refreshAutoHide()
+        }
+        ctrlBody.addView(autoHideBtn, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, 48.dp(context)))
+
+        val turboLabel = TextView(context).apply {
+            text = "Global Turbo speed: ${ctrlStore.getGlobalTurboRateHz()} presses / sec"
+            typeface = fonts.bodyRegular
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f)
+            setTextColor(inkSecondary)
+            setPadding(2.dp(context), 10.dp(context), 2.dp(context), 0)
+        }
+        ctrlBody.addView(turboLabel)
+        val turboSeekBar = SeekBar(context).apply {
+            max = 26
+            progress = (ctrlStore.getGlobalTurboRateHz() - 4).coerceIn(0, 26)
+            progressTintList = ColorStateList.valueOf(draft.accentColor)
+            thumbTintList = ColorStateList.valueOf(draft.accentColor)
+            setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
+                override fun onProgressChanged(seekBar: SeekBar?, progress: Int, fromUser: Boolean) {
+                    val hz = progress + 4
+                    ctrlStore.setGlobalTurboRateHz(hz)
+                    turboLabel.text = "Global Turbo speed: $hz presses / sec"
+                    ctrlSummary.text = "${ctrlStore.getActiveProfile().name} · Turbo $hz Hz"
+                }
+                override fun onStartTrackingTouch(seekBar: SeekBar?) {}
+                override fun onStopTrackingTouch(seekBar: SeekBar?) {}
+            })
+        }
+        themedSeekBars.add(turboSeekBar)
+        ctrlBody.addView(turboSeekBar)
+        val ctrlJsonRow = LinearLayout(context).apply {
+            orientation = LinearLayout.HORIZONTAL
+            setPadding(0, 8.dp(context), 0, 0)
+        }
+        val copyLayoutBtn = TextView(context).apply {
+            text = "Copy Layout JSON"
+            typeface = fonts.bodyMedium
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f)
+            setTextColor(draft.accentColor)
+            gravity = Gravity.CENTER
+            minHeight = 48.dp(context)
+            isClickable = true
+            isFocusable = true
+            background = SurfaceStyle.ripple(context, surfaceRaised, pressed, border, radiusDp = 10f)
+            setOnClickListener {
+                val json = ctrlStore.exportProfileJson(ctrlStore.getActiveProfile())
+                val cb = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
+                cb.setPrimaryClip(ClipData.newPlainText("Crossworlds Controller Layout", json))
+                Toast.makeText(context, "Controller layout JSON copied.", Toast.LENGTH_SHORT).show()
+            }
+        }
+        accentOutlineButtons.add(copyLayoutBtn)
+        ctrlJsonRow.addView(copyLayoutBtn, LinearLayout.LayoutParams(0, 48.dp(context), 1f))
+        val importLayoutBtn = TextView(context).apply {
+            text = "Import JSON"
+            typeface = fonts.bodyMedium
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f)
+            setTextColor(draft.accentColor)
+            gravity = Gravity.CENTER
+            minHeight = 48.dp(context)
+            isClickable = true
+            isFocusable = true
+            background = SurfaceStyle.ripple(context, surfaceRaised, pressed, border, radiusDp = 10f)
+            setOnClickListener {
+                val cb = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
+                val clip = cb.primaryClip?.getItemAt(0)?.coerceToText(context)?.toString().orEmpty()
+                val input = android.widget.EditText(context).apply {
+                    hint = "Paste Crossworlds controller JSON…"
+                    setText(clip)
+                    minLines = 4
+                    maxLines = 8
+                }
+                android.app.AlertDialog.Builder(context)
+                    .setTitle("Import Controller Layout")
+                    .setView(input)
+                    .setPositiveButton("Import") { _, _ ->
+                        val imported = ctrlStore.importProfileJson(input.text.toString())
+                        if (imported != null) {
+                            ctrlStore.setActiveGlobalProfile(imported.id)
+                            ctrlSummary.text = "${imported.name} · Turbo ${ctrlStore.getGlobalTurboRateHz()} Hz"
+                            Toast.makeText(context, "Imported layout: ${imported.name}", Toast.LENGTH_SHORT).show()
+                        } else {
+                            Toast.makeText(context, "Invalid controller layout JSON.", Toast.LENGTH_LONG).show()
+                        }
+                    }
+                    .setNegativeButton("Cancel", null)
+                    .show()
+            }
+        }
+        accentOutlineButtons.add(importLayoutBtn)
+        ctrlJsonRow.addView(
+            importLayoutBtn,
+            LinearLayout.LayoutParams(0, 48.dp(context), 1f).apply { marginStart = 8.dp(context) }
+        )
+        ctrlBody.addView(ctrlJsonRow)
+
+        ctrlBody.addView(TextView(context).apply {
+            text = "Customize button positions, scale, opacity, remapping, presets, and per-game layouts inside the in-game ≡ menu while playing."
+            typeface = fonts.bodyRegular
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 11f)
+            setTextColor(inkMuted)
+            setPadding(2.dp(context), 6.dp(context), 2.dp(context), 0)
+        })
+
+        val ctrlSection = createDropdownSection(
+            title = "Controllers & Turbo",
+            summaryView = ctrlSummary,
+            trailingSwatch = null,
+            bodyContent = ctrlBody,
+            bgColor = bg,
+            borderColor = border,
+            rippleColor = pressed,
+            inkColor = ink,
+            chevronColor = inkSecondary,
+            initiallyExpanded = false
+        )
+        scrollContent.addView(
+            ctrlSection.card,
+            LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply {
+                topMargin = 10.dp(context)
+            }
+        )
+
+        // --- Dropdown 6: Cheats ---
+        val cheatsStore = CheatsStore(context)
+        val cheatsSummary = TextView(context).apply {
+            typeface = fonts.bodyRegular
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 11.5f)
+            setPadding(0, 2.dp(context), 0, 0)
+        }
+        fun refreshCheatsSummary() {
+            val enabled = cheatsStore.isCheatsEnabled()
+            cheatsSummary.text = if (enabled) {
+                "Enabled · ${CheatsStore.formatSpeed(cheatsStore.getGameSpeed())} · ${cheatsStore.getWidescreenMode().label}"
+            } else {
+                "Disabled"
+            }
+            cheatsSummary.setTextColor(
+                if (enabled) ContextCompat.getColor(context, R.color.cw_emerald) else inkSecondary
+            )
+        }
+        refreshCheatsSummary()
+
+        val cheatsBody = LinearLayout(context).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(12.dp(context), 10.dp(context), 12.dp(context), 12.dp(context))
+        }
+
+        // Master toggle: Enable Cheats menu in-game
+        val cheatsToggleBtn = TextView(context).apply {
+            typeface = fonts.bodyMedium
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f)
+            gravity = Gravity.CENTER
+            minHeight = 48.dp(context)
+            setPadding(10.dp(context), 0, 10.dp(context), 0)
+            isClickable = true
+            isFocusable = true
+        }
+        fun refreshCheatsToggle() {
+            val on = cheatsStore.isCheatsEnabled()
+            cheatsToggleBtn.text = if (on) "In-game Cheats menu: ON" else "In-game Cheats menu: OFF"
+            styleToggle(cheatsToggleBtn, on)
+        }
+        refreshCheatsToggle()
+        accentRefreshers.add(::refreshCheatsToggle)
+        cheatsToggleBtn.setOnClickListener {
+            cheatsStore.setCheatsEnabled(!cheatsStore.isCheatsEnabled())
+            refreshCheatsToggle()
+            refreshCheatsSummary()
+        }
+        cheatsBody.addView(cheatsToggleBtn, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, 48.dp(context)))
+
+        // Safety backup toggle
+        val cheatBackupBtn = TextView(context).apply {
+            typeface = fonts.bodyMedium
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f)
+            gravity = Gravity.CENTER
+            minHeight = 48.dp(context)
+            setPadding(10.dp(context), 0, 10.dp(context), 0)
+            isClickable = true
+            isFocusable = true
+        }
+        fun refreshCheatBackup() {
+            val on = cheatsStore.isAutoBackupBeforeCheat()
+            cheatBackupBtn.text = if (on) "Auto-backup before room warp: ON" else "Auto-backup before room warp: OFF"
+            styleToggle(cheatBackupBtn, on)
+        }
+        refreshCheatBackup()
+        accentRefreshers.add(::refreshCheatBackup)
+        cheatBackupBtn.setOnClickListener {
+            cheatsStore.setAutoBackupBeforeCheat(!cheatsStore.isAutoBackupBeforeCheat())
+            refreshCheatBackup()
+        }
+        cheatsBody.addView(
+            cheatBackupBtn,
+            LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, 48.dp(context)).apply {
+                topMargin = 8.dp(context)
+            }
+        )
+
+        // Show FPS HUD toggle
+        val cheatHudBtn = TextView(context).apply {
+            typeface = fonts.bodyMedium
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f)
+            gravity = Gravity.CENTER
+            minHeight = 48.dp(context)
+            setPadding(10.dp(context), 0, 10.dp(context), 0)
+            isClickable = true
+            isFocusable = true
+        }
+        fun refreshCheatHud() {
+            val on = cheatsStore.isShowHud()
+            cheatHudBtn.text = if (on) "Performance HUD (FPS): ON" else "Performance HUD (FPS): OFF"
+            styleToggle(cheatHudBtn, on)
+        }
+        refreshCheatHud()
+        accentRefreshers.add(::refreshCheatHud)
+        cheatHudBtn.setOnClickListener {
+            cheatsStore.setShowHud(!cheatsStore.isShowHud())
+            refreshCheatHud()
+        }
+        cheatsBody.addView(
+            cheatHudBtn,
+            LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, 48.dp(context)).apply {
+                topMargin = 8.dp(context)
+            }
+        )
+
+        // Game Speed slider (0.25x .. 4.00x in 0.25 steps -> progress 0..15)
+        val speedLabel = TextView(context).apply {
+            text = "Game speed: ${CheatsStore.formatSpeed(cheatsStore.getGameSpeed())}"
+            typeface = fonts.bodyRegular
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f)
+            setTextColor(inkSecondary)
+            setPadding(2.dp(context), 12.dp(context), 2.dp(context), 0)
+        }
+        cheatsBody.addView(speedLabel)
+        val speedSeek = SeekBar(context).apply {
+            max = 15
+            progress = ((cheatsStore.getGameSpeed() - 0.25f) / 0.25f).toInt().coerceIn(0, 15)
+            progressTintList = ColorStateList.valueOf(draft.accentColor)
+            thumbTintList = ColorStateList.valueOf(draft.accentColor)
+            setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
+                override fun onProgressChanged(seekBar: SeekBar?, progress: Int, fromUser: Boolean) {
+                    val spd = 0.25f + progress * 0.25f
+                    cheatsStore.setGameSpeed(spd)
+                    speedLabel.text = "Game speed: ${CheatsStore.formatSpeed(spd)}"
+                    refreshCheatsSummary()
+                }
+                override fun onStartTrackingTouch(seekBar: SeekBar?) {}
+                override fun onStopTrackingTouch(seekBar: SeekBar?) {}
+            })
+        }
+        themedSeekBars.add(speedSeek)
+        cheatsBody.addView(speedSeek)
+
+        // Camera Zoom slider (0.50x .. 2.00x in 0.10 steps -> progress 0..15)
+        val zoomLabel = TextView(context).apply {
+            text = "Free camera zoom: ${CheatsStore.formatZoom(cheatsStore.getCameraZoom())}"
+            typeface = fonts.bodyRegular
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f)
+            setTextColor(inkSecondary)
+            setPadding(2.dp(context), 8.dp(context), 2.dp(context), 0)
+        }
+        cheatsBody.addView(zoomLabel)
+        val zoomSeek = SeekBar(context).apply {
+            max = 15
+            progress = ((cheatsStore.getCameraZoom() - 0.5f) / 0.1f).toInt().coerceIn(0, 15)
+            progressTintList = ColorStateList.valueOf(draft.accentColor)
+            thumbTintList = ColorStateList.valueOf(draft.accentColor)
+            setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
+                override fun onProgressChanged(seekBar: SeekBar?, progress: Int, fromUser: Boolean) {
+                    val zm = 0.5f + progress * 0.1f
+                    cheatsStore.setCameraZoom(zm)
+                    zoomLabel.text = "Free camera zoom: ${CheatsStore.formatZoom(zm)}"
+                }
+                override fun onStartTrackingTouch(seekBar: SeekBar?) {}
+                override fun onStopTrackingTouch(seekBar: SeekBar?) {}
+            })
+        }
+        themedSeekBars.add(zoomSeek)
+        cheatsBody.addView(zoomSeek)
+
+        // Widescreen Hack mode chips
+        cheatsBody.addView(TextView(context).apply {
+            text = "Widescreen hack"
+            typeface = fonts.bodyRegular
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f)
+            setTextColor(inkSecondary)
+            setPadding(2.dp(context), 8.dp(context), 2.dp(context), 6.dp(context))
+        })
+        val wsRow = LinearLayout(context).apply { orientation = LinearLayout.HORIZONTAL }
+        val wsButtons = mutableMapOf<WidescreenMode, TextView>()
+        fun refreshWsButtons() {
+            val active = cheatsStore.getWidescreenMode()
+            wsButtons.forEach { (mode, btn) ->
+                val selected = mode == active
+                btn.setTextColor(if (selected) CrossworldsComponents.contrastTextOn(draft.accentColor) else inkSecondary)
+                btn.background = SurfaceStyle.ripple(
+                    context,
+                    if (selected) draft.accentColor else surfaceRaised,
+                    pressed,
+                    if (selected) Color.TRANSPARENT else border,
+                    radiusDp = 10f
+                )
+            }
+        }
+        WidescreenMode.entries.forEachIndexed { idx, mode ->
+            val btn = TextView(context).apply {
+                text = when (mode) {
+                    WidescreenMode.OFF -> "Off"
+                    WidescreenMode.RATIO_16_9 -> "16:9"
+                    WidescreenMode.MATCH_SCREEN -> "Full"
+                }
+                typeface = fonts.bodyBold
+                setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f)
+                gravity = Gravity.CENTER
+                minHeight = 48.dp(context)
+                isClickable = true
+                isFocusable = true
+                setOnClickListener {
+                    cheatsStore.setWidescreenMode(mode)
+                    refreshWsButtons()
+                    refreshCheatsSummary()
+                }
+            }
+            wsButtons[mode] = btn
+            wsRow.addView(
+                btn,
+                LinearLayout.LayoutParams(0, 48.dp(context), 1f).apply {
+                    if (idx > 0) marginStart = 6.dp(context)
+                }
+            )
+        }
+        refreshWsButtons()
+        accentRefreshers.add(::refreshWsButtons)
+        cheatsBody.addView(wsRow)
+
+        // Reset defaults button
+        val resetCheatsBtn = TextView(context).apply {
+            text = "Reset Speed, Zoom & Widescreen"
+            typeface = fonts.bodyMedium
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f)
+            setTextColor(draft.accentColor)
+            gravity = Gravity.CENTER
+            minHeight = 48.dp(context)
+            isClickable = true
+            isFocusable = true
+            background = SurfaceStyle.ripple(context, surfaceRaised, pressed, border, radiusDp = 10f)
+            setOnClickListener {
+                cheatsStore.resetGameplayModifiers()
+                speedSeek.progress = 3 // 1.00x
+                zoomSeek.progress = 5  // 1.00x
+                refreshWsButtons()
+                refreshCheatsSummary()
+                Toast.makeText(context, "Cheats reset to native defaults.", Toast.LENGTH_SHORT).show()
+            }
+        }
+        accentOutlineButtons.add(resetCheatsBtn)
+        cheatsBody.addView(
+            resetCheatsBtn,
+            LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, 48.dp(context)).apply {
+                topMargin = 10.dp(context)
+            }
+        )
+
+        cheatsBody.addView(TextView(context).apply {
+            text = "All modifiers above connect directly to Butterscotch's native renderer. Room Warp (live room list for the running game) is inside the in-game ≡ → Cheats menu."
+            typeface = fonts.bodyRegular
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 11f)
+            setTextColor(inkMuted)
+            setPadding(2.dp(context), 8.dp(context), 2.dp(context), 0)
+        })
+
+        val cheatsSection = createDropdownSection(
+            title = "Cheats",
+            summaryView = cheatsSummary,
+            trailingSwatch = null,
+            bodyContent = cheatsBody,
+            bgColor = bg,
+            borderColor = border,
+            rippleColor = pressed,
+            inkColor = ink,
+            chevronColor = inkSecondary,
+            initiallyExpanded = false
+        )
+        scrollContent.addView(
+            cheatsSection.card,
+            LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply {
+                topMargin = 10.dp(context)
+            }
+        )
+
+        // --- Dropdown 7: Steam & Achievements ---
+        val settingsApiStore = ApiKeyStore(context)
+        val steamSummary = TextView(context).apply {
+            typeface = fonts.bodyRegular
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 11.5f)
+            setPadding(0, 2.dp(context), 0, 0)
+        }
+        fun refreshSteamSummary() {
+            val hasKey = settingsApiStore.hasSteamApiKey()
+            val hasId = settingsApiStore.getSteamId64().isNotBlank()
+            steamSummary.text = when {
+                hasKey && hasId -> "Steam Web API key & ID saved"
+                hasKey -> "API key saved · Add SteamID64 for progress"
+                else -> "Store lookup active · Backup ready"
+            }
+            steamSummary.setTextColor(
+                if (hasKey) ContextCompat.getColor(context, R.color.cw_emerald) else inkSecondary
+            )
+        }
+        refreshSteamSummary()
+
+        val steamBody = LinearLayout(context).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(12.dp(context), 10.dp(context), 12.dp(context), 12.dp(context))
+        }
+        steamBody.addView(TextView(context).apply {
+            text = "Steam Store checks work automatically with no key. Add your personal Steam Web API key (encrypted on-device) and SteamID64 to sync official achievements. Non-Steam games automatically use Backup Achievements."
+            typeface = fonts.bodyRegular
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 11.5f)
+            setTextColor(inkSecondary)
+            setPadding(2.dp(context), 0, 2.dp(context), 8.dp(context))
+        })
+        val steamKeyInput = android.widget.EditText(context).apply {
+            hint = "Steam Web API key (optional)"
+            setText(settingsApiStore.getSteamApiKey())
+            setTextColor(ink)
+            setHintTextColor(inkMuted)
+            isSingleLine = true
+            inputType = android.text.InputType.TYPE_CLASS_TEXT or android.text.InputType.TYPE_TEXT_VARIATION_PASSWORD
+        }
+        val steamIdInput = android.widget.EditText(context).apply {
+            hint = "SteamID64 (optional, 17 digits)"
+            setText(settingsApiStore.getSteamId64())
+            setTextColor(ink)
+            setHintTextColor(inkMuted)
+            isSingleLine = true
+            inputType = android.text.InputType.TYPE_CLASS_NUMBER
+        }
+        steamBody.addView(steamKeyInput)
+        steamBody.addView(steamIdInput)
+        val steamBtnRow = LinearLayout(context).apply {
+            orientation = LinearLayout.HORIZONTAL
+            setPadding(0, 8.dp(context), 0, 0)
+        }
+        val steamSaveBtn = TextView(context).apply {
+            text = "Save Steam Settings"
+            typeface = fonts.bodyBold
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f)
+            setTextColor(CrossworldsComponents.contrastTextOn(draft.accentColor))
+            gravity = Gravity.CENTER
+            minHeight = 48.dp(context)
+            isClickable = true
+            isFocusable = true
+            background = SurfaceStyle.ripple(context, draft.accentColor, pressed, Color.TRANSPARENT, radiusDp = 10f)
+            setOnClickListener {
+                settingsApiStore.saveSteamApiKey(steamKeyInput.text.toString())
+                settingsApiStore.saveSteamId64(steamIdInput.text.toString())
+                refreshSteamSummary()
+                Toast.makeText(context, "Steam settings saved securely.", Toast.LENGTH_SHORT).show()
+            }
+        }
+        accentFillButtons.add(steamSaveBtn)
+        steamBtnRow.addView(steamSaveBtn, LinearLayout.LayoutParams(0, 48.dp(context), 1f))
+        val clearSteamBtn = TextView(context).apply {
+            text = "Clear"
+            typeface = fonts.bodyMedium
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f)
+            setTextColor(draft.accentColor)
+            gravity = Gravity.CENTER
+            minHeight = 48.dp(context)
+            setPadding(14.dp(context), 0, 14.dp(context), 0)
+            isClickable = true
+            isFocusable = true
+            background = SurfaceStyle.ripple(context, surfaceRaised, pressed, border, radiusDp = 10f)
+            setOnClickListener {
+                settingsApiStore.clearSteamApiKey()
+                settingsApiStore.saveSteamId64("")
+                steamKeyInput.setText("")
+                steamIdInput.setText("")
+                refreshSteamSummary()
+                Toast.makeText(context, "Steam credentials cleared.", Toast.LENGTH_SHORT).show()
+            }
+        }
+        accentOutlineButtons.add(clearSteamBtn)
+        steamBtnRow.addView(
+            clearSteamBtn,
+            LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, 48.dp(context)).apply {
+                marginStart = 8.dp(context)
+            }
+        )
+        steamBody.addView(steamBtnRow)
+
+        val achToastsBtn = TextView(context).apply {
+            typeface = fonts.bodyMedium
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f)
+            gravity = Gravity.CENTER
+            minHeight = 48.dp(context)
+            isClickable = true
+            isFocusable = true
+        }
+        fun refreshAchToasts() {
+            val on = AchievementsStore.isToastsEnabled(context)
+            achToastsBtn.text = if (on) "Achievement toast banners: ON" else "Achievement toast banners: OFF"
+            styleToggle(achToastsBtn, on)
+        }
+        refreshAchToasts()
+        accentRefreshers.add(::refreshAchToasts)
+        achToastsBtn.setOnClickListener {
+            AchievementsStore.setToastsEnabled(context, !AchievementsStore.isToastsEnabled(context))
+            refreshAchToasts()
+        }
+        steamBody.addView(
+            achToastsBtn,
+            LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, 48.dp(context)).apply {
+                topMargin = 10.dp(context)
+            }
+        )
+
+        val achAutosaveBtn = TextView(context).apply {
+            typeface = fonts.bodyMedium
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f)
+            gravity = Gravity.CENTER
+            minHeight = 48.dp(context)
+            isClickable = true
+            isFocusable = true
+        }
+        fun refreshAchAutosave() {
+            val on = AchievementsStore.isAutosaveEnabled(context)
+            achAutosaveBtn.text = if (on) "Achievement autosave snapshots: ON" else "Achievement autosave snapshots: OFF"
+            styleToggle(achAutosaveBtn, on)
+        }
+        refreshAchAutosave()
+        accentRefreshers.add(::refreshAchAutosave)
+        achAutosaveBtn.setOnClickListener {
+            AchievementsStore.setAutosaveEnabled(context, !AchievementsStore.isAutosaveEnabled(context))
+            refreshAchAutosave()
+        }
+        steamBody.addView(
+            achAutosaveBtn,
+            LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, 48.dp(context)).apply {
+                topMargin = 8.dp(context)
+            }
+        )
+
+        val steamSection = createDropdownSection(
+            title = "Steam & Achievements",
+            summaryView = steamSummary,
+            trailingSwatch = null,
+            bodyContent = steamBody,
+            bgColor = bg,
+            borderColor = border,
+            rippleColor = pressed,
+            inkColor = ink,
+            chevronColor = inkSecondary,
+            initiallyExpanded = false
+        )
+        scrollContent.addView(
+            steamSection.card,
+            LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply {
+                topMargin = 10.dp(context)
+            }
+        )
+
+        // --- Dropdown 8: API Runtimes -> Butterscotch Runtime ---
+        val runtimeSummary = TextView(context).apply {
+            val snap = ButterscotchRuntimeStatus.snapshot(context, attemptLoad = true)
+            text = when {
+                !snap.libraryInstalled -> "Butterscotch library missing"
+                snap.runtimeLaunched -> "Butterscotch · Running"
+                snap.libraryLoaded -> "Butterscotch · Loaded"
+                else -> "Butterscotch · Ready to load"
+            }
+            typeface = fonts.bodyRegular
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 11.5f)
+            setTextColor(
+                ContextCompat.getColor(
+                    context,
+                    if (snap.libraryInstalled) R.color.cw_emerald else R.color.cw_danger
+                )
+            )
+            setPadding(0, 2.dp(context), 0, 0)
+        }
+        val apiRuntimesBody = LinearLayout(context).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(10.dp(context), 10.dp(context), 10.dp(context), 12.dp(context))
+        }
+
+        val bsStatusList = LinearLayout(context).apply {
+            orientation = LinearLayout.VERTICAL
+        }
+        val bsLogsView = TextView(context).apply {
+            typeface = fonts.monoRegular
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 10.5f)
+            setTextColor(inkMuted)
+            background = SurfaceStyle.rounded(context, surface, border, 1f, radiusDp = 8f)
+            setPadding(10.dp(context), 8.dp(context), 10.dp(context), 8.dp(context))
+        }
+
+        fun refreshButterscotchPanel(attemptLoad: Boolean) {
+            val s = ButterscotchRuntimeStatus.snapshot(context, attemptLoad = attemptLoad)
+            val okColor = ContextCompat.getColor(context, R.color.cw_emerald)
+            val warnColor = ContextCompat.getColor(context, R.color.cw_amber)
+            val errColor = ContextCompat.getColor(context, R.color.cw_danger)
+
+            bsStatusList.removeAllViews()
+            fun addStatusRow(label: String, value: String, color: Int) {
+                val r = LinearLayout(context).apply {
+                    orientation = LinearLayout.HORIZONTAL
+                    setPadding(0, 2.dp(context), 0, 2.dp(context))
+                }
+                r.addView(TextView(context).apply {
+                    text = label
+                    typeface = fonts.bodyRegular
+                    setTextSize(TypedValue.COMPLEX_UNIT_SP, 11.5f)
+                    setTextColor(inkSecondary)
+                }, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
+                r.addView(TextView(context).apply {
+                    text = value
+                    typeface = fonts.monoBold
+                    setTextSize(TypedValue.COMPLEX_UNIT_SP, 11f)
+                    setTextColor(color)
+                })
+                bsStatusList.addView(r)
+            }
+
+            addStatusRow("Library packaged", if (s.libraryInstalled) "libbutterscotch.so" else "Missing", if (s.libraryInstalled) okColor else errColor)
+            addStatusRow("Library loaded", if (s.libraryLoaded) "Yes" else "Not yet", if (s.libraryLoaded) okColor else warnColor)
+            addStatusRow("Runtime initialized", if (s.runtimeInitialized) "Yes" else "No", if (s.runtimeInitialized) okColor else warnColor)
+            addStatusRow("Game validated", if (s.gameValidated) "Yes" else "None", if (s.gameValidated) okColor else inkMuted)
+            addStatusRow("Runtime launched", if (s.runtimeLaunched) "Running" else "Idle", if (s.runtimeLaunched) okColor else inkMuted)
+            addStatusRow("Graphics initialized", if (s.graphicsInitialized) "Yes" else "No", if (s.graphicsInitialized) okColor else inkMuted)
+            addStatusRow("Audio initialized", if (s.audioInitialized) "Yes" else "No", if (s.audioInitialized) okColor else inkMuted)
+            addStatusRow("Responding", if (s.responding) "Frame ${s.frameCount}" else "No", if (s.responding) okColor else inkMuted)
+            if (!s.lastError.isNullOrBlank()) {
+                addStatusRow("Last error", "See log", errColor)
+                bsStatusList.addView(TextView(context).apply {
+                    text = s.lastError
+                    typeface = fonts.monoRegular
+                    setTextSize(TypedValue.COMPLEX_UNIT_SP, 10.5f)
+                    setTextColor(errColor)
+                    setPadding(0, 4.dp(context), 0, 2.dp(context))
+                })
+            }
+
+            runtimeSummary.text = when {
+                s.runtimeLaunched -> "Butterscotch · Running"
+                s.libraryLoaded && s.runtimeInitialized -> "Butterscotch · Online & Loaded"
+                s.libraryLoaded -> "Butterscotch · Loaded"
+                !s.libraryInstalled -> "Butterscotch library missing"
+                else -> "Butterscotch · Load error"
+            }
+            runtimeSummary.setTextColor(
+                when {
+                    s.libraryLoaded && s.runtimeInitialized -> okColor
+                    s.libraryLoaded -> warnColor
+                    else -> errColor
+                }
+            )
+
+            bsLogsView.text = if (s.logs.isEmpty()) {
+                "No runtime log events recorded yet in this session."
+            } else {
+                s.logs.takeLast(12).joinToString("\n")
+            }
+        }
+
+        val bsInnerBody = LinearLayout(context).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(12.dp(context), 8.dp(context), 12.dp(context), 10.dp(context))
+        }
+        bsInnerBody.addView(bsStatusList)
+        bsInnerBody.addView(TextView(context).apply {
+            text = "Recent Runtime Logs"
+            typeface = fonts.bodyBold
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 11.5f)
+            setTextColor(ink)
+            setPadding(0, 10.dp(context), 0, 4.dp(context))
+        })
+        bsInnerBody.addView(bsLogsView)
+
+        val bsActionRow = LinearLayout(context).apply {
+            orientation = LinearLayout.HORIZONTAL
+            setPadding(0, 10.dp(context), 0, 0)
+        }
+        val probeRuntimeBtn = TextView(context).apply {
+            text = "Probe Runtime"
+            typeface = fonts.bodyBold
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f)
+            setTextColor(draft.accentColor)
+            gravity = Gravity.CENTER
+            minHeight = 48.dp(context)
+            isClickable = true
+            isFocusable = true
+            background = SurfaceStyle.ripple(context, surfaceRaised, pressed, border, radiusDp = 10f)
+            setOnClickListener { refreshButterscotchPanel(attemptLoad = true) }
+        }
+        accentOutlineButtons.add(probeRuntimeBtn)
+        bsActionRow.addView(probeRuntimeBtn, LinearLayout.LayoutParams(0, 48.dp(context), 1f))
+        val copyDiagnosticsBtn = TextView(context).apply {
+            text = "Copy Diagnostics"
+            typeface = fonts.bodyBold
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f)
+            setTextColor(CrossworldsComponents.contrastTextOn(draft.accentColor))
+            gravity = Gravity.CENTER
+            minHeight = 48.dp(context)
+            isClickable = true
+            isFocusable = true
+            background = SurfaceStyle.ripple(context, draft.accentColor, pressed, Color.TRANSPARENT, radiusDp = 10f)
+            setOnClickListener {
+                val report = ButterscotchRuntimeStatus.formatDiagnosticsText(context)
+                val cb = context.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
+                cb?.setPrimaryClip(ClipData.newPlainText("Crossworlds Diagnostics", report))
+                Toast.makeText(context, "Diagnostics copied.", Toast.LENGTH_SHORT).show()
+            }
+        }
+        accentFillButtons.add(copyDiagnosticsBtn)
+        bsActionRow.addView(
+            copyDiagnosticsBtn,
+            LinearLayout.LayoutParams(0, 48.dp(context), 1f).apply { marginStart = 8.dp(context) }
+        )
+        bsInnerBody.addView(bsActionRow)
+
+        val clearCacheBtn = TextView(context).apply {
+            text = "Clear Cached Game Files (Keeps Saves)"
+            typeface = fonts.bodyMedium
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 11.5f)
+            setTextColor(draft.accentColor)
+            gravity = Gravity.CENTER
+            minHeight = 48.dp(context)
+            isClickable = true
+            isFocusable = true
+            background = SurfaceStyle.ripple(context, surfaceRaised, pressed, border, radiusDp = 10f)
+            setOnClickListener {
+                GameRuntimeStaging.clearStagedCache(context)
+                Toast.makeText(context, "Staged game cache cleared. Saves untouched.", Toast.LENGTH_SHORT).show()
+            }
+        }
+        accentOutlineButtons.add(clearCacheBtn)
+        bsInnerBody.addView(
+            clearCacheBtn,
+            LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, 48.dp(context)).apply {
+                topMargin = 8.dp(context)
+            }
+        )
+
+        val bsSummarySub = TextView(context).apply {
+            text = "GameMaker WAD 8–17 · miniaudio + GLES3"
+            typeface = fonts.bodyRegular
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 11f)
+            setTextColor(inkMuted)
+            setPadding(0, 2.dp(context), 0, 0)
+        }
+        val bsNested = createDropdownSection(
+            title = "Butterscotch Runtime",
+            summaryView = bsSummarySub,
+            trailingSwatch = null,
+            bodyContent = bsInnerBody,
+            bgColor = surface,
+            borderColor = border,
+            rippleColor = pressed,
+            inkColor = ink,
+            chevronColor = inkSecondary,
+            initiallyExpanded = true
+        )
+        apiRuntimesBody.addView(bsNested.card)
+        refreshButterscotchPanel(attemptLoad = true)
+
+        val apiRuntimesSection = createDropdownSection(
+            title = "API Runtimes",
+            summaryView = runtimeSummary,
+            trailingSwatch = null,
+            bodyContent = apiRuntimesBody,
+            bgColor = bg,
+            borderColor = border,
+            rippleColor = pressed,
+            inkColor = ink,
+            chevronColor = inkSecondary,
+            initiallyExpanded = false
+        )
+        scrollContent.addView(
+            apiRuntimesSection.card,
             LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply {
                 topMargin = 10.dp(context)
             }
@@ -617,30 +1533,27 @@ internal class SettingsDialog(
         actions.addView(textBtn(context.getString(R.string.settings_cancel), inkSecondary, pressed) {
             dlg.dismiss()
         })
+        val saveBtn = TextView(context).apply {
+            text = context.getString(R.string.settings_save)
+            typeface = fonts.bodyBold
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 14f)
+            setTextColor(CrossworldsComponents.contrastTextOn(draft.accentColor))
+            gravity = Gravity.CENTER
+            minHeight = 48.dp(context)
+            setPadding(20.dp(context), 0, 20.dp(context), 0)
+            isClickable = true
+            isFocusable = true
+            background = SurfaceStyle.ripple(context, draft.accentColor, pressed, Color.TRANSPARENT, radiusDp = 10f)
+            setOnClickListener {
+                savedOrReset = true
+                onSave(draft)
+                dlg.dismiss()
+            }
+        }
+        saveActionBtn = saveBtn
+        accentFillButtons.add(saveBtn)
         actions.addView(
-            TextView(context).apply {
-                text = context.getString(R.string.settings_save)
-                typeface = fonts.bodyBold
-                setTextSize(TypedValue.COMPLEX_UNIT_SP, 14f)
-                setTextColor(bg)
-                gravity = Gravity.CENTER
-                minHeight = 48.dp(context)
-                setPadding(20.dp(context), 0, 20.dp(context), 0)
-                isClickable = true
-                isFocusable = true
-                background = SurfaceStyle.ripple(
-                    context,
-                    accent,
-                    ContextCompat.getColor(context, R.color.cw_accent_bright),
-                    Color.TRANSPARENT,
-                    radiusDp = 10f
-                )
-                setOnClickListener {
-                    savedOrReset = true
-                    onSave(draft)
-                    dlg.dismiss()
-                }
-            },
+            saveBtn,
             LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, 48.dp(context)).apply {
                 marginStart = 6.dp(context)
             }
@@ -696,10 +1609,11 @@ internal class SettingsDialog(
 
         val chevron = ImageView(context).apply {
             setImageResource(R.drawable.ic_chevron_down)
-            setColorFilter(chevronColor)
+            setColorFilter(draft.accentColor)
             rotation = if (initiallyExpanded) 180f else 0f
             importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
         }
+        dropdownChevrons.add(chevron)
 
         val divider = View(context).apply {
             setBackgroundColor(borderColor)
@@ -801,8 +1715,8 @@ internal class SettingsDialog(
     }
 
     private fun updateBackgroundModeUi() {
-        val accent = ContextCompat.getColor(context, R.color.cw_accent)
-        val accentDim = ContextCompat.getColor(context, R.color.cw_accent_dim)
+        val accent = draft.accentColor
+        val accentDim = CrossworldsComponents.accentTint(accent, 46)
         val surfaceRaised = ContextCompat.getColor(context, R.color.cw_surface_raised)
         val border = ContextCompat.getColor(context, R.color.cw_border)
         val ink = ContextCompat.getColor(context, R.color.cw_ink)
@@ -846,8 +1760,27 @@ internal class SettingsDialog(
         }
     }
 
+    private fun styleToggle(btn: TextView, active: Boolean) {
+        val accent = draft.accentColor
+        val surfaceRaised = ContextCompat.getColor(context, R.color.cw_surface_raised)
+        val pressed = ContextCompat.getColor(context, R.color.cw_surface_pressed)
+        val border = ContextCompat.getColor(context, R.color.cw_border)
+        val inkSecondary = ContextCompat.getColor(context, R.color.cw_ink_secondary)
+        btn.setTextColor(if (active) accent else inkSecondary)
+        btn.background = SurfaceStyle.ripple(
+            context,
+            if (active) CrossworldsComponents.accentTint(accent, 42) else surfaceRaised,
+            pressed,
+            if (active) accent else border,
+            radiusDp = 10f
+        )
+    }
+
     private fun updateAccentPreview() {
         val ink = ContextCompat.getColor(context, R.color.cw_ink)
+        val pressed = ContextCompat.getColor(context, R.color.cw_surface_pressed)
+        val surfaceRaised = ContextCompat.getColor(context, R.color.cw_surface_raised)
+        val border = ContextCompat.getColor(context, R.color.cw_border)
         val p1 = context.getString(R.string.logo_word_primary)
         val p2 = context.getString(R.string.logo_word_secondary)
         accentPreviewText.text = SpannableStringBuilder().apply {
@@ -857,6 +1790,26 @@ internal class SettingsDialog(
             append(p2)
             setSpan(ForegroundColorSpan(draft.accentColor), s, length, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
         }
+        val accent = draft.accentColor
+        val onAccent = CrossworldsComponents.contrastTextOn(accent)
+        val subtleAccentBorder = CrossworldsComponents.accentTint(accent, 115)
+        accentFillButtons.forEach { btn ->
+            btn.setTextColor(onAccent)
+            btn.background = SurfaceStyle.ripple(context, accent, pressed, Color.TRANSPARENT, radiusDp = 10f)
+        }
+        accentOutlineButtons.forEach { btn ->
+            btn.setTextColor(accent)
+            btn.background = SurfaceStyle.ripple(context, surfaceRaised, pressed, subtleAccentBorder.takeIf { Color.alpha(accent) > 0 } ?: border, radiusDp = 10f)
+        }
+        themedSeekBars.forEach { bar ->
+            bar.progressTintList = ColorStateList.valueOf(accent)
+            bar.thumbTintList = ColorStateList.valueOf(accent)
+        }
+        dropdownChevrons.forEach { icon ->
+            icon.setColorFilter(accent)
+        }
+        accentRefreshers.forEach { it() }
+        updateBackgroundModeUi()
     }
 
     private class RgbaControls(val root: LinearLayout)

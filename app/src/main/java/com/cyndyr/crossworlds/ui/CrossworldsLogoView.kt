@@ -99,7 +99,7 @@ internal object CrossworldsHeroBuilder {
                 context = context,
                 fillColor = surface,
                 rippleColor = pressed,
-                strokeColor = border,
+                strokeColor = accentColor,
                 radiusDp = 14f
             )
             clipToOutline = true
@@ -108,10 +108,10 @@ internal object CrossworldsHeroBuilder {
             val img = ImageView(context).apply {
                 importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
             }
-            heroIconSpec.applyTo(img, padPx = 10.dp(context))
+            heroIconSpec.applyTo(img, padPx = 10.dp(context), accentColor = accentColor)
             addView(img, FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT))
         }
-        topRow.addView(emblemTile, LinearLayout.LayoutParams(56.dp(context), 56.dp(context)))
+        topRow.addView(emblemTile, LinearLayout.LayoutParams(52.dp(context), 52.dp(context)))
 
         val titleCol = LinearLayout(context).apply {
             orientation = LinearLayout.VERTICAL
@@ -128,14 +128,26 @@ internal object CrossworldsHeroBuilder {
             setSpan(ForegroundColorSpan(accentColor), s, length, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
         }
 
-        titleCol.addView(TextView(context).apply {
-            text = lockup
-            typeface = fonts.orbitronBold
-            setTextSize(TypedValue.COMPLEX_UNIT_SP, 20f)
-            letterSpacing = 0.05f
-            maxLines = 1
-            includeFontPadding = false
-        })
+        titleCol.addView(
+            TextView(context).apply {
+                text = lockup
+                typeface = fonts.orbitronBold
+                setTextSize(TypedValue.COMPLEX_UNIT_SP, 20f)
+                letterSpacing = 0.03f
+                maxLines = 1
+                includeFontPadding = false
+                setAutoSizeTextTypeUniformWithConfiguration(
+                    11,
+                    22,
+                    1,
+                    TypedValue.COMPLEX_UNIT_SP
+                )
+            },
+            LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT,
+                LinearLayout.LayoutParams.WRAP_CONTENT
+            )
+        )
 
         titleCol.addView(TextView(context).apply {
             text = context.getString(R.string.logo_tagline)
@@ -158,7 +170,7 @@ internal object CrossworldsHeroBuilder {
                 addView(
                     ImageView(context).apply {
                         setImageResource(R.drawable.ic_photo)
-                        setColorFilter(inkSecondary, PorterDuff.Mode.SRC_IN)
+                        setColorFilter(accentColor, PorterDuff.Mode.SRC_IN)
                         importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
                     },
                     FrameLayout.LayoutParams(20.dp(context), 20.dp(context), Gravity.CENTER)
@@ -178,7 +190,7 @@ internal object CrossworldsHeroBuilder {
                 addView(
                     ImageView(context).apply {
                         setImageResource(R.drawable.ic_settings)
-                        setColorFilter(inkSecondary, PorterDuff.Mode.SRC_IN)
+                        setColorFilter(accentColor, PorterDuff.Mode.SRC_IN)
                         importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
                     },
                     FrameLayout.LayoutParams(20.dp(context), 20.dp(context), Gravity.CENTER)

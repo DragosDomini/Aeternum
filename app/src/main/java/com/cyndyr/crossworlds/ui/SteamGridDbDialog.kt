@@ -39,6 +39,7 @@ internal class SteamGridDbDialog(
     private val initialQuery: String,
     private val initialTab: SgdbAssetType,
     private val hasExistingHero: Boolean,
+    private val accentColor: Int? = null,
     private val onIconSelected: (savedPath: String) -> Unit,
     private val onHeroSelected: (savedPath: String) -> Unit,
     private val onClearHero: () -> Unit
@@ -73,7 +74,7 @@ internal class SteamGridDbDialog(
         val bg = ContextCompat.getColor(activity, R.color.cw_bg)
         val border = ContextCompat.getColor(activity, R.color.cw_border)
         val pressed = ContextCompat.getColor(activity, R.color.cw_surface_pressed)
-        val accent = ContextCompat.getColor(activity, R.color.cw_accent)
+        val accent = accentColor ?: ContextCompat.getColor(activity, R.color.cw_accent)
         val ink = ContextCompat.getColor(activity, R.color.cw_ink)
         val inkSecondary = ContextCompat.getColor(activity, R.color.cw_ink_secondary)
         val inkMuted = ContextCompat.getColor(activity, R.color.cw_ink_muted)
@@ -180,7 +181,7 @@ internal class SteamGridDbDialog(
                 text = activity.getString(R.string.sgdb_key_save)
                 typeface = fonts.bodyBold
                 setTextSize(TypedValue.COMPLEX_UNIT_SP, 12.5f)
-                setTextColor(bg)
+                setTextColor(CrossworldsComponents.contrastTextOn(accent))
                 gravity = Gravity.CENTER
                 minHeight = 48.dp(activity)
                 setPadding(14.dp(activity), 0, 14.dp(activity), 0)
@@ -189,7 +190,7 @@ internal class SteamGridDbDialog(
                 background = SurfaceStyle.ripple(
                     activity,
                     accent,
-                    ContextCompat.getColor(activity, R.color.cw_accent_bright),
+                    pressed,
                     Color.TRANSPARENT,
                     radiusDp = 10f
                 )
@@ -438,8 +439,8 @@ internal class SteamGridDbDialog(
         }
 
     private fun updateTabs() {
-        val accent = ContextCompat.getColor(activity, R.color.cw_accent)
-        val accentDim = ContextCompat.getColor(activity, R.color.cw_accent_dim)
+        val accent = accentColor ?: ContextCompat.getColor(activity, R.color.cw_accent)
+        val accentDim = CrossworldsComponents.accentTint(accent, 46)
         val surfaceRaised = ContextCompat.getColor(activity, R.color.cw_surface_raised)
         val border = ContextCompat.getColor(activity, R.color.cw_border)
         val ink = ContextCompat.getColor(activity, R.color.cw_ink)
@@ -538,8 +539,8 @@ internal class SteamGridDbDialog(
     }
 
     private fun highlightGameChip(activeId: Int) {
-        val accent = ContextCompat.getColor(activity, R.color.cw_accent)
-        val accentDim = ContextCompat.getColor(activity, R.color.cw_accent_dim)
+        val accent = accentColor ?: ContextCompat.getColor(activity, R.color.cw_accent)
+        val accentDim = CrossworldsComponents.accentTint(accent, 46)
         val surfaceRaised = ContextCompat.getColor(activity, R.color.cw_surface_raised)
         val border = ContextCompat.getColor(activity, R.color.cw_border)
         val ink = ContextCompat.getColor(activity, R.color.cw_ink)

@@ -28,6 +28,7 @@ internal class IconEditorDialog(
     private val fonts: CwFonts,
     private val subjectTitle: String,
     private val initialSpec: IconSpec,
+    private val accentColor: Int? = null,
     private val onPickPhoto: (currentDraft: IconSpec) -> Unit,
     private val onFetchSteamGridDb: () -> Unit,
     private val onApply: (IconSpec) -> Unit,
@@ -40,6 +41,8 @@ internal class IconEditorDialog(
     private val presetTiles = mutableMapOf<String, FrameLayout>()
     private val tintSwatches = mutableMapOf<String, FrameLayout>()
     private var previewBorderView: FrameLayout? = null
+    private var previewMaskRadiusDp: Float = 14f
+    private val maskButtons = mutableMapOf<String, TextView>()
 
     fun show() {
         val dlg = Dialog(context).apply {
@@ -52,7 +55,7 @@ internal class IconEditorDialog(
         val surfaceRaised = ContextCompat.getColor(context, R.color.cw_surface_raised)
         val border = ContextCompat.getColor(context, R.color.cw_border)
         val pressed = ContextCompat.getColor(context, R.color.cw_surface_pressed)
-        val accent = ContextCompat.getColor(context, R.color.cw_accent)
+        val accent = accentColor ?: ContextCompat.getColor(context, R.color.cw_accent)
         val ink = ContextCompat.getColor(context, R.color.cw_ink)
         val inkSecondary = ContextCompat.getColor(context, R.color.cw_ink_secondary)
         val inkMuted = ContextCompat.getColor(context, R.color.cw_ink_muted)
@@ -136,7 +139,7 @@ internal class IconEditorDialog(
         btnRow.addView(
             actionChip(
                 label = context.getString(R.string.icon_editor_fetch_sgdb),
-                fill = ContextCompat.getColor(context, R.color.cw_accent_dim),
+                fill = CrossworldsComponents.accentTint(accent, 46),
                 stroke = accent,
                 textColor = accent,
                 ripple = pressed
@@ -185,7 +188,7 @@ internal class IconEditorDialog(
                         ImageView(context).apply {
                             setImageResource(preset.drawableRes)
                             if (preset.tintable) {
-                                setColorFilter(ink, PorterDuff.Mode.SRC_IN)
+                                setColorFilter(accent, PorterDuff.Mode.SRC_IN)
                             }
                             scaleType = ImageView.ScaleType.FIT_CENTER
                             importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
@@ -247,6 +250,43 @@ internal class IconEditorDialog(
         }
         controls.addView(swatchRow)
 
+        // Adaptive icon mask preview switcher
+        controls.addView(
+            sectionLabel("Adaptive mask preview", inkSecondary).apply {
+                setPadding(0, 12.dp(context), 0, 6.dp(context))
+            }
+        )
+        val maskRow = LinearLayout(context).apply {
+            orientation = LinearLayout.HORIZONTAL
+        }
+        listOf("Rounded" to 14f, "Squircle" to 22f, "Circle" to 34f).forEachIndexed { idx, (label, rad) ->
+            val btn = actionChip(
+                label = label,
+                fill = surfaceRaised,
+                stroke = border,
+                textColor = inkSecondary,
+                ripple = pressed
+            ) {
+                previewMaskRadiusDp = rad
+                refreshSelection()
+            }
+            maskButtons[label] = btn
+            maskRow.addView(
+                btn,
+                LinearLayout.LayoutParams(0, 48.dp(context), 1f).apply {
+                    if (idx > 0) marginStart = 6.dp(context)
+                }
+            )
+        }
+        controls.addView(maskRow)
+        controls.addView(TextView(context).apply {
+            text = "Preview shows how this icon fits Android launcher shapes. Home-screen icon changes depend on your launcher."
+            typeface = fonts.bodyRegular
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 11f)
+            setTextColor(inkMuted)
+            setPadding(2.dp(context), 6.dp(context), 2.dp(context), 0)
+        })
+
         scroll.addView(controls)
         card.addView(
             scroll,
@@ -278,7 +318,7 @@ internal class IconEditorDialog(
             text = context.getString(R.string.icon_editor_apply)
             typeface = fonts.bodyBold
             setTextSize(TypedValue.COMPLEX_UNIT_SP, 14f)
-            setTextColor(ContextCompat.getColor(context, R.color.cw_bg))
+            setTextColor(CrossworldsComponents.contrastTextOn(accent))
             gravity = Gravity.CENTER
             minHeight = 48.dp(context)
             setPadding(20.dp(context), 0, 20.dp(context), 0)
@@ -287,7 +327,7 @@ internal class IconEditorDialog(
             background = SurfaceStyle.ripple(
                 context,
                 accent,
-                ContextCompat.getColor(context, R.color.cw_accent_bright),
+                pressed,
                 Color.TRANSPARENT,
                 radiusDp = 10f
             )
@@ -336,13 +376,24 @@ internal class IconEditorDialog(
     private fun refreshSelection() {
         val surfaceRaised = ContextCompat.getColor(context, R.color.cw_surface_raised)
         val border = ContextCompat.getColor(context, R.color.cw_border)
-        val accentDim = ContextCompat.getColor(context, R.color.cw_accent_dim)
+        val effAccent = accentColor ?: ContextCompat.getColor(context, R.color.cw_accent)
+        val accentDim = CrossworldsComponents.accentTint(effAccent, 46)
         val tintColor = IconCatalog.parseColorSafe(draft.tintHex)
 
         pendingPhotoPreview?.let { img ->
             draft.applyTo(img, padPx = 14.dp(context))
         }
-        previewBorderView?.background = SurfaceStyle.rounded(context, surfaceRaised, tintColor, 1.5f, radiusDp = 14f)
+        previewBorderView?.background = SurfaceStyle.rounded(context, surfaceRaised, tintColor, 1.5f, radiusDp = previewMaskRadiusDp)
+        maskButtons.forEach { (label, btn) ->
+            val rad = when (label) {
+                "Circle" -> 34f
+                "Squircle" -> 22f
+                else -> 14f
+            }
+            val active = rad == previewMaskRadiusDp
+            btn.setTextColor(if (active) effAccent else ContextCompat.getColor(context, R.color.cw_ink_secondary))
+            btn.background = SurfaceStyle.rounded(context, if (active) accentDim else surfaceRaised, if (active) effAccent else border, if (active) 1.3f else 1f, radiusDp = 10f)
+        }
 
         photoStatusText?.text = if (!draft.customImagePath.isNullOrBlank()) {
             context.getString(R.string.icon_editor_custom_active)

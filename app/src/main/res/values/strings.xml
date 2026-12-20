@@ -10,7 +10,7 @@
     <string name="import_undertale_title">Undertale</string>
     <string name="import_undertale_meta">GameMaker · PC folder</string>
     <string name="import_deltarune_title">Deltarune</string>
-    <string name="import_deltarune_meta">GameMaker · Planned support</string>
+    <string name="import_deltarune_meta">GameMaker · Active compatibility testing</string>
     <string name="import_custom_title">Any GameMaker game</string>
     <string name="import_custom_meta">Select any GameMaker folder</string>
     <string name="import_action_label">Add</string>
@@ -141,9 +141,13 @@
     <string name="detail_label_backend">Backend</string>
     <string name="detail_label_display">Resolution</string>
     <string name="detail_label_extras">Extras</string>
-    <string name="detail_launch_gm_unavailable">This build inspects GameMaker files, but does not include the native C++/Rust runner (Butterscotch/Cinnamon) needed to execute them on device.</string>
+    <string name="detail_launch_gm_unavailable">Butterscotch runtime is integrated in this build. Launch the game from the library after verifying your folder contains data.win or game.unx.</string>
     <string name="detail_launch_unity_unavailable">This build inspects Unity files, but does not include a native PC Unity runtime (Mono/IL2CPP) to execute them on device.</string>
     <string name="detail_launch_invalid">Add a valid GameMaker or Unity game folder before launching.</string>
+    <string name="library_play_label">Play</string>
+    <string name="library_info_label">Info &amp; Saves</string>
+    <string name="cd_play_game">Play %1$s</string>
+    <string name="cd_toggle_view_mode">Switch between grid and list view</string>
     <string name="detail_status_ready">Files verified</string>
     <string name="detail_status_missing">Missing data files</string>
     <string name="detail_status_invalid">Invalid container</string>

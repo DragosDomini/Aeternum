@@ -6,6 +6,7 @@ import android.os.HandlerThread
 import android.os.Looper
 import android.util.Log
 import android.view.Surface
+import com.cyndyr.crossworlds.runtime.ButterscotchRuntimeStatus
 import java.util.concurrent.ConcurrentLinkedQueue
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
@@ -18,6 +19,7 @@ import java.util.concurrent.TimeUnit
 internal class ButterscotchRenderController(
     private val dataWinPath: String,
     private val savesPath: String,
+    private val gameTitle: String = "Game",
     private val onRuntimeError: (String) -> Unit = {}
 ) {
 
@@ -41,10 +43,21 @@ internal class ButterscotchRenderController(
     @Volatile
     private var paused = false
 
+    @Volatile
+    var gameSpeedMultiplier: Float = 1.0f
+
+    @Volatile
+    var onHudUpdate: ((fps: Int, frameCount: Long) -> Unit)? = null
+
+    private var pendingWidescreenAspect: Float = 0f
+    private var pendingCameraZoom: Float = 1.0f
+
     // These fields are owned exclusively by the render thread.
     private var runnerStarted = false
     private var rendering = false
     private var lastFrameNanos = 0L
+    private var hudWindowStartNanos = 0L
+    private var hudFramesInWindow = 0
 
     private val frameTask = object : Runnable {
         override fun run() {
@@ -94,15 +107,24 @@ internal class ButterscotchRenderController(
                 }
 
                 if (!started) {
+                    val nativeErr = runCatching { ButterscotchNative.getLastError() }.getOrNull()
+                    val msg = nativeErr?.takeIf { it.isNotBlank() }
+                        ?: "Butterscotch could not start this game. Check the game files and native runtime logs."
                     currentEgl.unbindWindow()
-                    reportError(
-                        "Butterscotch could not start this game. Check the game files and native runtime logs."
-                    )
+                    ButterscotchRuntimeStatus.recordError(msg)
+                    reportError(msg)
                     return@post
                 }
 
                 runnerStarted = true
-                Log.i(TAG, "Native game runner started")
+                runCatching {
+                    ButterscotchNative.setWidescreenHackAspectRatio(pendingWidescreenAspect)
+                    ButterscotchNative.setFreeCamera(0f, 0f, pendingCameraZoom)
+                }
+                val gfxOk = runCatching { ButterscotchNative.isGraphicsInitialized() }.getOrDefault(true)
+                val audioOk = runCatching { ButterscotchNative.isAudioInitialized() }.getOrDefault(false)
+                ButterscotchRuntimeStatus.recordRunnerStarted(gameTitle, gfxOk, audioOk)
+                Log.i(TAG, "Native game runner started (gfx=$gfxOk, audio=$audioOk)")
             }
 
             lastFrameNanos = 0L
@@ -263,6 +285,52 @@ internal class ButterscotchRenderController(
         }
     }
 
+    fun applyWidescreen(aspectRatio: Float) {
+        pendingWidescreenAspect = aspectRatio.coerceAtLeast(0f)
+        queueInput {
+            runCatching { ButterscotchNative.setWidescreenHackAspectRatio(pendingWidescreenAspect) }
+        }
+    }
+
+    fun applyFreeCamera(panX: Float, panY: Float, zoom: Float) {
+        val clampedZoom = zoom.coerceIn(0.5f, 2.0f)
+        pendingCameraZoom = clampedZoom
+        queueInput {
+            runCatching { ButterscotchNative.setFreeCamera(panX, panY, clampedZoom) }
+        }
+    }
+
+    fun warpToRoom(roomIndex: Int) {
+        queueInput {
+            runCatching {
+                val count = ButterscotchNative.getRoomCount()
+                if (roomIndex in 0 until count) {
+                    ButterscotchNative.gotoRoom(roomIndex)
+                }
+            }
+        }
+    }
+
+    fun getRoomsAsync(onResult: (List<Pair<Int, String>>) -> Unit) {
+        if (closed) {
+            onResult(emptyList())
+            return
+        }
+        handler.post {
+            val rooms = mutableListOf<Pair<Int, String>>()
+            if (runnerStarted) {
+                runCatching {
+                    val count = ButterscotchNative.getRoomCount().coerceIn(0, 2000)
+                    for (i in 0 until count) {
+                        val name = ButterscotchNative.getRoomName(i)
+                        rooms.add(i to (name?.takeIf { it.isNotBlank() } ?: "room_$i"))
+                    }
+                }
+            }
+            mainHandler.post { onResult(rooms) }
+        }
+    }
+
     private fun queueInput(action: () -> Unit) {
         if (closed) return
         inputQueue.add(action)
@@ -314,8 +382,26 @@ internal class ButterscotchRenderController(
                         rendering = false
                         stopNativeRunner()
                         currentEgl.unbindWindow()
+                        ButterscotchRuntimeStatus.recordError("The Android rendering surface stopped presenting frames.")
                         reportError("The Android rendering surface stopped presenting frames.")
                         return
+                    }
+                    val fc = runCatching { ButterscotchNative.getRunnerFrameCount() }.getOrDefault(0L)
+                    if (fc == 1L || fc % 60L == 0L) {
+                        ButterscotchRuntimeStatus.recordFrame(fc)
+                    }
+                    hudFramesInWindow++
+                    if (hudWindowStartNanos == 0L) {
+                        hudWindowStartNanos = now
+                    } else if (now - hudWindowStartNanos >= 500_000_000L) {
+                        val elapsedSec = (now - hudWindowStartNanos) / 1_000_000_000.0
+                        val fps = (hudFramesInWindow / elapsedSec).toInt().coerceAtLeast(0)
+                        hudFramesInWindow = 0
+                        hudWindowStartNanos = now
+                        val cb = onHudUpdate
+                        if (cb != null) {
+                            mainHandler.post { cb(fps, fc) }
+                        }
                     }
                 }
 
@@ -324,9 +410,17 @@ internal class ButterscotchRenderController(
                 }
 
                 ButterscotchNative.SHOULD_EXIT -> {
+                    val nativeErr = runCatching { ButterscotchNative.getLastError() }.getOrNull()
                     rendering = false
                     stopNativeRunner()
-                    reportError("The game has exited.")
+                    val message = if (!nativeErr.isNullOrBlank()) {
+                        ButterscotchRuntimeStatus.recordError(nativeErr)
+                        nativeErr
+                    } else {
+                        ButterscotchRuntimeStatus.recordStopped("Game exited")
+                        "The game has exited."
+                    }
+                    reportError(message)
                     return
                 }
 
@@ -362,7 +456,9 @@ internal class ButterscotchRenderController(
             DEFAULT_FPS
         }
 
-        val frameDurationNanos = 1_000_000_000L / targetHz
+        val speed = gameSpeedMultiplier.coerceIn(0.25f, 4.0f)
+        val scaledHz = (targetHz * speed).coerceIn(1f, 240f)
+        val frameDurationNanos = (1_000_000_000.0 / scaledHz).toLong()
         val elapsedNanos = System.nanoTime() - frameStartNanos
         val remainingNanos = (frameDurationNanos - elapsedNanos).coerceAtLeast(0L)
         val delayMillis = remainingNanos / 1_000_000L
@@ -381,6 +477,7 @@ internal class ButterscotchRenderController(
 
         try {
             ButterscotchNative.stopRunner()
+            ButterscotchRuntimeStatus.recordStopped()
             Log.i(TAG, "Native runner stopped")
         } catch (error: Exception) {
             Log.e(TAG, "Native runner shutdown failed", error)

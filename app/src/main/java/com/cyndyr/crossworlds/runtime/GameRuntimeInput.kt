@@ -1,6 +1,8 @@
 
 package com.cyndyr.crossworlds.runtime
 
+import android.content.Context
+import android.hardware.input.InputManager
 import android.view.InputDevice
 import android.view.KeyEvent
 import android.view.MotionEvent
@@ -15,8 +17,10 @@ internal object GameRuntimeInput {
     private var controller: ButterscotchRenderController? = null
 
     private val gamepadSlots = mutableMapOf<Int, Int>()
-
     private val lock = Any()
+    private var inputManager: InputManager? = null
+    private var deviceListener: InputManager.InputDeviceListener? = null
+    private var onPhysicalControllerStateChanged: ((Boolean, List<String>) -> Unit)? = null
 
     fun attach(renderController: ButterscotchRenderController) {
         synchronized(lock) {
@@ -26,10 +30,72 @@ internal object GameRuntimeInput {
     }
 
     fun detach() {
+        unregisterDeviceListener()
         synchronized(lock) {
             gamepadSlots.clear()
             controller = null
         }
+    }
+
+    /**
+     * Registers a real Android InputManager listener to detect physical Bluetooth/USB
+     * controllers while excluding virtual devices, keyboards, touchscreens, and sensors.
+     */
+    fun registerDeviceListener(
+        context: Context,
+        onChanged: (hasPhysicalGamepad: Boolean, names: List<String>) -> Unit
+    ) {
+        unregisterDeviceListener()
+        val im = context.getSystemService(Context.INPUT_SERVICE) as? InputManager ?: return
+        inputManager = im
+        onPhysicalControllerStateChanged = onChanged
+
+        val listener = object : InputManager.InputDeviceListener {
+            override fun onInputDeviceAdded(deviceId: Int) = notifyPhysicalControllers()
+            override fun onInputDeviceRemoved(deviceId: Int) {
+                synchronized(lock) {
+                    val slot = gamepadSlots.remove(deviceId)
+                    if (slot != null) {
+                        controller?.gamepadDisconnected(slot)
+                    }
+                }
+                notifyPhysicalControllers()
+            }
+            override fun onInputDeviceChanged(deviceId: Int) = notifyPhysicalControllers()
+        }
+        deviceListener = listener
+        im.registerInputDeviceListener(listener, null)
+        notifyPhysicalControllers()
+    }
+
+    fun unregisterDeviceListener() {
+        deviceListener?.let { listener ->
+            inputManager?.unregisterInputDeviceListener(listener)
+        }
+        deviceListener = null
+        inputManager = null
+        onPhysicalControllerStateChanged = null
+    }
+
+    fun connectedPhysicalGamepads(): List<InputDevice> {
+        return InputDevice.getDeviceIds()
+            .asSequence()
+            .mapNotNull { InputDevice.getDevice(it) }
+            .filter { isPhysicalGamepad(it) }
+            .toList()
+    }
+
+    private fun isPhysicalGamepad(device: InputDevice): Boolean {
+        if (device.isVirtual) return false
+        val sources = device.sources
+        val hasGamepad = (sources and InputDevice.SOURCE_GAMEPAD) == InputDevice.SOURCE_GAMEPAD
+        val hasJoystick = (sources and InputDevice.SOURCE_JOYSTICK) == InputDevice.SOURCE_JOYSTICK
+        return hasGamepad || hasJoystick
+    }
+
+    private fun notifyPhysicalControllers() {
+        val names = connectedPhysicalGamepads().map { it.name.ifBlank { "Gamepad" } }
+        onPhysicalControllerStateChanged?.invoke(names.isNotEmpty(), names)
     }
 
     fun handleTouchEvent(event: MotionEvent): Boolean {

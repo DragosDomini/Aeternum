@@ -4,6 +4,8 @@
 #include <string.h>
 #include <errno.h>
 #include <sys/stat.h>
+#include <dirent.h>
+#include <strings.h>
 #include <android/log.h>
 #include <GLES3/gl3.h>
 
@@ -28,7 +30,82 @@ static Runner* gRunner = nullptr;
 // Global attributes that we need to store to persist between game_change calls.
 static char* gCurrentDataWinPath = nullptr;
 static char* gSavesPath = nullptr;
+static char gLastError[512] = "";
+static bool gAudioInitialized = false;
+static bool gGraphicsInitialized = false;
 static YoYoOperatingSystem gReportedOs = OS_WINDOWS;
+
+static void setLastError(const char* msg) {
+    if (msg == nullptr) {
+        gLastError[0] = '\0';
+    } else {
+        snprintf(gLastError, sizeof(gLastError), "%s", msg);
+        LOGE("%s", gLastError);
+    }
+}
+
+static char* findPathCaseInsensitive(const char* baseDir, const char* relPath) {
+    if (baseDir == nullptr || relPath == nullptr) return nullptr;
+    char* current = safeStrdup(baseDir);
+    size_t curLen = strlen(current);
+    while (curLen > 1 && current[curLen - 1] == '/') current[--curLen] = '\0';
+
+    char* copy = safeStrdup(relPath);
+    for (size_t i = 0; copy[i] != '\0'; i++) {
+        if (copy[i] == '\\') copy[i] = '/';
+    }
+
+    char* saveptr = nullptr;
+    char* token = strtok_r(copy, "/", &saveptr);
+    bool ok = true;
+    while (token != nullptr) {
+        if (strcmp(token, ".") == 0 || token[0] == '\0') {
+            token = strtok_r(nullptr, "/", &saveptr);
+            continue;
+        }
+        size_t cLen = strlen(current);
+        size_t tLen = strlen(token);
+        char* exact = safeMalloc(cLen + 1 + tLen + 1);
+        snprintf(exact, cLen + 1 + tLen + 1, "%s/%s", current, token);
+        struct stat st;
+        if (stat(exact, &st) == 0) {
+            free(current);
+            current = exact;
+            token = strtok_r(nullptr, "/", &saveptr);
+            continue;
+        }
+        free(exact);
+
+        DIR* dir = opendir(current);
+        if (dir == nullptr) { ok = false; break; }
+        const char* match = nullptr;
+        struct dirent* ent;
+        while ((ent = readdir(dir)) != nullptr) {
+            if (strcasecmp(ent->d_name, token) == 0) {
+                match = ent->d_name;
+                break;
+            }
+        }
+        if (match == nullptr) {
+            closedir(dir);
+            ok = false;
+            break;
+        }
+        size_t mLen = strlen(match);
+        char* next = safeMalloc(cLen + 1 + mLen + 1);
+        snprintf(next, cLen + 1 + mLen + 1, "%s/%s", current, match);
+        closedir(dir);
+        free(current);
+        current = next;
+        token = strtok_r(nullptr, "/", &saveptr);
+    }
+    free(copy);
+    if (!ok) {
+        free(current);
+        return nullptr;
+    }
+    return current;
+}
 // Host-owned offscreen FBO that the composited frame is presented into for post-processing; 0 == straight to the window
 static GLuint gHostFramebuffer = 0;
 static float gWidescreenHackAspectRatio = 0.0f;
@@ -108,6 +185,19 @@ JNIEXPORT void JNICALL JNI_FN(init)(MAYBE_UNUSED JNIEnv* env, MAYBE_UNUSED jclas
     setvbuf(stdout, nullptr, _IOLBF, 0);
     setvbuf(stderr, nullptr, _IONBF, 0);
     LOGI("Butterscotch native init");
+}
+
+JNIEXPORT jstring JNICALL JNI_FN(getLastError)(JNIEnv* env, MAYBE_UNUSED jclass cls) {
+    if (gLastError[0] == '\0') return nullptr;
+    return (*env)->NewStringUTF(env, gLastError);
+}
+
+JNIEXPORT jboolean JNICALL JNI_FN(isAudioInitialized)(MAYBE_UNUSED JNIEnv* env, MAYBE_UNUSED jclass cls) {
+    return gAudioInitialized ? JNI_TRUE : JNI_FALSE;
+}
+
+JNIEXPORT jboolean JNICALL JNI_FN(isGraphicsInitialized)(MAYBE_UNUSED JNIEnv* env, MAYBE_UNUSED jclass cls) {
+    return gGraphicsInitialized ? JNI_TRUE : JNI_FALSE;
 }
 
 JNIEXPORT jint JNICALL JNI_FN(getTargetFrameHz)(MAYBE_UNUSED JNIEnv* env, MAYBE_UNUSED jclass cls) {
@@ -318,7 +408,9 @@ static bool startRunnerFromPath(const char* dataWinPath, const char* savesPath, 
     );
 
     if (dataWin == nullptr) {
-        LOGE("Failed to parse data.win at %s", dataWinPath);
+        char msg[512];
+        snprintf(msg, sizeof(msg), "Failed to parse GameMaker data file at %s", dataWinPath);
+        setLastError(msg);
         return false;
     }
 
@@ -335,6 +427,7 @@ static bool startRunnerFromPath(const char* dataWinPath, const char* savesPath, 
 
     VMContext* vm = VM_create(dataWin);
     Renderer* renderer = GLRenderer_create();
+    gGraphicsInitialized = (renderer != nullptr);
     ((GLRenderer*) renderer)->hostFramebuffer = gHostFramebuffer;
     OverlayFileSystem* overlayFs = OverlayFileSystem_create(bundleDir, savesPath);
     free(bundleDir);
@@ -342,7 +435,10 @@ static bool startRunnerFromPath(const char* dataWinPath, const char* savesPath, 
     AudioSystem* audioSystem = (AudioSystem*) MaAudioSystem_create(dataWin);
     if (audioSystem == nullptr) {
         LOGW("MaAudioSystem_create returned NULL; falling back to silent audio");
+        gAudioInitialized = false;
         audioSystem = (AudioSystem*) NoopAudioSystem_create();
+    } else {
+        gAudioInitialized = true;
     }
 
     Runner* runner = Runner_create(dataWin, vm, renderer, (FileSystem*) overlayFs, audioSystem);
@@ -406,6 +502,9 @@ JNIEXPORT jboolean JNICALL JNI_FN(startRunner)(JNIEnv* env, MAYBE_UNUSED jclass 
         return JNI_FALSE;
     }
     gHostFramebuffer = (GLuint) jHostFramebuffer;
+    setLastError(nullptr);
+    gGraphicsInitialized = false;
+    gAudioInitialized = false;
     const char* dataWinPath = (*env)->GetStringUTFChars(env, jDataWinPath, nullptr);
     const char* savesPath   = (*env)->GetStringUTFChars(env, jSavesPath,   nullptr);
     char** gameArgs = nullptr;
@@ -633,7 +732,9 @@ static bool performGameChange(const char* workingDirectory, char* launchParamete
     }
 
     if (dataWinFilename == nullptr) {
-        fprintf(stderr, "Runner: Launch parameters '%s' did not contain a '-game <file>' entry! Shutting down...\n", launchParameters);
+        char msg[512];
+        snprintf(msg, sizeof(msg), "game_change launch parameters '%s' missing '-game <file>'", launchParameters);
+        setLastError(msg);
         repeat(arrlen(newArguments), i) {
             free(newArguments[i]);
         }
@@ -655,13 +756,54 @@ static bool performGameChange(const char* workingDirectory, char* launchParamete
         }
     }
 
-    // The pendingWorkingDirectory contains a slash at the beginning of it (example: /chapter3)
-    // The parentDir does NOT have a trailing slash, so we don't need to bother with it
-    size_t newPathLen = strlen(parentDir) + strlen(workingDirectory) + 1 + strlen(dataWinFilename) + 1;
-    char* newPath = safeMalloc(newPathLen);
-    snprintf(newPath, newPathLen, "%s%s/%s", parentDir, workingDirectory, dataWinFilename);
+    // Normalize workingDirectory and dataWinFilename (replace backslashes, trim leading/trailing slashes)
+    char* relDir = safeStrdup(workingDirectory ? workingDirectory : "");
+    for (size_t i = 0; relDir[i] != '\0'; i++) {
+        if (relDir[i] == '\\') relDir[i] = '/';
+    }
+    char* relDirStart = relDir;
+    while (*relDirStart == '/') relDirStart++;
+    size_t relLen = strlen(relDirStart);
+    while (relLen > 0 && relDirStart[relLen - 1] == '/') relDirStart[--relLen] = '\0';
 
+    char* cleanDataFile = safeStrdup(dataWinFilename);
+    for (size_t i = 0; cleanDataFile[i] != '\0'; i++) {
+        if (cleanDataFile[i] == '\\') cleanDataFile[i] = '/';
+    }
+    char* dataStart = cleanDataFile;
+    while (*dataStart == '/') dataStart++;
+
+    size_t relCombinedLen = strlen(relDirStart) + 1 + strlen(dataStart) + 1;
+    char* relCombined = safeMalloc(relCombinedLen);
+    if (relDirStart[0] != '\0') {
+        snprintf(relCombined, relCombinedLen, "%s/%s", relDirStart, dataStart);
+    } else {
+        snprintf(relCombined, relCombinedLen, "%s", dataStart);
+    }
+
+    char* newPath = findPathCaseInsensitive(parentDir, relCombined);
+    if (newPath == nullptr) {
+        size_t fallbackLen = strlen(parentDir) + 1 + strlen(relCombined) + 1;
+        newPath = safeMalloc(fallbackLen);
+        snprintf(newPath, fallbackLen, "%s/%s", parentDir, relCombined);
+    }
+    LOGI("performGameChange: '%s' + '%s' -> '%s'", workingDirectory, dataWinFilename, newPath);
+
+    free(relCombined);
+    free(cleanDataFile);
+    free(relDir);
     free(parentDir);
+
+    struct stat st;
+    if (stat(newPath, &st) != 0) {
+        char msg[512];
+        snprintf(msg, sizeof(msg), "Chapter data file not found: %s (check chapter folder staging)", newPath);
+        setLastError(msg);
+        free(newPath);
+        repeat(arrlen(newArguments), i) free(newArguments[i]);
+        arrfree(newArguments);
+        return false;
+    }
 
     // Rebuild the gameArgs
     char** gameArgs = nullptr;
@@ -812,6 +954,8 @@ JNIEXPORT void JNICALL JNI_FN(stopRunner)(MAYBE_UNUSED JNIEnv* env, MAYBE_UNUSED
     LOGI("Stopping runner");
 
     teardownRunner();
+    gGraphicsInitialized = false;
+    gAudioInitialized = false;
 
     free(gCurrentDataWinPath);
     gCurrentDataWinPath = nullptr;

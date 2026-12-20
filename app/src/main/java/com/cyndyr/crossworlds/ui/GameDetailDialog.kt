@@ -36,6 +36,8 @@ internal class GameDetailDialog(
     private val validation: GameValidationInfo?,
     private val accentColor: Int,
     private val onLaunch: () -> String?,
+    private val onManageSaves: () -> Unit = {},
+    private val onOpenAchievements: () -> Unit = {},
     private val onRescan: () -> Unit,
     private val onEditIcon: () -> Unit,
     private val onFetchArtwork: () -> Unit,
@@ -100,12 +102,12 @@ internal class GameDetailDialog(
             setPadding(18.dp(context), if (heroBitmap != null) 28.dp(context) else 18.dp(context), 18.dp(context), 14.dp(context))
         }
         val iconTile = FrameLayout(context).apply {
-            background = SurfaceStyle.rounded(context, surfaceRaised, border, 1f, radiusDp = 12f)
+            background = SurfaceStyle.rounded(context, surfaceRaised, accentColor, 1.2f, radiusDp = 12f)
             clipToOutline = true
             val img = ImageView(context).apply {
                 importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
             }
-            iconSpec.applyTo(img, padPx = 11.dp(context))
+            iconSpec.applyTo(img, padPx = 11.dp(context), accentColor = accentColor)
             addView(img, FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT))
         }
         headerRow.addView(iconTile, LinearLayout.LayoutParams(56.dp(context), 56.dp(context)))
@@ -213,10 +215,10 @@ internal class GameDetailDialog(
         // Primary Launch button
         body.addView(
             TextView(context).apply {
-                text = context.getString(R.string.detail_btn_launch)
+                text = "▶  ${context.getString(R.string.detail_btn_launch)}"
                 typeface = fonts.bodyBold
                 setTextSize(TypedValue.COMPLEX_UNIT_SP, 14f)
-                setTextColor(bg)
+                setTextColor(CrossworldsComponents.contrastTextOn(accentColor))
                 gravity = Gravity.CENTER
                 minHeight = 48.dp(context)
                 isClickable = true
@@ -237,24 +239,39 @@ internal class GameDetailDialog(
             }
         )
 
-        // Secondary action row: Re-scan / Edit icon / Artwork
+        // Secondary action row: Saves / Re-scan / Edit icon / Artwork
         val utilRow = LinearLayout(context).apply {
             orientation = LinearLayout.HORIZONTAL
             setPadding(0, 8.dp(context), 0, 0)
         }
-        utilRow.addView(secondaryBtn(context.getString(R.string.detail_btn_rescan), surfaceRaised, pressed, border, ink) {
+        utilRow.addView(secondaryBtn("Saves", surfaceRaised, pressed, border, accentColor) {
+            dlg.dismiss()
+            onManageSaves()
+        }, LinearLayout.LayoutParams(0, 48.dp(context), 1f))
+        utilRow.addView(secondaryBtn(context.getString(R.string.detail_btn_rescan), surfaceRaised, pressed, border, accentColor) {
             dlg.dismiss()
             onRescan()
-        }, LinearLayout.LayoutParams(0, 48.dp(context), 1f))
-        utilRow.addView(secondaryBtn(context.getString(R.string.detail_btn_icon), surfaceRaised, pressed, border, ink) {
+        }, LinearLayout.LayoutParams(0, 48.dp(context), 1f).apply { marginStart = 6.dp(context) })
+        utilRow.addView(secondaryBtn(context.getString(R.string.detail_btn_icon), surfaceRaised, pressed, border, accentColor) {
             dlg.dismiss()
             onEditIcon()
-        }, LinearLayout.LayoutParams(0, 48.dp(context), 1f).apply { marginStart = 8.dp(context) })
-        utilRow.addView(secondaryBtn(context.getString(R.string.detail_btn_art), surfaceRaised, pressed, border, ink) {
+        }, LinearLayout.LayoutParams(0, 48.dp(context), 1f).apply { marginStart = 6.dp(context) })
+        utilRow.addView(secondaryBtn(context.getString(R.string.detail_btn_art), surfaceRaised, pressed, border, accentColor) {
             dlg.dismiss()
             onFetchArtwork()
-        }, LinearLayout.LayoutParams(0, 48.dp(context), 1f).apply { marginStart = 8.dp(context) })
+        }, LinearLayout.LayoutParams(0, 48.dp(context), 1f).apply { marginStart = 6.dp(context) })
         body.addView(utilRow)
+
+        // Achievements action button (Steam sync + Backup fallback)
+        body.addView(
+            secondaryBtn("Achievements (Steam / Backup)", surfaceRaised, pressed, accentColor, accentColor) {
+                dlg.dismiss()
+                onOpenAchievements()
+            },
+            LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, 48.dp(context)).apply {
+                topMargin = 8.dp(context)
+            }
+        )
 
         // Bottom row: Remove / Close
         val footerRow = LinearLayout(context).apply {

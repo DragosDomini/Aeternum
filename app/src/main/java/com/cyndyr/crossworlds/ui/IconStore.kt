@@ -329,7 +329,11 @@ internal class IconStore(private val context: Context) {
     }
 }
 
-internal fun IconSpec.applyTo(imageView: ImageView, padPx: Int = 0) {
+internal fun IconSpec.applyTo(
+    imageView: ImageView,
+    padPx: Int = 0,
+    accentColor: Int? = null
+) {
     val customPath = customImagePath
     if (!customPath.isNullOrBlank() && File(customPath).exists()) {
         val bitmap = BitmapFactory.decodeFile(customPath)
@@ -347,7 +351,8 @@ internal fun IconSpec.applyTo(imageView: ImageView, padPx: Int = 0) {
     if (preset.tintable) {
         imageView.setPadding(padPx, padPx, padPx, padPx)
         imageView.scaleType = ImageView.ScaleType.FIT_CENTER
-        imageView.setColorFilter(IconCatalog.parseColorSafe(tintHex), PorterDuff.Mode.SRC_IN)
+        val effectiveColor = accentColor ?: IconCatalog.parseColorSafe(tintHex)
+        imageView.setColorFilter(effectiveColor, PorterDuff.Mode.SRC_IN)
     } else {
         imageView.clearColorFilter()
         imageView.setPadding(0, 0, 0, 0)

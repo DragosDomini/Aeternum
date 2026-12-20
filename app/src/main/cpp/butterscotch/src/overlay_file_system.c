@@ -7,6 +7,8 @@
 #include <string.h>
 #include <sys/stat.h>
 #include <errno.h>
+#include <strings.h>
+#include <ctype.h>
 
 #ifdef _WIN32
 #include <direct.h>
@@ -25,11 +27,21 @@
 // Replaces all backslashes (\) with forward slashes (/) in a path string. (dealing with windows paths)
 static inline char* normalizePath(const char* path) {
     if (path == nullptr) return nullptr;
-    char* normalized = safeStrdup(path);
-    for (int i = 0; normalized[i] != '\0'; i++) {
-        if (normalized[i] == '\\') {
-            normalized[i] = '/';
+    size_t len = strlen(path);
+    char* normalized = safeMalloc(len + 1);
+    size_t out = 0;
+    for (size_t i = 0; i < len; i++) {
+        char c = (path[i] == '\\') ? '/' : path[i];
+        // Collapse consecutive slashes except nothing special needed on POSIX
+        if (c == '/' && out > 0 && normalized[out - 1] == '/') {
+            continue;
         }
+        normalized[out++] = c;
+    }
+    normalized[out] = '\0';
+    // Strip leading "./" when present
+    if (out >= 2 && normalized[0] == '.' && normalized[1] == '/') {
+        memmove(normalized, normalized + 2, out - 1);
     }
     return normalized;
 }
@@ -59,8 +71,78 @@ static bool pathExists(const char* fullPath) {
     return stat(fullPath, &st) == 0;
 }
 
+#ifndef _WIN32
+// Walks relativePath component-by-component under baseDir, matching case-insensitively when exact match fails.
+static char* resolveCaseInsensitiveUnder(const char* baseDir, const char* relativePath) {
+    if (baseDir == nullptr || relativePath == nullptr || relativePath[0] == '\0') return nullptr;
+    char* current = safeStrdup(baseDir);
+    size_t curLen = strlen(current);
+    while (curLen > 1 && current[curLen - 1] == '/') {
+        current[--curLen] = '\0';
+    }
+
+    char* relCopy = safeStrdup(relativePath);
+    char* saveptr = nullptr;
+    char* token = strtok_r(relCopy, "/", &saveptr);
+    bool foundAll = true;
+
+    while (token != nullptr) {
+        if (strcmp(token, ".") == 0 || token[0] == '\0') {
+            token = strtok_r(nullptr, "/", &saveptr);
+            continue;
+        }
+
+        size_t baseLen = strlen(current);
+        size_t tokLen = strlen(token);
+        char* exact = safeMalloc(baseLen + 1 + tokLen + 1);
+        snprintf(exact, baseLen + 1 + tokLen + 1, "%s/%s", current, token);
+        if (pathExists(exact)) {
+            free(current);
+            current = exact;
+            token = strtok_r(nullptr, "/", &saveptr);
+            continue;
+        }
+        free(exact);
+
+        DIR* dir = opendir(current);
+        if (dir == nullptr) {
+            foundAll = false;
+            break;
+        }
+        const char* matchedName = nullptr;
+        struct dirent* ent;
+        while ((ent = readdir(dir)) != nullptr) {
+            if (strcasecmp(ent->d_name, token) == 0) {
+                matchedName = ent->d_name;
+                break;
+            }
+        }
+        if (matchedName == nullptr) {
+            closedir(dir);
+            foundAll = false;
+            break;
+        }
+        size_t matchLen = strlen(matchedName);
+        char* next = safeMalloc(baseLen + 1 + matchLen + 1);
+        snprintf(next, baseLen + 1 + matchLen + 1, "%s/%s", current, matchedName);
+        closedir(dir);
+        free(current);
+        current = next;
+        token = strtok_r(nullptr, "/", &saveptr);
+    }
+
+    free(relCopy);
+    if (!foundAll) {
+        free(current);
+        return nullptr;
+    }
+    return current;
+}
+#endif
+
 // Returns a heap-allocated full path for reads. Absolute inputs pass through as-is.
 // For relative inputs, savePath wins if the file exists there, else bundlePath.
+// On POSIX (Android), falls back to case-insensitive matching for Windows-built games.
 static char* resolveForRead(OverlayFileSystem* ofs, const char* relativePath) {
     char* normalized = normalizePath(relativePath);
     if (isAbsolute(normalized)) return normalized;
@@ -74,8 +156,27 @@ static char* resolveForRead(OverlayFileSystem* ofs, const char* relativePath) {
         free(normalized);
         return saveFull;
     }
+#ifndef _WIN32
+    char* saveCI = resolveCaseInsensitiveUnder(ofs->savePath, normalized);
+    if (saveCI != nullptr) {
+        free(saveFull);
+        free(normalized);
+        return saveCI;
+    }
+#endif
     free(saveFull);
+
     char* bundleFull = joinPath(ofs->bundlePath, normalized);
+#ifndef _WIN32
+    if (!pathExists(bundleFull)) {
+        char* bundleCI = resolveCaseInsensitiveUnder(ofs->bundlePath, normalized);
+        if (bundleCI != nullptr) {
+            free(bundleFull);
+            free(normalized);
+            return bundleCI;
+        }
+    }
+#endif
     free(normalized);
     return bundleFull;
 }
@@ -128,6 +229,16 @@ static char* overlayResolvePath(FileSystem* fs, const char* relativePath) {
     if (strncmp(normalized, ofs->bundlePath, strlen(ofs->bundlePath)) == 0) return normalized;
 
     char* full = joinPath(ofs->bundlePath, normalized);
+#ifndef _WIN32
+    if (!pathExists(full)) {
+        char* ci = resolveCaseInsensitiveUnder(ofs->bundlePath, normalized);
+        if (ci != nullptr) {
+            free(full);
+            free(normalized);
+            return ci;
+        }
+    }
+#endif
     free(normalized);
     return full;
 }

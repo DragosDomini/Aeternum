@@ -1,0 +1,5 @@
+/app/applet/app/.cxx/Debug/491uq2r4/x86_64/CMakeFiles/butterscotch.dir
+/app/applet/app/.cxx/Debug/491uq2r4/x86_64/CMakeFiles/sha1.dir
+/app/applet/app/.cxx/Debug/491uq2r4/x86_64/CMakeFiles/bzip2.dir
+/app/applet/app/.cxx/Debug/491uq2r4/x86_64/CMakeFiles/edit_cache.dir
+/app/applet/app/.cxx/Debug/491uq2r4/x86_64/CMakeFiles/rebuild_cache.dir

@@ -38,12 +38,21 @@ internal data class GameEntry(
 
 internal object CrossworldsComponents {
 
+    fun contrastTextOn(color: Int): Int {
+        val lum = (0.299 * Color.red(color) + 0.587 * Color.green(color) + 0.114 * Color.blue(color)) / 255.0
+        return if (lum > 0.56) Color.rgb(14, 16, 21) else Color.WHITE
+    }
+
+    fun accentTint(color: Int, alpha: Int = 46): Int =
+        Color.argb(alpha.coerceIn(0, 255), Color.red(color), Color.green(color), Color.blue(color))
+
     fun sectionHeader(
         context: Context,
         fonts: CwFonts,
         index: String,
         title: String,
-        trailingBadge: String? = null
+        trailingBadge: String? = null,
+        trailingView: View? = null
     ): View {
         val ink = ContextCompat.getColor(context, R.color.cw_ink)
         val inkMuted = ContextCompat.getColor(context, R.color.cw_ink_muted)
@@ -64,12 +73,18 @@ internal object CrossworldsComponents {
             )
 
             if (trailingBadge != null) {
-                addView(TextView(context).apply {
-                    text = trailingBadge.trimStart('0').ifEmpty { "0" }
-                    typeface = fonts.bodyMedium
-                    setTextSize(TypedValue.COMPLEX_UNIT_SP, 13f)
-                    setTextColor(inkMuted)
-                })
+                addView(
+                    TextView(context).apply {
+                        text = trailingBadge.trimStart('0').ifEmpty { "0" }
+                        typeface = fonts.bodyMedium
+                        setTextSize(TypedValue.COMPLEX_UNIT_SP, 13f)
+                        setTextColor(inkMuted)
+                        setPadding(0, 0, if (trailingView != null) 8.dp(context) else 0, 0)
+                    }
+                )
+            }
+            if (trailingView != null) {
+                addView(trailingView)
             }
         }
     }
@@ -102,10 +117,11 @@ internal object CrossworldsComponents {
             setOnClickListener { onClick() }
 
             val iconBox = FrameLayout(context).apply {
-                background = SurfaceStyle.rounded(context, surfaceRaised, Color.TRANSPARENT, 0f, radiusDp = 10f)
+                background = SurfaceStyle.rounded(context, surfaceRaised, accentColor, 1f, radiusDp = 10f)
                 addView(
                     ImageView(context).apply {
                         setImageResource(target.iconRes)
+                        setColorFilter(accentColor, PorterDuff.Mode.SRC_IN)
                         importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
                     },
                     FrameLayout.LayoutParams(22.dp(context), 22.dp(context), Gravity.CENTER)
@@ -134,9 +150,9 @@ internal object CrossworldsComponents {
 
             addView(TextView(context).apply {
                 text = context.getString(R.string.import_action_label)
-                typeface = fonts.bodyMedium
+                typeface = fonts.bodyBold
                 setTextSize(TypedValue.COMPLEX_UNIT_SP, 13f)
-                setTextColor(if (target.accentLeft) accentColor else inkSecondary)
+                setTextColor(accentColor)
             })
         }
     }
@@ -171,6 +187,9 @@ internal object CrossworldsComponents {
         }
     }
 
+    /**
+     * List-mode library card with dedicated always-visible Play button independent of artwork.
+     */
     fun gameEntryCard(
         context: Context,
         fonts: CwFonts,
@@ -182,6 +201,7 @@ internal object CrossworldsComponents {
         validationSummary: String? = null,
         validationOk: Boolean = false,
         detectedEngine: GameEngine = game.engine,
+        onPlay: () -> Unit,
         onOpenDetails: () -> Unit,
         onCustomizeIcon: () -> Unit,
         onFetchArtwork: () -> Unit,
@@ -216,7 +236,7 @@ internal object CrossworldsComponents {
                 ImageView(context).apply {
                     setImageBitmap(heroBitmap)
                     scaleType = ImageView.ScaleType.CENTER_CROP
-                    alpha = 0.55f
+                    alpha = 0.50f
                     importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
                 },
                 FrameLayout.LayoutParams(
@@ -228,7 +248,7 @@ internal object CrossworldsComponents {
                 View(context).apply {
                     background = GradientDrawable(
                         GradientDrawable.Orientation.LEFT_RIGHT,
-                        intArrayOf(0xEB161921.toInt(), 0xB8161921.toInt(), 0xD9161921.toInt())
+                        intArrayOf(0xEB161921.toInt(), 0xBD161921.toInt(), 0xE0161921.toInt())
                     )
                 },
                 FrameLayout.LayoutParams(
@@ -238,24 +258,28 @@ internal object CrossworldsComponents {
             )
         }
 
-        val row = LinearLayout(context).apply {
+        val container = LinearLayout(context).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(12.dp(context), 12.dp(context), 10.dp(context), 10.dp(context))
+        }
+
+        val topRow = LinearLayout(context).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
-            setPadding(12.dp(context), 12.dp(context), 4.dp(context), 12.dp(context))
 
             // Tappable 48dp custom icon tile
             val iconTile = FrameLayout(context).apply {
                 isClickable = true
                 isFocusable = true
                 contentDescription = context.getString(R.string.cd_customize_game_icon, game.title)
-                background = SurfaceStyle.ripple(context, surfaceRaised, pressed, border, radiusDp = 12f)
+                background = SurfaceStyle.ripple(context, surfaceRaised, pressed, accentColor, radiusDp = 12f)
                 clipToOutline = true
                 setOnClickListener { onCustomizeIcon() }
 
                 val iconView = ImageView(context).apply {
                     importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
                 }
-                iconSpec.applyTo(iconView, padPx = 11.dp(context))
+                iconSpec.applyTo(iconView, padPx = 11.dp(context), accentColor = accentColor)
                 addView(
                     iconView,
                     FrameLayout.LayoutParams(
@@ -267,7 +291,7 @@ internal object CrossworldsComponents {
             addView(
                 iconTile,
                 LinearLayout.LayoutParams(48.dp(context), 48.dp(context)).apply {
-                    marginEnd = 14.dp(context)
+                    marginEnd = 12.dp(context)
                 }
             )
 
@@ -302,39 +326,71 @@ internal object CrossworldsComponents {
                 typeface = fonts.bodyMedium
                 setTextSize(TypedValue.COMPLEX_UNIT_SP, 11.5f)
                 setTextColor(if (validationOk) emerald else accentColor)
-                setPadding(0, 3.dp(context), 0, 0)
+                setPadding(0, 2.dp(context), 0, 0)
             })
             addView(infoCol, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
 
-            // 48dp SteamGridDB artwork button
+            // Dedicated always-visible Play button
             addView(
-                ImageButton(context).apply {
-                    setImageResource(R.drawable.ic_photo)
-                    setColorFilter(inkSecondary, PorterDuff.Mode.SRC_IN)
-                    background = SurfaceStyle.circleRipple(context, pressed)
-                    contentDescription = context.getString(R.string.cd_fetch_sgdb)
-                    scaleType = ImageView.ScaleType.CENTER_INSIDE
-                    setOnClickListener { onFetchArtwork() }
-                },
-                LinearLayout.LayoutParams(48.dp(context), 48.dp(context))
-            )
-
-            // 48dp Remove button
-            addView(
-                ImageButton(context).apply {
-                    setImageResource(R.drawable.ic_close)
-                    setColorFilter(inkMuted, PorterDuff.Mode.SRC_IN)
-                    background = SurfaceStyle.circleRipple(context, pressed)
-                    contentDescription = context.getString(R.string.cd_remove_game, game.title)
-                    scaleType = ImageView.ScaleType.CENTER_INSIDE
-                    setOnClickListener { onRemove() }
-                },
-                LinearLayout.LayoutParams(48.dp(context), 48.dp(context))
+                buildPlayButton(context, fonts, game.title, accentColor, pressed, validationOk, onPlay),
+                LinearLayout.LayoutParams(
+                    LinearLayout.LayoutParams.WRAP_CONTENT,
+                    48.dp(context)
+                ).apply {
+                    marginStart = 8.dp(context)
+                }
             )
         }
+        container.addView(topRow)
+
+        // Subtle secondary row for Artwork / Details / Remove (all 48dp touch targets)
+        val utilRow = LinearLayout(context).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            setPadding(0, 2.dp(context), 0, 0)
+        }
+        utilRow.addView(
+            TextView(context).apply {
+                text = context.getString(R.string.library_info_label)
+                typeface = fonts.bodyMedium
+                setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f)
+                setTextColor(inkSecondary)
+                gravity = Gravity.CENTER_VERTICAL
+                minHeight = 48.dp(context)
+                setPadding(4.dp(context), 0, 12.dp(context), 0)
+                isClickable = true
+                isFocusable = true
+                background = SurfaceStyle.ripple(context, Color.TRANSPARENT, pressed, Color.TRANSPARENT, radiusDp = 8f)
+                setOnClickListener { onOpenDetails() }
+            }
+        )
+        utilRow.addView(View(context), LinearLayout.LayoutParams(0, 1, 1f))
+        utilRow.addView(
+            ImageButton(context).apply {
+                setImageResource(R.drawable.ic_photo)
+                setColorFilter(accentColor, PorterDuff.Mode.SRC_IN)
+                background = SurfaceStyle.circleRipple(context, pressed)
+                contentDescription = context.getString(R.string.cd_fetch_sgdb)
+                scaleType = ImageView.ScaleType.CENTER_INSIDE
+                setOnClickListener { onFetchArtwork() }
+            },
+            LinearLayout.LayoutParams(48.dp(context), 48.dp(context))
+        )
+        utilRow.addView(
+            ImageButton(context).apply {
+                setImageResource(R.drawable.ic_close)
+                setColorFilter(inkMuted, PorterDuff.Mode.SRC_IN)
+                background = SurfaceStyle.circleRipple(context, pressed)
+                contentDescription = context.getString(R.string.cd_remove_game, game.title)
+                scaleType = ImageView.ScaleType.CENTER_INSIDE
+                setOnClickListener { onRemove() }
+            },
+            LinearLayout.LayoutParams(48.dp(context), 48.dp(context))
+        )
+        container.addView(utilRow)
 
         cardFrame.addView(
-            row,
+            container,
             FrameLayout.LayoutParams(
                 FrameLayout.LayoutParams.MATCH_PARENT,
                 FrameLayout.LayoutParams.WRAP_CONTENT
@@ -343,56 +399,154 @@ internal object CrossworldsComponents {
         return cardFrame
     }
 
-    fun runtimeTelemetryCard(
+    /**
+     * Grid-mode library card with dedicated Play button independent of artwork.
+     */
+    fun gameGridCard(
         context: Context,
         fonts: CwFonts,
-        bridgeOnline: Boolean,
-        runtimeText: String
+        game: GameEntry,
+        iconSpec: IconSpec,
+        accentColor: Int,
+        heroBannerPath: String? = null,
+        validationOk: Boolean = false,
+        detectedEngine: GameEngine = game.engine,
+        onPlay: () -> Unit,
+        onOpenDetails: () -> Unit,
+        onCustomizeIcon: () -> Unit
     ): View {
         val surface = ContextCompat.getColor(context, R.color.cw_surface)
+        val surfaceRaised = ContextCompat.getColor(context, R.color.cw_surface_raised)
         val border = ContextCompat.getColor(context, R.color.cw_border)
+        val pressed = ContextCompat.getColor(context, R.color.cw_surface_pressed)
+        val emerald = ContextCompat.getColor(context, R.color.cw_emerald)
         val ink = ContextCompat.getColor(context, R.color.cw_ink)
-        val inkSecondary = ContextCompat.getColor(context, R.color.cw_ink_secondary)
-        val stateColor = ContextCompat.getColor(
-            context,
-            if (bridgeOnline) R.color.cw_emerald else R.color.cw_ink_secondary
-        )
+        val inkMuted = ContextCompat.getColor(context, R.color.cw_ink_muted)
 
-        return LinearLayout(context).apply {
+        val cardFrame = FrameLayout(context).apply {
+            isClickable = true
+            isFocusable = true
+            contentDescription = context.getString(R.string.cd_open_game_details, game.title)
+            background = SurfaceStyle.ripple(context, surface, pressed, border, radiusDp = 14f)
+            clipToOutline = true
+            setOnClickListener { onOpenDetails() }
+        }
+
+        val col = LinearLayout(context).apply {
             orientation = LinearLayout.VERTICAL
-            background = SurfaceStyle.rounded(context, surface, border, 1f, radiusDp = 14f)
-            setPadding(16.dp(context), 14.dp(context), 16.dp(context), 14.dp(context))
+        }
 
-            val row = LinearLayout(context).apply {
-                orientation = LinearLayout.HORIZONTAL
-                gravity = Gravity.CENTER_VERTICAL
-            }
-            row.addView(
-                TextView(context).apply {
-                    text = context.getString(R.string.runtime_label_bridge)
-                    typeface = fonts.bodyMedium
-                    setTextSize(TypedValue.COMPLEX_UNIT_SP, 14f)
-                    setTextColor(ink)
+        // Artwork header area (tapping opens details, never launches accidentally)
+        val artBox = FrameLayout(context).apply {
+            setBackgroundColor(surfaceRaised)
+        }
+        val heroBitmap = heroBannerPath?.takeIf { File(it).exists() }?.let {
+            BitmapFactory.decodeFile(it)
+        }
+        if (heroBitmap != null) {
+            artBox.addView(
+                ImageView(context).apply {
+                    setImageBitmap(heroBitmap)
+                    scaleType = ImageView.ScaleType.CENTER_CROP
+                    importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
                 },
-                LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
-            )
-            row.addView(TextView(context).apply {
-                text = context.getString(
-                    if (bridgeOnline) R.string.runtime_status_online else R.string.runtime_status_standby
+                FrameLayout.LayoutParams(
+                    FrameLayout.LayoutParams.MATCH_PARENT,
+                    FrameLayout.LayoutParams.MATCH_PARENT
                 )
-                typeface = fonts.bodyMedium
-                setTextSize(TypedValue.COMPLEX_UNIT_SP, 13f)
-                setTextColor(stateColor)
-            })
-            addView(row)
+            )
+            artBox.addView(
+                View(context).apply {
+                    background = GradientDrawable(
+                        GradientDrawable.Orientation.TOP_BOTTOM,
+                        intArrayOf(0x220E1015, 0xCC161921.toInt())
+                    )
+                },
+                FrameLayout.LayoutParams(
+                    FrameLayout.LayoutParams.MATCH_PARENT,
+                    FrameLayout.LayoutParams.MATCH_PARENT
+                )
+            )
+        }
+        val iconTile = FrameLayout(context).apply {
+            isClickable = true
+            isFocusable = true
+            contentDescription = context.getString(R.string.cd_customize_game_icon, game.title)
+            background = SurfaceStyle.rounded(context, 0xAA161921.toInt(), accentColor, 1f, radiusDp = 12f)
+            clipToOutline = true
+            setOnClickListener { onCustomizeIcon() }
+            val iv = ImageView(context).apply {
+                importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
+            }
+            iconSpec.applyTo(iv, padPx = 10.dp(context), accentColor = accentColor)
+            addView(iv, FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT))
+        }
+        artBox.addView(
+            iconTile,
+            FrameLayout.LayoutParams(48.dp(context), 48.dp(context), Gravity.CENTER)
+        )
+        col.addView(artBox, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, 88.dp(context)))
 
-            addView(TextView(context).apply {
-                text = runtimeText
-                typeface = fonts.bodyRegular
-                setTextSize(TypedValue.COMPLEX_UNIT_SP, 12.5f)
-                setTextColor(inkSecondary)
-                setPadding(0, 4.dp(context), 0, 0)
-            })
+        val body = LinearLayout(context).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(10.dp(context), 8.dp(context), 10.dp(context), 10.dp(context))
+        }
+        body.addView(TextView(context).apply {
+            text = game.title
+            typeface = fonts.bodyBold
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 13.5f)
+            setTextColor(ink)
+            maxLines = 1
+            ellipsize = TextUtils.TruncateAt.END
+        })
+        body.addView(TextView(context).apply {
+            text = if (validationOk) detectedEngine.displayName else context.getString(R.string.status_needs_check)
+            typeface = fonts.bodyMedium
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 11f)
+            setTextColor(if (validationOk) emerald else inkMuted)
+            maxLines = 1
+            setPadding(0, 1.dp(context), 0, 8.dp(context))
+        })
+        body.addView(
+            buildPlayButton(context, fonts, game.title, accentColor, pressed, validationOk, onPlay),
+            LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, 48.dp(context))
+        )
+        col.addView(body)
+
+        cardFrame.addView(
+            col,
+            FrameLayout.LayoutParams(
+                FrameLayout.LayoutParams.MATCH_PARENT,
+                FrameLayout.LayoutParams.WRAP_CONTENT
+            )
+        )
+        return cardFrame
+    }
+
+    private fun buildPlayButton(
+        context: Context,
+        fonts: CwFonts,
+        gameTitle: String,
+        accentColor: Int,
+        pressedColor: Int,
+        verified: Boolean,
+        onPlay: () -> Unit
+    ): TextView {
+        val fill = if (verified) accentColor else Color.argb(65, Color.red(accentColor), Color.green(accentColor), Color.blue(accentColor))
+        val textCol = if (verified) contrastTextOn(accentColor) else ContextCompat.getColor(context, R.color.cw_ink)
+        return TextView(context).apply {
+            text = "▶  ${context.getString(R.string.library_play_label)}"
+            typeface = fonts.bodyBold
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 13f)
+            setTextColor(textCol)
+            gravity = Gravity.CENTER
+            minHeight = 48.dp(context)
+            setPadding(16.dp(context), 0, 16.dp(context), 0)
+            isClickable = true
+            isFocusable = true
+            contentDescription = context.getString(R.string.cd_play_game, gameTitle)
+            background = SurfaceStyle.ripple(context, fill, pressedColor, if (verified) Color.TRANSPARENT else accentColor, radiusDp = 12f)
+            setOnClickListener { onPlay() }
         }
     }
 

@@ -1,4 +1,3 @@
-
 package net.perfectdreams.butterscotch.android
 
 /**
@@ -13,13 +12,54 @@ object ButterscotchNative {
     const val SHOULD_EXIT = 1
     const val CONTINUE_NO_SWAP = 2
 
+    @Volatile
+    var isLibraryLoaded: Boolean = false
+        private set
+
+    @Volatile
+    var isNativeInitialized: Boolean = false
+        private set
+
+    @Volatile
+    var loadError: String? = null
+        private set
+
     init {
-        System.loadLibrary("butterscotch")
-        init()
+        ensureLoaded()
+    }
+
+    @Synchronized
+    fun ensureLoaded(): Boolean {
+        if (!isLibraryLoaded) {
+            try {
+                System.loadLibrary("butterscotch")
+                isLibraryLoaded = true
+                loadError = null
+            } catch (t: Throwable) {
+                loadError = t.message ?: t::class.java.simpleName
+                return false
+            }
+        }
+        if (!isNativeInitialized) {
+            try {
+                init()
+                isNativeInitialized = true
+                loadError = null
+            } catch (t: Throwable) {
+                loadError = t.message ?: t::class.java.simpleName
+                return false
+            }
+        }
+        return true
     }
 
     // Native initialization
     external fun init()
+
+    // Diagnostics (non-breaking additions)
+    external fun getLastError(): String?
+    external fun isAudioInitialized(): Boolean
+    external fun isGraphicsInitialized(): Boolean
 
     // DataWin inspection
     external fun dataWinParseLight(wadPath: String): Long
@@ -123,4 +163,3 @@ object ButterscotchNative {
     var currentGameHeight: Int = 0
         private set
 }
-

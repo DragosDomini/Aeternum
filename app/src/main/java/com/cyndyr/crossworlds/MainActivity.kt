@@ -35,6 +35,12 @@ import com.cyndyr.crossworlds.ui.BackgroundMode
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
+import android.provider.OpenableColumns
+import com.cyndyr.crossworlds.data.SaveManager
+import com.cyndyr.crossworlds.data.SaveResult
+import com.cyndyr.crossworlds.runtime.ButterscotchRuntimeStatus
+import com.cyndyr.crossworlds.runtime.GameRuntimeActivity
+import com.cyndyr.crossworlds.ui.AchievementsDialog
 import com.cyndyr.crossworlds.ui.CrossworldsComponents
 import com.cyndyr.crossworlds.ui.CrossworldsHeroBuilder
 import com.cyndyr.crossworlds.ui.CwFonts
@@ -43,9 +49,11 @@ import com.cyndyr.crossworlds.ui.GameEntry
 import com.cyndyr.crossworlds.ui.IconEditorDialog
 import com.cyndyr.crossworlds.ui.IconStore
 import com.cyndyr.crossworlds.ui.ImportTarget
+import com.cyndyr.crossworlds.ui.SaveManagementDialog
 import com.cyndyr.crossworlds.ui.SettingsDialog
 import com.cyndyr.crossworlds.ui.SgdbAssetType
 import com.cyndyr.crossworlds.ui.SteamGridDbDialog
+import com.cyndyr.crossworlds.ui.SurfaceStyle
 import com.cyndyr.crossworlds.ui.dp
 import com.cyndyr.crossworlds.ui.dpF
 import java.util.concurrent.Executors
@@ -68,6 +76,9 @@ class MainActivity : ComponentActivity() {
     private var activeSettingsDialog: SettingsDialog? = null
     private var pendingPhotoTargetTag: String = IconStore.KEY_HERO
     private var pendingExportAppearance: AppearanceSettings? = null
+    private var pendingSaveGame: GameEntry? = null
+    private var lastLaunchMs: Long = 0L
+    private var isGridMode: Boolean = false
 
     private val preferences by lazy {
         getSharedPreferences("crossworlds_library", MODE_PRIVATE)
@@ -163,6 +174,72 @@ class MainActivity : ComponentActivity() {
             }
         }
 
+    // SAF document creator for exporting a single game's saves
+    private val saveExportLauncher =
+        registerForActivityResult(
+            ActivityResultContracts.CreateDocument("application/zip")
+        ) { uri ->
+            val game = pendingSaveGame
+            pendingSaveGame = null
+            if (uri != null && game != null) {
+                ioExecutor.execute {
+                    val res = SaveManager.exportSingleGameSaves(applicationContext, game.uri, game.title, uri)
+                    runOnUiThread {
+                        if (isFinishing || isDestroyed) return@runOnUiThread
+                        when (res) {
+                            is SaveResult.Ok -> Toast.makeText(this, "Exported ${res.value} save files for ${game.title}.", Toast.LENGTH_LONG).show()
+                            is SaveResult.Err -> Toast.makeText(this, res.message, Toast.LENGTH_LONG).show()
+                        }
+                    }
+                }
+            }
+        }
+
+    // SAF document picker for importing a single save file or save ZIP archive
+    private val saveImportLauncher =
+        registerForActivityResult(
+            ActivityResultContracts.OpenDocument()
+        ) { uri ->
+            val game = pendingSaveGame
+            pendingSaveGame = null
+            if (uri != null && game != null) {
+                ioExecutor.execute {
+                    val displayName = resolveDocumentDisplayName(uri) ?: "imported_save.zip"
+                    val res = SaveManager.importSaveUri(applicationContext, game.uri, game.title, uri, displayName)
+                    runOnUiThread {
+                        if (isFinishing || isDestroyed) return@runOnUiThread
+                        when (res) {
+                            is SaveResult.Ok -> {
+                                Toast.makeText(this, "Imported ${res.value} save file(s) for ${game.title}.", Toast.LENGTH_LONG).show()
+                                openSaveManager(game)
+                            }
+                            is SaveResult.Err -> Toast.makeText(this, res.message, Toast.LENGTH_LONG).show()
+                        }
+                    }
+                }
+            }
+        }
+
+    // SAF document creator for exporting saves across all games in the library
+    private val collectionSaveExportLauncher =
+        registerForActivityResult(
+            ActivityResultContracts.CreateDocument("application/zip")
+        ) { uri ->
+            if (uri != null) {
+                val gamePairs = importedGames.map { it.title to it.uri }
+                ioExecutor.execute {
+                    val res = SaveManager.exportCollectionSaves(applicationContext, gamePairs, uri)
+                    runOnUiThread {
+                        if (isFinishing || isDestroyed) return@runOnUiThread
+                        when (res) {
+                            is SaveResult.Ok -> Toast.makeText(this, "Exported ${res.value.second} save file(s) from ${res.value.first} game(s).", Toast.LENGTH_LONG).show()
+                            is SaveResult.Err -> Toast.makeText(this, res.message, Toast.LENGTH_LONG).show()
+                        }
+                    }
+                }
+            }
+        }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
 
@@ -171,10 +248,15 @@ class MainActivity : ComponentActivity() {
         iconStore = IconStore(this)
         apiKeyStore = ApiKeyStore(this)
         appearanceStore = AppearanceStore(this)
+        isGridMode = preferences.getBoolean("library_grid_mode", false)
 
         loadLibrary()
         buildInterface(animateIn = savedInstanceState == null)
         inspectAllGames()
+        // Pre-load the real Butterscotch native library off the main thread so API Runtimes shows live status immediately.
+        ioExecutor.execute {
+            ButterscotchRuntimeStatus.snapshot(applicationContext, attemptLoad = true)
+        }
     }
 
     override fun onDestroy() {
@@ -227,6 +309,7 @@ class MainActivity : ComponentActivity() {
             runOnUiThread {
                 if (isFinishing || isDestroyed) return@runOnUiThread
                 validationCache[game.uri] = info
+                ButterscotchRuntimeStatus.recordValidation(game.title, info.status.isVerified, info.summary)
                 val idx = importedGames.indexOfFirst { it.uri == game.uri }
                 if (idx >= 0) {
                     val existing = importedGames[idx]
@@ -321,6 +404,66 @@ class MainActivity : ComponentActivity() {
         folderPicker.launch(null)
     }
 
+    private fun launchGame(game: GameEntry): String? {
+        val now = System.currentTimeMillis()
+        if (now - lastLaunchMs < 800L) return null
+        val validation = validationCache[game.uri]
+        val engine = validation?.engine?.takeIf { it != GameEngine.UNKNOWN } ?: game.engine
+        if (validation?.status?.isVerified != true) {
+            return getString(R.string.detail_launch_invalid)
+        }
+        lastLaunchMs = now
+        val intent = Intent(this, GameRuntimeActivity::class.java).apply {
+            putExtra(GameRuntimeActivity.EXTRA_GAME_URI, game.uri)
+            putExtra(GameRuntimeActivity.EXTRA_GAME_TITLE, game.title)
+            putExtra(GameRuntimeActivity.EXTRA_GAME_ENGINE, engine.storageKey)
+        }
+        startActivity(intent)
+        return null
+    }
+
+    private fun resolveDocumentDisplayName(uri: Uri): String? {
+        return try {
+            contentResolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)?.use { cursor ->
+                if (cursor.moveToFirst()) cursor.getString(0) else null
+            }
+        } catch (_: Exception) {
+            null
+        }
+    }
+
+    private fun openSaveManager(game: GameEntry) {
+        val appearance = appearanceStore.load()
+        SaveManagementDialog(
+            context = this,
+            fonts = fonts,
+            game = game,
+            accentColor = appearance.accentColor,
+            onExportSaves = {
+                pendingSaveGame = game
+                val safeTitle = game.title.lowercase(Locale.US).replace(Regex("[^a-z0-9]+"), "-").trim('-').ifEmpty { "game" }
+                val stamp = SimpleDateFormat("yyyy-MM-dd", Locale.US).format(Date())
+                saveExportLauncher.launch("$safeTitle-saves-$stamp.zip")
+            },
+            onImportSaves = {
+                pendingSaveGame = game
+                saveImportLauncher.launch(arrayOf("application/zip", "application/octet-stream", "*/*"))
+            }
+        ).show()
+    }
+
+    private fun openAchievementsDialog(game: GameEntry) {
+        val appearance = appearanceStore.load()
+        AchievementsDialog(
+            context = this,
+            fonts = fonts,
+            game = game,
+            accentColor = appearance.accentColor,
+            apiKeyStore = apiKeyStore,
+            executor = ioExecutor
+        ).show()
+    }
+
     private fun openGameDetails(game: GameEntry) {
         val validation = validationCache[game.uri]
         val appearance = appearanceStore.load()
@@ -332,33 +475,24 @@ class MainActivity : ComponentActivity() {
             heroBannerPath = iconStore.getGameHeroBanner(game.uri),
             validation = validation,
             accentColor = appearance.accentColor,
-            onLaunch = {
-                val engine = validation?.engine?.takeIf { it != GameEngine.UNKNOWN } ?: game.engine
-                if (validation?.status?.isVerified == true) {
-                    val intent = Intent(this, com.cyndyr.crossworlds.runtime.GameRuntimeActivity::class.java).apply {
-                        putExtra(com.cyndyr.crossworlds.runtime.GameRuntimeActivity.EXTRA_GAME_URI, game.uri)
-                        putExtra(com.cyndyr.crossworlds.runtime.GameRuntimeActivity.EXTRA_GAME_TITLE, game.title)
-                        putExtra(com.cyndyr.crossworlds.runtime.GameRuntimeActivity.EXTRA_GAME_ENGINE, engine.storageKey)
-                    }
-                    startActivity(intent)
-                    null
-                } else {
-                    getString(R.string.detail_launch_invalid)
-                }
-            },
+            onLaunch = { launchGame(game) },
             onRescan = { inspectGameAsync(game, showRescanToast = true) },
             onEditIcon = { openGameIconEditor(game) },
             onFetchArtwork = { openSteamGridDbForGame(game, SgdbAssetType.HERO) },
+            onManageSaves = { openSaveManager(game) },
+            onOpenAchievements = { openAchievementsDialog(game) },
             onRemove = { removeGame(game) }
         ).show()
     }
 
     private fun openHeroIconEditor() {
+        val appearance = appearanceStore.load()
         val editor = IconEditorDialog(
             context = this,
             fonts = fonts,
             subjectTitle = getString(R.string.icon_editor_hero_subtitle),
             initialSpec = iconStore.getHeroIcon(),
+            accentColor = appearance.accentColor,
             onPickPhoto = {
                 pendingPhotoTargetTag = IconStore.KEY_HERO
                 photoPicker.launch(
@@ -384,11 +518,13 @@ class MainActivity : ComponentActivity() {
     }
 
     private fun openGameIconEditor(game: GameEntry) {
+        val appearance = appearanceStore.load()
         val editor = IconEditorDialog(
             context = this,
             fonts = fonts,
             subjectTitle = game.title,
             initialSpec = iconStore.getGameIcon(game.uri, game.title),
+            accentColor = appearance.accentColor,
             onPickPhoto = {
                 pendingPhotoTargetTag = game.uri
                 photoPicker.launch(
@@ -424,6 +560,7 @@ class MainActivity : ComponentActivity() {
             initialQuery = importedGames.firstOrNull()?.title ?: "Undertale",
             initialTab = initialTab,
             hasExistingHero = iconStore.getAppHeroBanner() != null,
+            accentColor = appearanceStore.load().accentColor,
             onIconSelected = { savedPath ->
                 val updated = iconStore.getHeroIcon().copy(customImagePath = savedPath)
                 iconStore.saveHeroIcon(updated)
@@ -454,6 +591,7 @@ class MainActivity : ComponentActivity() {
             initialQuery = game.title,
             initialTab = initialTab,
             hasExistingHero = iconStore.getGameHeroBanner(game.uri) != null,
+            accentColor = appearanceStore.load().accentColor,
             onIconSelected = { savedPath ->
                 val updated = iconStore.getGameIcon(game.uri, game.title).copy(customImagePath = savedPath)
                 iconStore.saveGameIcon(game.uri, updated)
@@ -514,6 +652,10 @@ class MainActivity : ComponentActivity() {
             },
             onRestoreBackup = {
                 backupImportLauncher.launch(arrayOf("application/zip", "application/octet-stream"))
+            },
+            onExportAllSaves = {
+                val stamp = SimpleDateFormat("yyyy-MM-dd", Locale.US).format(Date())
+                collectionSaveExportLauncher.launch("crossworlds-saves-$stamp.zip")
             },
             onSave = { updated ->
                 appearanceStore.save(updated)
@@ -752,14 +894,37 @@ class MainActivity : ComponentActivity() {
 
         addVerticalSpace(body, 26)
 
-        // Section 02: Imported Library
+        // Section 02: Imported Library (with Grid / List toggle)
+        val pressedColor = ContextCompat.getColor(this, R.color.cw_surface_pressed)
+        val borderColor = ContextCompat.getColor(this, R.color.cw_border)
+        val viewToggle = TextView(this).apply {
+            text = if (isGridMode) "List" else "Grid"
+            typeface = fonts.bodyMedium
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f)
+            setTextColor(appearance.accentColor)
+            gravity = Gravity.CENTER
+            minHeight = 48.dp(this@MainActivity)
+            minWidth = 48.dp(this@MainActivity)
+            setPadding(12.dp(this@MainActivity), 0, 12.dp(this@MainActivity), 0)
+            isClickable = true
+            isFocusable = true
+            contentDescription = getString(R.string.cd_toggle_view_mode)
+            background = SurfaceStyle.ripple(this@MainActivity, Color.TRANSPARENT, pressedColor, borderColor, radiusDp = 10f)
+            setOnClickListener {
+                isGridMode = !isGridMode
+                preferences.edit().putBoolean("library_grid_mode", isGridMode).apply()
+                buildInterface(animateIn = false)
+            }
+        }
+
         body.addView(
             CrossworldsComponents.sectionHeader(
                 context = this,
                 fonts = fonts,
                 index = "02",
                 title = getString(R.string.section_library_title),
-                trailingBadge = importedGames.size.toString().padStart(2, '0')
+                trailingBadge = importedGames.size.toString().padStart(2, '0'),
+                trailingView = if (importedGames.isNotEmpty()) viewToggle else null
             )
         )
 
@@ -771,6 +936,51 @@ class MainActivity : ComponentActivity() {
                     LinearLayout.LayoutParams.WRAP_CONTENT
                 )
             )
+        } else if (isGridMode) {
+            importedGames.chunked(2).forEachIndexed { rowIdx, pair ->
+                val row = LinearLayout(this).apply {
+                    orientation = LinearLayout.HORIZONTAL
+                }
+                pair.forEachIndexed { colIdx, game ->
+                    val validation = validationCache[game.uri]
+                    row.addView(
+                        CrossworldsComponents.gameGridCard(
+                            context = this,
+                            fonts = fonts,
+                            game = game,
+                            iconSpec = iconStore.getGameIcon(game.uri, game.title),
+                            accentColor = appearance.accentColor,
+                            heroBannerPath = iconStore.getGameHeroBanner(game.uri),
+                            validationOk = validation?.status?.isVerified == true,
+                            detectedEngine = validation?.engine?.takeIf { it != GameEngine.UNKNOWN } ?: game.engine,
+                            onPlay = {
+                                launchGame(game)?.let { err ->
+                                    Toast.makeText(this, err, Toast.LENGTH_LONG).show()
+                                }
+                            },
+                            onOpenDetails = { openGameDetails(game) },
+                            onCustomizeIcon = { openGameIconEditor(game) }
+                        ),
+                        LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f).apply {
+                            if (colIdx > 0) marginStart = 10.dp(this@MainActivity)
+                        }
+                    )
+                }
+                if (pair.size == 1) {
+                    row.addView(View(this), LinearLayout.LayoutParams(0, 1, 1f).apply {
+                        marginStart = 10.dp(this@MainActivity)
+                    })
+                }
+                body.addView(
+                    row,
+                    LinearLayout.LayoutParams(
+                        LinearLayout.LayoutParams.MATCH_PARENT,
+                        LinearLayout.LayoutParams.WRAP_CONTENT
+                    ).apply {
+                        if (rowIdx > 0) topMargin = 10.dp(this@MainActivity)
+                    }
+                )
+            }
         } else {
             importedGames.forEachIndexed { idx, game ->
                 val validation = validationCache[game.uri]
@@ -786,6 +996,11 @@ class MainActivity : ComponentActivity() {
                         validationSummary = validation?.summary,
                         validationOk = validation?.status?.isVerified == true,
                         detectedEngine = validation?.engine?.takeIf { it != GameEngine.UNKNOWN } ?: game.engine,
+                        onPlay = {
+                            launchGame(game)?.let { err ->
+                                Toast.makeText(this, err, Toast.LENGTH_LONG).show()
+                            }
+                        },
                         onOpenDetails = { openGameDetails(game) },
                         onCustomizeIcon = { openGameIconEditor(game) },
                         onFetchArtwork = { openSteamGridDbForGame(game, SgdbAssetType.HERO) },
@@ -800,29 +1015,6 @@ class MainActivity : ComponentActivity() {
                 )
             }
         }
-
-        addVerticalSpace(body, 26)
-
-        // Section 03: Runtime Bridge Telemetry
-        body.addView(
-            CrossworldsComponents.sectionHeader(
-                context = this,
-                fonts = fonts,
-                index = "03",
-                title = getString(R.string.section_runtime_title)
-            )
-        )
-
-        val runtimeText = getString(R.string.runtime_bridge_unavailable)
-
-        body.addView(
-            CrossworldsComponents.runtimeTelemetryCard(
-                context = this,
-                fonts = fonts,
-                bridgeOnline = false,
-                runtimeText = runtimeText
-            )
-        )
 
         body.addView(CrossworldsComponents.footer(this, fonts))
 

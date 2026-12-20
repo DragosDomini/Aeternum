@@ -23,6 +23,17 @@
 #include <string.h>
 #include "stb_ds.h"
 
+#ifdef __ANDROID__
+#include <android/log.h>
+#define AUDIO_LOGI(...) __android_log_print(ANDROID_LOG_INFO, "ButterscotchAudio", __VA_ARGS__)
+#define AUDIO_LOGW(...) __android_log_print(ANDROID_LOG_WARN, "ButterscotchAudio", __VA_ARGS__)
+#define AUDIO_LOGE(...) __android_log_print(ANDROID_LOG_ERROR, "ButterscotchAudio", __VA_ARGS__)
+#else
+#define AUDIO_LOGI(...) do { fprintf(stderr, __VA_ARGS__); fprintf(stderr, "\n"); } while (0)
+#define AUDIO_LOGW(...) do { fprintf(stderr, __VA_ARGS__); fprintf(stderr, "\n"); } while (0)
+#define AUDIO_LOGE(...) do { fprintf(stderr, __VA_ARGS__); fprintf(stderr, "\n"); } while (0)
+#endif
+
 // ===[ Helpers ]===
 
 static SoundInstance* findFreeSlot(MaAudioSystem* ma) {
@@ -97,16 +108,23 @@ static void maInit(AudioSystem* audio, DataWin* dataWin, FileSystem* fileSystem)
     ma->fileSystem = fileSystem;
 
     ma_engine_config config = ma_engine_config_init();
+#ifdef __ANDROID__
+    // Larger period buffer reduces underrun crackling/stuttering on Android OpenSL ES/AAudio
+    config.periodSizeInFrames = 1024;
+    config.noAutoStart = MA_FALSE;
+#endif
     ma_result result = ma_engine_init(&config, &ma->engine);
     if (result != MA_SUCCESS) {
-        fprintf(stderr, "Audio: Failed to initialize miniaudio engine (error %d)\n", result);
+        AUDIO_LOGE("Audio: Failed to initialize miniaudio engine (error %d)", result);
         return;
     }
 
     memset(ma->instances, 0, sizeof(ma->instances));
     ma->nextInstanceCounter = 0;
 
-    fprintf(stderr, "Audio: miniaudio engine initialized\n");
+    AUDIO_LOGI("Audio: miniaudio engine initialized (sampleRate=%u, channels=%u)",
+               ma_engine_get_sample_rate(&ma->engine),
+               ma_engine_get_channels(&ma->engine));
 }
 
 static void maDestroy(AudioSystem* audio) {
@@ -133,7 +151,9 @@ static void maDestroy(AudioSystem* audio) {
     // Free loaded audio groups. The main data.win is owned by the caller, so skip index 0.
     if (arrlen(ma->base.audioGroups) > 1) {
         for (int32_t i = 1; i < (int32_t) arrlen(ma->base.audioGroups); i++) {
-            DataWin_free(ma->base.audioGroups[i]);
+            if (ma->base.audioGroups[i] != nullptr) {
+                DataWin_free(ma->base.audioGroups[i]);
+            }
         }
     }
     arrfree(ma->base.audioGroups);
@@ -212,10 +232,17 @@ static int32_t maPlaySound(AudioSystem* audio, int32_t soundIndex, int32_t prior
     ma_result result;
 
     if (isStream) {
-        // Stream audio: load from file path stored in stream entry
-        result = ma_sound_init_from_file(&ma->engine, streamPath, MA_SOUND_FLAG_ASYNC, nullptr, nullptr, &slot->maSound);
+        // Stream audio: stream incrementally from disk to avoid full-decode stalls/stuttering on Android
+        result = ma_sound_init_from_file(
+            &ma->engine,
+            streamPath,
+            MA_SOUND_FLAG_STREAM | MA_SOUND_FLAG_ASYNC,
+            nullptr,
+            nullptr,
+            &slot->maSound
+        );
         if (result != MA_SUCCESS) {
-            fprintf(stderr, "Audio: Failed to load stream file '%s' (error %d)\n", streamPath, result);
+            AUDIO_LOGE("Audio: Failed to load stream file '%s' (error %d)", streamPath, result);
             return -1;
         }
         slot->ownsDecoder = false;
@@ -226,39 +253,59 @@ static int32_t maPlaySound(AudioSystem* audio, int32_t soundIndex, int32_t prior
         bool inAudo = !isRegular || isEmbedded || isCompressed;
 
         if (inAudo) {
+            int32_t groupIdx = sound->audioGroup;
+            if (groupIdx < 0 || groupIdx >= (int32_t) arrlen(ma->base.audioGroups) ||
+                ma->base.audioGroups[groupIdx] == nullptr) {
+                AUDIO_LOGW("Audio: Audio group %d not loaded for sound '%s'", groupIdx, sound->name);
+                return -1;
+            }
+            DataWin* groupDw = ma->base.audioGroups[groupIdx];
             // Embedded audio: decode from AUDO chunk memory
-            if (0 > sound->audioFile || (uint32_t) sound->audioFile >= ma->base.audioGroups[sound->audioGroup]->audo.count) {
-                fprintf(stderr, "Audio: Invalid audio file index %d for sound '%s'\n", sound->audioFile, sound->name);
+            if (0 > sound->audioFile || (uint32_t) sound->audioFile >= groupDw->audo.count) {
+                AUDIO_LOGW("Audio: Invalid audio file index %d (count=%u) in group %d for sound '%s'",
+                           sound->audioFile, groupDw->audo.count, groupIdx, sound->name);
                 return -1;
             }
 
-            AudioEntry* entry = &ma->base.audioGroups[sound->audioGroup]->audo.entries[sound->audioFile];
+            AudioEntry* entry = &groupDw->audo.entries[sound->audioFile];
+            if (entry->data == nullptr || entry->dataSize == 0) {
+                AUDIO_LOGW("Audio: Empty AUDO entry %d for sound '%s'", sound->audioFile, sound->name);
+                return -1;
+            }
 
             ma_decoder_config decoderConfig = ma_decoder_config_init_default();
             result = ma_decoder_init_memory(entry->data, entry->dataSize, &decoderConfig, &slot->decoder);
             if (result != MA_SUCCESS) {
-                fprintf(stderr, "Audio: Failed to init decoder for '%s' (error %d)\n", sound->name, result);
+                AUDIO_LOGE("Audio: Failed to init decoder for '%s' (error %d)", sound->name, result);
                 return -1;
             }
             slot->ownsDecoder = true;
 
             result = ma_sound_init_from_data_source(&ma->engine, &slot->decoder, 0, nullptr, &slot->maSound);
             if (result != MA_SUCCESS) {
-                fprintf(stderr, "Audio: Failed to init sound from decoder for '%s' (error %d)\n", sound->name, result);
+                AUDIO_LOGE("Audio: Failed to init sound from decoder for '%s' (error %d)", sound->name, result);
                 ma_decoder_uninit(&slot->decoder);
                 return -1;
             }
         } else {
-            // External audio: load from file
+            // External audio: stream from file asynchronously to prevent audio hiccups
             char* path = resolveExternalPath(ma, sound);
             if (path == nullptr) {
-                fprintf(stderr, "Audio: Could not resolve path for sound '%s'\n", sound->name);
+                AUDIO_LOGW("Audio: Could not resolve path for sound '%s' (file='%s')",
+                           sound->name, sound->file ? sound->file : "");
                 return -1;
             }
 
-            result = ma_sound_init_from_file(&ma->engine, path, MA_SOUND_FLAG_ASYNC, nullptr, nullptr, &slot->maSound);
+            result = ma_sound_init_from_file(
+                &ma->engine,
+                path,
+                MA_SOUND_FLAG_STREAM | MA_SOUND_FLAG_ASYNC,
+                nullptr,
+                nullptr,
+                &slot->maSound
+            );
             if (result != MA_SUCCESS) {
-                fprintf(stderr, "Audio: Failed to load file for '%s' at '%s' (error %d)\n", sound->name, path, result);
+                AUDIO_LOGE("Audio: Failed to load file for '%s' at '%s' (error %d)", sound->name, path, result);
                 free(path);
                 return -1;
             }
@@ -432,13 +479,9 @@ static void maSetSoundGain(AudioSystem* audio, int32_t soundOrInstance, float ga
 
     if (soundOrInstance >= AUDIO_STREAM_INDEX_BASE) {
         int32_t streamSlot = soundOrInstance - AUDIO_STREAM_INDEX_BASE;
-
-        AudioStreamEntry* stream = &ma->streams[streamSlot];
-
-        if (stream != nullptr) {
-            stream->initialGain = gain;
+        if (streamSlot >= 0 && streamSlot < MAX_AUDIO_STREAMS && ma->streams[streamSlot].active) {
+            ma->streams[streamSlot].initialGain = gain;
         }
-
         // We want it to "fallthrough" to the check below so that any playing instances are updated
     }
 
@@ -490,13 +533,9 @@ static float maGetSoundGain(AudioSystem* audio, int32_t soundOrInstance) {
 
     if (soundOrInstance >= AUDIO_STREAM_INDEX_BASE) {
         int32_t streamSlot = soundOrInstance - AUDIO_STREAM_INDEX_BASE;
-
-        AudioStreamEntry* stream = &ma->streams[streamSlot];
-
-        if (stream != nullptr) {
-            return stream->initialGain;
+        if (streamSlot >= 0 && streamSlot < MAX_AUDIO_STREAMS && ma->streams[streamSlot].active) {
+            return ma->streams[streamSlot].initialGain;
         }
-
         // We want it to "fallthrough" to the check below so that any playing instances are retrieved
     }
 
@@ -519,13 +558,9 @@ static void maSetSoundPitch(AudioSystem* audio, int32_t soundOrInstance, float p
 
     if (soundOrInstance >= AUDIO_STREAM_INDEX_BASE) {
         int32_t streamSlot = soundOrInstance - AUDIO_STREAM_INDEX_BASE;
-
-        AudioStreamEntry* stream = &ma->streams[streamSlot];
-
-        if (stream != nullptr) {
-            stream->initialPitch = pitch;
+        if (streamSlot >= 0 && streamSlot < MAX_AUDIO_STREAMS && ma->streams[streamSlot].active) {
+            ma->streams[streamSlot].initialPitch = pitch;
         }
-
         // We want it to "fallthrough" to the check below so that any playing instances are updated
     }
 
@@ -549,13 +584,9 @@ static float maGetSoundPitch(AudioSystem* audio, int32_t soundOrInstance) {
 
     if (soundOrInstance >= AUDIO_STREAM_INDEX_BASE) {
         int32_t streamSlot = soundOrInstance - AUDIO_STREAM_INDEX_BASE;
-
-        AudioStreamEntry* stream = &ma->streams[streamSlot];
-
-        if (stream != nullptr) {
-            return stream->initialPitch;
+        if (streamSlot >= 0 && streamSlot < MAX_AUDIO_STREAMS && ma->streams[streamSlot].active) {
+            return ma->streams[streamSlot].initialPitch;
         }
-
         // We want it to "fallthrough" to the check below so that any playing instances are retrieved
     }
 
@@ -654,8 +685,13 @@ static float maGetSoundLength(AudioSystem* audio, int32_t soundOrInstance) {
     ma_decoder decoder;
     ma_result decResult;
     if (inAudo) {
-        if (0 > sound->audioFile || (uint32_t) sound->audioFile >= ma->base.audioGroups[sound->audioGroup]->audo.count) return 0.0f;
-        AudioEntry* entry = &ma->base.audioGroups[sound->audioGroup]->audo.entries[sound->audioFile];
+        int32_t groupIdx = sound->audioGroup;
+        if (groupIdx < 0 || groupIdx >= (int32_t) arrlen(ma->base.audioGroups) ||
+            ma->base.audioGroups[groupIdx] == nullptr) return 0.0f;
+        DataWin* groupDw = ma->base.audioGroups[groupIdx];
+        if (0 > sound->audioFile || (uint32_t) sound->audioFile >= groupDw->audo.count) return 0.0f;
+        AudioEntry* entry = &groupDw->audo.entries[sound->audioFile];
+        if (entry->data == nullptr || entry->dataSize == 0) return 0.0f;
         ma_decoder_config decoderConfig = ma_decoder_config_init_default();
         decResult = ma_decoder_init_memory(entry->data, entry->dataSize, &decoderConfig, &decoder);
     } else {
@@ -686,6 +722,16 @@ static void maSetChannelCount(MAYBE_UNUSED AudioSystem* audio, MAYBE_UNUSED int3
     // miniaudio handles channel management internally, this is a no-op
 }
 
+static void setAudioGroupSlot(AudioSystem* audio, int32_t groupIndex, DataWin* dw) {
+    while (arrlen(audio->audioGroups) <= groupIndex) {
+        arrput(audio->audioGroups, nullptr);
+    }
+    if (audio->audioGroups[groupIndex] != nullptr && groupIndex > 0) {
+        DataWin_free(audio->audioGroups[groupIndex]);
+    }
+    audio->audioGroups[groupIndex] = dw;
+}
+
 static void maGroupLoad(AudioSystem* audio, int32_t groupIndex) {
     if (groupIndex > 0 && audio->dw->agrp.count > (uint32_t) groupIndex) {
         AudioGroup* audioGroupEntry = &audio->dw->agrp.audioGroups[groupIndex];
@@ -705,25 +751,39 @@ static void maGroupLoad(AudioSystem* audio, int32_t groupIndex) {
         // The original runner does not care if the file doesn't exist (this may happen if someone uses "audio_group_load" on a non-existent group)
         FileSystem* fileSystem = ((MaAudioSystem*)audio)->fileSystem;
         if (!fileSystem->vtable->fileExists(fileSystem, buf)) {
-            fprintf(stderr, "Audio: Wanted to load Audio Group %d, but Audio Group %d does not exist in the file system!\n", groupIndex, groupIndex);
+            AUDIO_LOGW("Audio: Wanted to load Audio Group %d ('%s'), but it does not exist!", groupIndex, buf);
             free(buf);
-            DataWin* dw = safeCalloc(1, sizeof(DataWin));
-            arrput(audio->audioGroups, dw);
+            DataWin* emptyDw = safeCalloc(1, sizeof(DataWin));
+            setAudioGroupSlot(audio, groupIndex, emptyDw);
             return;
         }
 
+        char* resolved = fileSystem->vtable->resolvePath(fileSystem, buf);
         DataWinParserOptions options = {0};
         options.parseAudo = true;
-        DataWin *audioGroup = DataWin_parse(((MaAudioSystem*)audio)->fileSystem->vtable->resolvePath(((MaAudioSystem*)audio)->fileSystem, buf), options);
-        arrput(audio->audioGroups, audioGroup);
+        DataWin* audioGroup = DataWin_parse(resolved, options);
+        if (audioGroup == nullptr) {
+            AUDIO_LOGE("Audio: Failed to parse Audio Group %d at '%s'", groupIndex, resolved ? resolved : buf);
+            free(resolved);
+            free(buf);
+            DataWin* emptyDw = safeCalloc(1, sizeof(DataWin));
+            setAudioGroupSlot(audio, groupIndex, emptyDw);
+            return;
+        }
+        AUDIO_LOGI("Audio: Loaded Audio Group %d from '%s' (%u entries)", groupIndex, resolved, audioGroup->audo.count);
+        free(resolved);
         free(buf);
+        setAudioGroupSlot(audio, groupIndex, audioGroup);
     } else {
-        fprintf(stderr, "Audio: Wanted to load Audio Group %d, but Audio Group %d does not exist in the AGPR!\n", groupIndex, groupIndex);
+        AUDIO_LOGW("Audio: Wanted to load Audio Group %d, but it does not exist in AGRP (count=%u)!",
+                   groupIndex, audio->dw->agrp.count);
     }
 }
 
-static bool maGroupIsLoaded(MAYBE_UNUSED AudioSystem* audio, MAYBE_UNUSED int32_t groupIndex) {
-    return (arrlen(audio->audioGroups) > groupIndex);
+static bool maGroupIsLoaded(AudioSystem* audio, int32_t groupIndex) {
+    return groupIndex >= 0 &&
+           groupIndex < (int32_t) arrlen(audio->audioGroups) &&
+           audio->audioGroups[groupIndex] != nullptr;
 }
 
 // ===[ Audio Streams ]===
