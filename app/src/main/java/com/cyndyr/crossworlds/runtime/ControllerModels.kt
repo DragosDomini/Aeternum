@@ -24,7 +24,9 @@ internal data class VirtualControlElement(
     val yNorm: Float,
     val scale: Float = 1.0f,
     val opacity: Float = 0.78f,
-    val turboEligible: Boolean = false
+    val turboEligible: Boolean = false,
+    val rotationDeg: Float = 0.0f,
+    val colorHex: String? = null
 ) {
     fun toJson(): JSONObject = JSONObject().apply {
         put("id", id)
@@ -36,6 +38,8 @@ internal data class VirtualControlElement(
         put("scale", scale.toDouble())
         put("opacity", opacity.toDouble())
         put("turboEligible", turboEligible)
+        put("rotationDeg", rotationDeg.toDouble())
+        if (!colorHex.isNullOrBlank()) put("colorHex", colorHex)
     }
 
     companion object {
@@ -52,7 +56,9 @@ internal data class VirtualControlElement(
                 yNorm = obj.optDouble("yNorm", 0.5).toFloat().coerceIn(0.08f, 0.92f),
                 scale = obj.optDouble("scale", 1.0).toFloat().coerceIn(0.55f, 1.85f),
                 opacity = obj.optDouble("opacity", 0.78).toFloat().coerceIn(0.15f, 1.0f),
-                turboEligible = obj.optBoolean("turboEligible", false)
+                turboEligible = obj.optBoolean("turboEligible", false),
+                rotationDeg = obj.optDouble("rotationDeg", 0.0).toFloat(),
+                colorHex = obj.optString("colorHex").takeIf { it.isNotBlank() }
             )
         }
     }

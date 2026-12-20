@@ -92,6 +92,7 @@ if(PLATFORM STREQUAL "web-meta")
     )
 else()
     file(GLOB SOURCES src/*.c)
+    list(APPEND SOURCES src/diag.c)
 endif()
 # Platform specific files builds
 file(GLOB PLATFORM_SOURCES src/${PLATFORM}/*.c)

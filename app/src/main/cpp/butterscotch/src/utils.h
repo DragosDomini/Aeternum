@@ -10,6 +10,12 @@
 #include "math_compat.h"
 
 #include "real_type.h"
+#ifdef __ANDROID__
+#include <android/log.h>
+#define BS_LOG_FATAL(...) __android_log_print(ANDROID_LOG_FATAL, "ButterscotchDiag", __VA_ARGS__)
+#else
+#define BS_LOG_FATAL(...) ((void) 0)
+#endif
 
 #if (defined(__STDC_VERSION__) && (__STDC_VERSION__ >= 202311L)) \
     || defined(__GNUC__) || defined(__clang__) || defined(__TINYC__)
@@ -32,6 +38,7 @@
     do { \
         if (!(condition)) { \
         fprintf(stderr, "Requirement failed at %s:%d\n", __FILE__, __LINE__); \
+        BS_LOG_FATAL("Requirement failed at %s:%d", __FILE__, __LINE__); \
         abort(); \
     } \
 } while (0)
@@ -40,6 +47,7 @@
 do { \
 if (!(condition)) { \
 fprintf(stderr, "Requirement failed at %s:%d: %s\n", __FILE__, __LINE__, message); \
+BS_LOG_FATAL("Requirement failed at %s:%d: %s", __FILE__, __LINE__, message); \
 abort(); \
 } \
 } while (0)
@@ -47,18 +55,20 @@ abort(); \
 static inline void requireMessageFormatted(const char *file, int line, bool condition, const char *fmt, ...) {
     if (condition)
         return;
+    char msgBuf[512];
     va_list args;
-    fprintf(stderr, "Requirement failed at %s:%d: ", file, line);
     va_start(args, fmt);
-    vfprintf(stderr, fmt, args);
+    vsnprintf(msgBuf, sizeof(msgBuf), fmt, args);
     va_end(args);
-    fputc('\n', stderr);
+    fprintf(stderr, "Requirement failed at %s:%d: %s\n", file, line, msgBuf);
+    BS_LOG_FATAL("Requirement failed at %s:%d: %s", file, line, msgBuf);
     abort();
 }
 
 static inline void* requireNotNullFunction(void* ptr, const char* file, int line, const char* name) {
     if (!ptr) {
         fprintf(stderr, "%s:%d: requireNotNull failed: '%s'\n", file, line, name);
+        BS_LOG_FATAL("%s:%d: requireNotNull failed: '%s'", file, line, name);
         abort();
     }
     return ptr;

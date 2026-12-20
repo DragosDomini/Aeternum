@@ -3,6 +3,7 @@
 #include "instance.h"
 #include "runner.h"
 #include "binary_utils.h"
+#include "diag.h"
 #include "utils.h"
 #include "wad_versions.h"
 #include "profiler.h"
@@ -2028,6 +2029,7 @@ static void handleCall(VMContext* ctx, uint32_t instr, const uint8_t* extraData)
     if (ctx->alwaysLogUnknownFunctions || 0 > shgeti(ctx->loggedUnknownFuncs, dedupKey)) {
         shput(ctx->loggedUnknownFuncs, dedupKey, true);
         fprintf(stderr, "VM: [%s] Unknown function \"%s\"!\n", callerName, unknownFuncName);
+        Diag_record(DIAG_CAT_MISSING_BUILTIN, "[%s] %s", callerName, unknownFuncName);
     } else {
         free(dedupKey);
     }
@@ -2115,6 +2117,7 @@ static void handleCallV(VMContext* ctx, uint32_t instr) {
         if (ctx->alwaysLogUnknownFunctions || 0 > shgeti(ctx->loggedUnknownFuncs, dedupKey)) {
             shput(ctx->loggedUnknownFuncs, dedupKey, true);
             fprintf(stderr, "VM: [%s] Unknown function \"%s\"! (via CallV)\n", callerName, unresolvedName);
+            Diag_record(DIAG_CAT_MISSING_BUILTIN, "[%s] %s (via CallV)", callerName, unresolvedName);
         } else {
             free(dedupKey);
         }
@@ -2122,6 +2125,7 @@ static void handleCallV(VMContext* ctx, uint32_t instr) {
         result = RValue_makeUndefined();
     } else {
         fprintf(stderr, "VM: [%s] CALLV with unresolvable function reference (type=%d, codeIndex=%d)\n", ctx->currentCodeName, function.type, codeIndex);
+        Diag_record(DIAG_CAT_INVALID_CALL, "[%s] CALLV unresolvable ref (type=%d, codeIndex=%d)", ctx->currentCodeName ? ctx->currentCodeName : "?", function.type, codeIndex);
 #ifdef ENABLE_WAD17
         VMException* exception = safeCalloc(1, sizeof(VMException));
         exception->message = safeStrdup("CALLV with unresolvable function reference");
@@ -2785,6 +2789,7 @@ static RValue executeLoop(VMContext* ctx) {
             if (ctx->exceptionHandlerStackTop == 0) {
                 // TODO: When Butterscotch is better, we could have a strict mode that DOES throw a error
                 fprintf(stderr, "VM: The exception handler frame stack is 0, but we have a pending exception to be dispatched! This would've technically crashed the game in the original runner... or we aren't handling exceptions correctly. We'll swallow the exception and hope for the best... (Exception: %s)\n", ctx->exception->message);
+                Diag_record(DIAG_CAT_FATAL, "[%s] Uncaught VM exception: %s", ctx->currentCodeName ? ctx->currentCodeName : "?", ctx->exception->message ? ctx->exception->message : "unknown");
                 free(ctx->exception->message);
                 free(ctx->exception);
                 ctx->exception = nullptr;

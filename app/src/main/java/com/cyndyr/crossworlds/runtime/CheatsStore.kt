@@ -60,6 +60,36 @@ class CheatsStore(context: Context) {
         prefs.edit().putBoolean(KEY_SHOW_HUD, show).apply()
     }
 
+    fun isRealWorldClockEnabled(): Boolean = prefs.getBoolean(KEY_CLOCK_ENABLED, true)
+    fun setRealWorldClockEnabled(enabled: Boolean) {
+        prefs.edit().putBoolean(KEY_CLOCK_ENABLED, enabled).apply()
+    }
+
+    fun isClock24Hour(): Boolean = prefs.getBoolean(KEY_CLOCK_24H, false)
+    fun setClock24Hour(is24h: Boolean) {
+        prefs.edit().putBoolean(KEY_CLOCK_24H, is24h).apply()
+    }
+
+    fun isHudShowPlaytime(): Boolean = prefs.getBoolean(KEY_HUD_PLAYTIME, true)
+    fun setHudShowPlaytime(show: Boolean) {
+        prefs.edit().putBoolean(KEY_HUD_PLAYTIME, show).apply()
+    }
+
+    fun isHudShowClock(): Boolean = prefs.getBoolean(KEY_HUD_CLOCK, true)
+    fun setHudShowClock(show: Boolean) {
+        prefs.edit().putBoolean(KEY_HUD_CLOCK, show).apply()
+    }
+
+    fun isHudShowFps(): Boolean = prefs.getBoolean(KEY_HUD_FPS, true)
+    fun setHudShowFps(show: Boolean) {
+        prefs.edit().putBoolean(KEY_HUD_FPS, show).apply()
+    }
+
+    fun isHudShowSpeed(): Boolean = prefs.getBoolean(KEY_HUD_SPEED, true)
+    fun setHudShowSpeed(show: Boolean) {
+        prefs.edit().putBoolean(KEY_HUD_SPEED, show).apply()
+    }
+
     fun resetGameplayModifiers() {
         prefs.edit()
             .putFloat(KEY_SPEED, 1.0f)
@@ -76,6 +106,12 @@ class CheatsStore(context: Context) {
         private const val KEY_WIDESCREEN = "cheats_widescreen_mode"
         private const val KEY_ZOOM = "cheats_camera_zoom"
         private const val KEY_SHOW_HUD = "cheats_show_hud"
+        private const val KEY_CLOCK_ENABLED = "cheats_clock_enabled"
+        private const val KEY_CLOCK_24H = "cheats_clock_24h"
+        private const val KEY_HUD_PLAYTIME = "cheats_hud_playtime"
+        private const val KEY_HUD_CLOCK = "cheats_hud_clock"
+        private const val KEY_HUD_FPS = "cheats_hud_fps"
+        private const val KEY_HUD_SPEED = "cheats_hud_speed"
 
         const val MIN_SPEED = 0.25f
         const val MAX_SPEED = 4.0f

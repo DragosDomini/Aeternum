@@ -38,6 +38,7 @@ import com.cyndyr.crossworlds.ui.BackgroundMode
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
+import java.io.File
 import android.provider.OpenableColumns
 import com.cyndyr.crossworlds.data.SaveManager
 import com.cyndyr.crossworlds.data.SaveResult
@@ -253,6 +254,31 @@ class MainActivity : ComponentActivity() {
                         if (isFinishing || isDestroyed) return@runOnUiThread
                         when (res) {
                             is SaveResult.Ok -> Toast.makeText(this, "Exported ${res.value} save files for ${game.title}.", Toast.LENGTH_LONG).show()
+                            is SaveResult.Err -> Toast.makeText(this, res.message, Toast.LENGTH_LONG).show()
+                        }
+                    }
+                }
+            }
+        }
+
+
+    private var pendingSingleSavePath: String? = null
+
+    private val singleSaveExportLauncher =
+        registerForActivityResult(
+            ActivityResultContracts.CreateDocument("application/octet-stream")
+        ) { uri ->
+            val game = pendingSaveGame
+            val relPath = pendingSingleSavePath
+            pendingSaveGame = null
+            pendingSingleSavePath = null
+            if (uri != null && game != null && relPath != null) {
+                ioExecutor.execute {
+                    val res = SaveManager.exportSingleLiveSave(applicationContext, game.uri, relPath, uri)
+                    runOnUiThread {
+                        if (isFinishing || isDestroyed) return@runOnUiThread
+                        when (res) {
+                            is SaveResult.Ok -> Toast.makeText(this, "Exported $relPath successfully.", Toast.LENGTH_SHORT).show()
                             is SaveResult.Err -> Toast.makeText(this, res.message, Toast.LENGTH_LONG).show()
                         }
                     }
@@ -601,6 +627,12 @@ class MainActivity : ComponentActivity() {
             onImportSaves = {
                 pendingSaveGame = game
                 saveImportLauncher.launch(arrayOf("application/zip", "application/octet-stream", "*/*"))
+            },
+            onExportSingleSave = { relPath ->
+                pendingSaveGame = game
+                pendingSingleSavePath = relPath
+                val baseName = File(relPath).name
+                singleSaveExportLauncher.launch(baseName)
             }
         ).show()
     }

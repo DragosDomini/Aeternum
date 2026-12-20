@@ -40,6 +40,27 @@ typedef struct {
     bool (*groupIsLoaded)(AudioSystem* audio, int32_t groupIndex);
     int32_t (*createStream)(AudioSystem* audio, const char* filename);
     bool (*destroyStream)(AudioSystem* audio, int32_t streamIndex);
+
+    // Extended GML audio functions & host mixer controls
+    int32_t (*playSoundEx)(AudioSystem* audio, int32_t soundIndex, int32_t priority, bool loop, float gain, float offsetSeconds, float pitch);
+    int32_t (*playSoundAt)(AudioSystem* audio, int32_t soundIndex, float x, float y, float z, float falloffRef, float falloffMax, float falloffFactor, bool loop, int32_t priority, float gain, float offsetSeconds, float pitch);
+    bool (*isSoundPlayable)(AudioSystem* audio, int32_t soundOrInstance);
+    void (*groupSetGain)(AudioSystem* audio, int32_t groupIndex, float gain, uint32_t timeMs);
+    float (*groupGetGain)(AudioSystem* audio, int32_t groupIndex);
+    void (*groupStopAll)(AudioSystem* audio, int32_t groupIndex);
+    void (*groupUnload)(AudioSystem* audio, int32_t groupIndex);
+    int32_t (*emitterCreate)(AudioSystem* audio);
+    void (*emitterFree)(AudioSystem* audio, int32_t emitterId);
+    bool (*emitterExists)(AudioSystem* audio, int32_t emitterId);
+    void (*emitterSetPosition)(AudioSystem* audio, int32_t emitterId, float x, float y, float z);
+    void (*emitterSetGain)(AudioSystem* audio, int32_t emitterId, float gain);
+    void (*emitterSetPitch)(AudioSystem* audio, int32_t emitterId, float pitch);
+    void (*emitterSetFalloff)(AudioSystem* audio, int32_t emitterId, float falloffRef, float falloffMax, float falloffFactor);
+    int32_t (*playSoundOn)(AudioSystem* audio, int32_t emitterId, int32_t soundIndex, bool loop, int32_t priority, float gain, float offsetSeconds, float pitch);
+    void (*setHostVolume)(AudioSystem* audio, float volume);
+    void (*setHostMuted)(AudioSystem* audio, bool muted);
+    bool (*isInitialized)(AudioSystem* audio);
+    int32_t (*getInitError)(AudioSystem* audio);
 } AudioSystemVtable;
 
 // ===[ AudioSystem Base Struct ]===

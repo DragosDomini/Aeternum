@@ -10,6 +10,7 @@ import android.view.Gravity
 import android.view.View
 import android.view.ViewGroup
 import android.view.Window
+import android.widget.EditText
 import android.widget.FrameLayout
 import android.widget.LinearLayout
 import android.widget.ScrollView
@@ -19,10 +20,14 @@ import androidx.core.content.ContextCompat
 import com.cyndyr.crossworlds.R
 import com.cyndyr.crossworlds.data.SaveManager
 import com.cyndyr.crossworlds.data.SaveResult
+import java.text.SimpleDateFormat
+import java.util.Date
+import java.util.Locale
 
 /**
- * Per-game Save Management dialog showing live save files, backup history,
- * manual Back Up Now, Export, Import, Restore (with confirmation), and Delete.
+ * Per-game Save Management dialog showing live save files (with export/delete),
+ * backup history (with custom naming, renaming, restore, delete),
+ * manual Back Up Now, Export, and Import.
  */
 internal class SaveManagementDialog(
     private val context: Context,
@@ -30,7 +35,8 @@ internal class SaveManagementDialog(
     private val game: GameEntry,
     private val accentColor: Int,
     private val onExportSaves: () -> Unit,
-    private val onImportSaves: () -> Unit
+    private val onImportSaves: () -> Unit,
+    private val onExportSingleSave: (String) -> Unit
 ) {
     private var dialog: Dialog? = null
     private lateinit var contentList: LinearLayout
@@ -79,13 +85,28 @@ internal class SaveManagementDialog(
         }
         btnRow.addView(
             pillButton("Back Up Now", accentColor, CrossworldsComponents.contrastTextOn(accentColor), pressed, Color.TRANSPARENT) {
-                when (val res = SaveManager.createBackup(context, game.uri, game.title, reason = "manual", isManual = true)) {
-                    is SaveResult.Ok -> {
-                        Toast.makeText(context, "Backup saved.", Toast.LENGTH_SHORT).show()
-                        refreshLists()
-                    }
-                    is SaveResult.Err -> Toast.makeText(context, res.message, Toast.LENGTH_LONG).show()
+                val stamp = SimpleDateFormat("yyyy-MM-dd HH:mm", Locale.US).format(Date())
+                val input = EditText(context).apply {
+                    hint = "Backup name"
+                    setText("Manual Backup - $stamp")
+                    setPadding(16.dp(context), 12.dp(context), 16.dp(context), 12.dp(context))
+                    setTextColor(ink)
                 }
+                AlertDialog.Builder(context)
+                    .setTitle("Create Manual Backup")
+                    .setView(input)
+                    .setPositiveButton("Create") { _, _ ->
+                        val customName = input.text.toString().trim()
+                        when (val res = SaveManager.createBackup(context, game.uri, game.title, reason = "manual", isManual = true, customName = customName)) {
+                            is SaveResult.Ok -> {
+                                Toast.makeText(context, "Backup saved.", Toast.LENGTH_SHORT).show()
+                                refreshLists()
+                            }
+                            is SaveResult.Err -> Toast.makeText(context, res.message, Toast.LENGTH_LONG).show()
+                        }
+                    }
+                    .setNegativeButton("Cancel", null)
+                    .show()
             },
             LinearLayout.LayoutParams(0, 48.dp(context), 1f)
         )
@@ -150,6 +171,7 @@ internal class SaveManagementDialog(
         val bg = ContextCompat.getColor(context, R.color.cw_bg)
         val border = ContextCompat.getColor(context, R.color.cw_border)
         val pressed = ContextCompat.getColor(context, R.color.cw_surface_pressed)
+        val surfaceRaised = ContextCompat.getColor(context, R.color.cw_surface_raised)
         val ink = ContextCompat.getColor(context, R.color.cw_ink)
         val inkSecondary = ContextCompat.getColor(context, R.color.cw_ink_secondary)
         val inkMuted = ContextCompat.getColor(context, R.color.cw_ink_muted)
@@ -168,13 +190,61 @@ internal class SaveManagementDialog(
                 setPadding(12.dp(context), 8.dp(context), 12.dp(context), 8.dp(context))
             }
             liveSaves.forEach { sf ->
-                box.addView(TextView(context).apply {
-                    text = "${sf.relativePath}  ·  ${SaveManager.formatBytes(sf.sizeBytes)}  ·  ${SaveManager.formatTime(sf.lastModifiedMs)}"
-                    typeface = fonts.monoRegular
-                    setTextSize(TypedValue.COMPLEX_UNIT_SP, 11f)
-                    setTextColor(inkSecondary)
+                val fileRow = LinearLayout(context).apply {
+                    orientation = LinearLayout.HORIZONTAL
+                    gravity = Gravity.CENTER_VERTICAL
                     setPadding(0, 4.dp(context), 0, 4.dp(context))
-                })
+                }
+                val infoText = TextView(context).apply {
+                    text = "${sf.relativePath}\n${SaveManager.formatBytes(sf.sizeBytes)} · ${SaveManager.formatTime(sf.lastModifiedMs)}"
+                    typeface = fonts.monoRegular
+                    setTextSize(TypedValue.COMPLEX_UNIT_SP, 10.5f)
+                    setTextColor(inkSecondary)
+                }
+                fileRow.addView(infoText, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+
+                val exportBtn = TextView(context).apply {
+                    text = "Export"
+                    typeface = fonts.bodyBold
+                    setTextSize(TypedValue.COMPLEX_UNIT_SP, 11f)
+                    setTextColor(accentColor)
+                    gravity = Gravity.CENTER
+                    minHeight = 40.dp(context)
+                    setPadding(10.dp(context), 0, 10.dp(context), 0)
+                    isClickable = true
+                    setOnClickListener { onExportSingleSave(sf.relativePath) }
+                }
+                fileRow.addView(exportBtn)
+
+                val deleteBtn = TextView(context).apply {
+                    text = "Delete"
+                    typeface = fonts.bodyBold
+                    setTextSize(TypedValue.COMPLEX_UNIT_SP, 11f)
+                    setTextColor(danger)
+                    gravity = Gravity.CENTER
+                    minHeight = 40.dp(context)
+                    setPadding(10.dp(context), 0, 10.dp(context), 0)
+                    isClickable = true
+                    setOnClickListener {
+                        AlertDialog.Builder(context)
+                            .setTitle("Delete live save?")
+                            .setMessage("Delete save file '${sf.relativePath}'? A safety backup will be created first.")
+                            .setPositiveButton("Delete") { _, _ ->
+                                when (val res = SaveManager.deleteLiveSave(context, game.uri, game.title, sf.relativePath)) {
+                                    is SaveResult.Ok -> {
+                                        Toast.makeText(context, "Deleted ${sf.relativePath}", Toast.LENGTH_SHORT).show()
+                                        refreshLists()
+                                    }
+                                    is SaveResult.Err -> Toast.makeText(context, res.message, Toast.LENGTH_LONG).show()
+                                }
+                            }
+                            .setNegativeButton("Cancel", null)
+                            .show()
+                    }
+                }
+                fileRow.addView(deleteBtn)
+
+                box.addView(fileRow)
             }
             contentList.addView(box)
         }
@@ -199,7 +269,8 @@ internal class SaveManagementDialog(
                 }
                 row.addView(TextView(context).apply {
                     val tag = if (bkp.isManual) "Manual" else "Auto (${bkp.reason})"
-                    text = "$tag  ·  ${SaveManager.formatTime(bkp.createdAtMs)}"
+                    val titleStr = if (!bkp.customName.isNullOrBlank()) "${bkp.customName} ($tag)" else tag
+                    text = "$titleStr  ·  ${SaveManager.formatTime(bkp.createdAtMs)}"
                     typeface = fonts.bodyBold
                     setTextSize(TypedValue.COMPLEX_UNIT_SP, 12.5f)
                     setTextColor(if (bkp.isManual) accentColor else ink)
@@ -231,6 +302,34 @@ internal class SaveManagementDialog(
                     },
                     LinearLayout.LayoutParams(0, 48.dp(context), 1f)
                 )
+                if (bkp.isManual) {
+                    actRow.addView(
+                        pillButton("Rename", surfaceRaised, ink, pressed, border) {
+                            val input = EditText(context).apply {
+                                hint = "New backup name"
+                                setText(bkp.customName ?: "Manual Backup")
+                                setPadding(16.dp(context), 12.dp(context), 16.dp(context), 12.dp(context))
+                                setTextColor(ink)
+                            }
+                            AlertDialog.Builder(context)
+                                .setTitle("Rename Backup")
+                                .setView(input)
+                                .setPositiveButton("Save") { _, _ ->
+                                    val newName = input.text.toString().trim()
+                                    when (val res = SaveManager.renameBackup(context, game.uri, bkp.id, newName)) {
+                                        is SaveResult.Ok -> {
+                                            Toast.makeText(context, "Renamed backup.", Toast.LENGTH_SHORT).show()
+                                            refreshLists()
+                                        }
+                                        is SaveResult.Err -> Toast.makeText(context, res.message, Toast.LENGTH_LONG).show()
+                                    }
+                                }
+                                .setNegativeButton("Cancel", null)
+                                .show()
+                        },
+                        LinearLayout.LayoutParams(0, 48.dp(context), 1f).apply { marginStart = 6.dp(context) }
+                    )
+                }
                 actRow.addView(
                     pillButton("Delete", Color.TRANSPARENT, danger, pressed, border) {
                         AlertDialog.Builder(context)
@@ -243,7 +342,7 @@ internal class SaveManagementDialog(
                             .setNegativeButton("Cancel", null)
                             .show()
                     },
-                    LinearLayout.LayoutParams(0, 48.dp(context), 1f).apply { marginStart = 8.dp(context) }
+                    LinearLayout.LayoutParams(0, 48.dp(context), 1f).apply { marginStart = 6.dp(context) }
                 )
                 row.addView(actRow)
                 contentList.addView(row, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply {

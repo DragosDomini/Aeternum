@@ -20,12 +20,17 @@ internal class ButterscotchRenderController(
     private val dataWinPath: String,
     private val savesPath: String,
     private val gameTitle: String = "Game",
+    private val osType: Int = OS_WINDOWS,
+    initialVolume: Float = 1.0f,
+    initialMuted: Boolean = false,
     private val onRuntimeError: (String) -> Unit = {}
 ) {
 
     companion object {
         private const val TAG = "CrossworldsRuntime"
-        private const val OS_ANDROID = 4
+        const val OS_WINDOWS = 0
+        const val OS_ANDROID = 4
+        const val OS_LINUX = 6
         private const val DEFAULT_FPS = 60
         private const val MAX_DELTA_SECONDS = 0.1f
     }
@@ -53,7 +58,10 @@ internal class ButterscotchRenderController(
     private var pendingCameraZoom: Float = 1.0f
 
     @Volatile
-    private var audioMuted: Boolean = false
+    private var audioMuted: Boolean = initialMuted
+
+    @Volatile
+    private var audioVolume: Float = initialVolume.coerceIn(0f, 1f)
 
     // These fields are owned exclusively by the render thread.
     private var runnerStarted = false
@@ -97,11 +105,15 @@ internal class ButterscotchRenderController(
             }
 
             if (!runnerStarted) {
+                runCatching {
+                    ButterscotchNative.setAudioVolume(audioVolume)
+                    ButterscotchNative.setAudioMuted(audioMuted)
+                }
                 val started = try {
                     ButterscotchNative.startRunner(
                         dataWinPath,
                         savesPath,
-                        OS_ANDROID,
+                        osType,
                         0
                     )
                 } catch (error: Exception) {
@@ -123,14 +135,14 @@ internal class ButterscotchRenderController(
                 runCatching {
                     ButterscotchNative.setWidescreenHackAspectRatio(pendingWidescreenAspect)
                     ButterscotchNative.setFreeCamera(0f, 0f, pendingCameraZoom)
-                }
-                if (audioMuted) {
-                    runCatching { ButterscotchNative.suspendAudio() }
+                    ButterscotchNative.setAudioVolume(audioVolume)
+                    ButterscotchNative.setAudioMuted(audioMuted)
                 }
                 val gfxOk = runCatching { ButterscotchNative.isGraphicsInitialized() }.getOrDefault(true)
                 val audioOk = runCatching { ButterscotchNative.isAudioInitialized() }.getOrDefault(false)
-                ButterscotchRuntimeStatus.recordRunnerStarted(gameTitle, gfxOk, audioOk)
-                Log.i(TAG, "Native game runner started (gfx=$gfxOk, audio=$audioOk)")
+                val audioErr = runCatching { ButterscotchNative.getAudioInitError() }.getOrDefault(if (audioOk) 0 else -1)
+                ButterscotchRuntimeStatus.recordRunnerStarted(gameTitle, gfxOk, audioOk, audioErr)
+                Log.i(TAG, "Native game runner started (osType=$osType, gfx=$gfxOk, audio=$audioOk, audioErr=$audioErr)")
             }
 
             lastFrameNanos = 0L
@@ -199,7 +211,7 @@ internal class ButterscotchRenderController(
 
             paused = false
 
-            if (runnerStarted && !audioMuted) {
+            if (runnerStarted) {
                 try {
                     ButterscotchNative.resumeAudio()
                 } catch (error: Exception) {
@@ -223,8 +235,7 @@ internal class ButterscotchRenderController(
         handler.post {
             if (closed || !runnerStarted) return@post
             try {
-                if (muted) ButterscotchNative.suspendAudio()
-                else if (!paused) ButterscotchNative.resumeAudio()
+                ButterscotchNative.setAudioMuted(muted)
             } catch (error: Exception) {
                 Log.e(TAG, "Could not toggle audio mute", error)
             }
@@ -232,6 +243,22 @@ internal class ButterscotchRenderController(
     }
 
     fun isAudioMuted(): Boolean = audioMuted
+
+    fun setAudioVolume(volume: Float) {
+        val clamped = volume.coerceIn(0f, 1f)
+        audioVolume = clamped
+        if (closed) return
+        handler.post {
+            if (closed || !runnerStarted) return@post
+            try {
+                ButterscotchNative.setAudioVolume(clamped)
+            } catch (error: Exception) {
+                Log.e(TAG, "Could not update audio volume", error)
+            }
+        }
+    }
+
+    fun getAudioVolume(): Float = audioVolume
 
     /**
      * Queue keyboard input for processing between beginFrame and stepAndDraw.

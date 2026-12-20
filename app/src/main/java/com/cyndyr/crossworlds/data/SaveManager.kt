@@ -11,6 +11,8 @@ import java.security.MessageDigest
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
+import java.util.concurrent.ConcurrentHashMap
+import java.util.concurrent.locks.ReentrantLock
 import java.util.zip.ZipEntry
 import java.util.zip.ZipInputStream
 import java.util.zip.ZipOutputStream
@@ -32,7 +34,8 @@ internal data class SaveBackupRecord(
     val fileCount: Int,
     val totalBytes: Long,
     val treeChecksum: String,
-    val archivePath: String
+    val archivePath: String,
+    val customName: String? = null
 )
 
 internal sealed class SaveResult<out T> {
@@ -54,6 +57,11 @@ internal object SaveManager {
     private const val MAX_ENTRY_BYTES = 32L * 1024L * 1024L
     private const val MAX_TOTAL_BYTES = 128L * 1024L * 1024L
     private const val MAX_ENTRIES = 500
+
+    private val gameLocks = ConcurrentHashMap<String, ReentrantLock>()
+    private fun lockGame(gameUri: String): ReentrantLock {
+        return gameLocks.computeIfAbsent(gameKey(gameUri)) { ReentrantLock() }
+    }
 
     fun isAutoBackupEnabled(context: Context): Boolean =
         context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
@@ -86,51 +94,64 @@ internal object SaveManager {
         File(backupRootDir(context, gameUri), "index.json")
 
     fun listLiveSaves(context: Context, gameUri: String): List<GameSaveFileInfo> {
-        val dir = GameRuntimeStaging.saveDirForGame(context, gameUri)
-        if (!dir.exists()) return emptyList()
-        return dir.walkTopDown()
-            .filter { it.isFile && !it.name.endsWith(".cw_tmp") }
-            .map { file ->
-                val rel = file.relativeTo(dir).invariantSeparatorsPath
-                GameSaveFileInfo(
-                    relativePath = rel,
-                    sizeBytes = file.length(),
-                    lastModifiedMs = file.lastModified(),
-                    sha256Short = sha256File(file).take(10)
-                )
-            }
-            .sortedBy { it.relativePath.lowercase() }
-            .toList()
+        val lock = lockGame(gameUri)
+        lock.lock()
+        try {
+            val dir = GameRuntimeStaging.saveDirForGame(context, gameUri)
+            if (!dir.exists()) return emptyList()
+            return dir.walkTopDown()
+                .filter { it.isFile && !it.name.endsWith(".cw_tmp") }
+                .map { file ->
+                    val rel = file.relativeTo(dir).invariantSeparatorsPath
+                    GameSaveFileInfo(
+                        relativePath = rel,
+                        sizeBytes = file.length(),
+                        lastModifiedMs = file.lastModified(),
+                        sha256Short = sha256File(file).take(10)
+                    )
+                }
+                .sortedBy { it.relativePath.lowercase() }
+                .toList()
+        } finally {
+            lock.unlock()
+        }
     }
 
     fun listBackups(context: Context, gameUri: String): List<SaveBackupRecord> {
-        val file = indexFile(context, gameUri)
-        if (!file.exists()) return emptyList()
-        return try {
-            val arr = JSONArray(file.readText(Charsets.UTF_8))
-            val out = mutableListOf<SaveBackupRecord>()
-            for (i in 0 until arr.length()) {
-                val obj = arr.optJSONObject(i) ?: continue
-                val path = obj.optString("archivePath")
-                if (path.isBlank() || !File(path).exists()) continue
-                out.add(
-                    SaveBackupRecord(
-                        id = obj.optString("id"),
-                        gameKey = obj.optString("gameKey"),
-                        gameTitle = obj.optString("gameTitle"),
-                        createdAtMs = obj.optLong("createdAtMs"),
-                        reason = obj.optString("reason", "backup"),
-                        isManual = obj.optBoolean("isManual", false),
-                        fileCount = obj.optInt("fileCount", 0),
-                        totalBytes = obj.optLong("totalBytes", 0L),
-                        treeChecksum = obj.optString("treeChecksum"),
-                        archivePath = path
+        val lock = lockGame(gameUri)
+        lock.lock()
+        try {
+            val file = indexFile(context, gameUri)
+            if (!file.exists()) return emptyList()
+            return try {
+                val arr = JSONArray(file.readText(Charsets.UTF_8))
+                val out = mutableListOf<SaveBackupRecord>()
+                for (i in 0 until arr.length()) {
+                    val obj = arr.optJSONObject(i) ?: continue
+                    val path = obj.optString("archivePath")
+                    if (path.isBlank() || !File(path).exists()) continue
+                    out.add(
+                        SaveBackupRecord(
+                            id = obj.optString("id"),
+                            gameKey = obj.optString("gameKey"),
+                            gameTitle = obj.optString("gameTitle"),
+                            createdAtMs = obj.optLong("createdAtMs"),
+                            reason = obj.optString("reason", "backup"),
+                            isManual = obj.optBoolean("isManual", false),
+                            fileCount = obj.optInt("fileCount", 0),
+                            totalBytes = obj.optLong("totalBytes", 0L),
+                            treeChecksum = obj.optString("treeChecksum"),
+                            archivePath = path,
+                            customName = obj.optString("customName").takeIf { it.isNotBlank() }
+                        )
                     )
-                )
+                }
+                out.sortedByDescending { it.createdAtMs }
+            } catch (_: Exception) {
+                emptyList()
             }
-            out.sortedByDescending { it.createdAtMs }
-        } catch (_: Exception) {
-            emptyList()
+        } finally {
+            lock.unlock()
         }
     }
 
@@ -148,6 +169,7 @@ internal object SaveManager {
                 put("totalBytes", r.totalBytes)
                 put("treeChecksum", r.treeChecksum)
                 put("archivePath", r.archivePath)
+                if (!r.customName.isNullOrBlank()) put("customName", r.customName)
             })
         }
         val target = indexFile(context, gameUri)
@@ -166,81 +188,89 @@ internal object SaveManager {
         gameUri: String,
         gameTitle: String,
         reason: String,
-        isManual: Boolean
+        isManual: Boolean,
+        customName: String? = null
     ): SaveResult<SaveBackupRecord?> {
-        if (!isManual && !isAutoBackupEnabled(context)) {
-            return SaveResult.Ok(null)
-        }
-        val saveDir = GameRuntimeStaging.saveDirForGame(context, gameUri)
-        val files = saveDir.walkTopDown()
-            .filter { it.isFile && !it.name.endsWith(".cw_tmp") }
-            .sortedBy { it.relativeTo(saveDir).invariantSeparatorsPath }
-            .toList()
-        if (files.isEmpty()) {
-            return if (isManual) SaveResult.Err("No save files found for $gameTitle yet.")
-            else SaveResult.Ok(null)
-        }
+        val lock = lockGame(gameUri)
+        lock.lock()
+        try {
+            if (!isManual && !isAutoBackupEnabled(context)) {
+                return SaveResult.Ok(null)
+            }
+            val saveDir = GameRuntimeStaging.saveDirForGame(context, gameUri)
+            val files = saveDir.walkTopDown()
+                .filter { it.isFile && !it.name.endsWith(".cw_tmp") }
+                .sortedBy { it.relativeTo(saveDir).invariantSeparatorsPath }
+                .toList()
+            if (files.isEmpty()) {
+                return if (isManual) SaveResult.Err("No save files found for $gameTitle yet.")
+                else SaveResult.Ok(null)
+            }
 
-        val checksum = computeTreeChecksum(saveDir, files)
-        val existing = listBackups(context, gameUri).toMutableList()
-        if (!isManual && existing.isNotEmpty() && existing.first().treeChecksum == checksum) {
-            return SaveResult.Ok(null)
-        }
+            val checksum = computeTreeChecksum(saveDir, files)
+            val existing = listBackups(context, gameUri).toMutableList()
+            if (!isManual && existing.isNotEmpty() && existing.first().treeChecksum == checksum) {
+                return SaveResult.Ok(null)
+            }
 
-        val id = "bkp_${System.currentTimeMillis()}"
-        val bkpDir = backupRootDir(context, gameUri)
-        val tmpZip = File(bkpDir, "$id.zip.cw_tmp")
-        val finalZip = File(bkpDir, "$id.zip")
-        return try {
-            var totalBytes = 0L
-            FileOutputStream(tmpZip).use { fos ->
-                ZipOutputStream(fos).use { zip ->
-                    val manifest = JSONObject().apply {
-                        put("format", "crossworlds-game-save")
-                        put("version", 1)
-                        put("gameTitle", gameTitle)
-                        put("gameKey", gameKey(gameUri))
-                        put("createdAtMs", System.currentTimeMillis())
-                        put("checksum", checksum)
-                    }
-                    writeJsonEntry(zip, ".cw_save_manifest.json", manifest)
-                    files.forEach { f ->
-                        val rel = f.relativeTo(saveDir).invariantSeparatorsPath
-                        zip.putNextEntry(ZipEntry(rel))
-                        f.inputStream().use { it.copyTo(zip) }
-                        zip.closeEntry()
-                        totalBytes += f.length()
+            val id = "bkp_${System.currentTimeMillis()}"
+            val bkpDir = backupRootDir(context, gameUri)
+            val tmpZip = File(bkpDir, "$id.zip.cw_tmp")
+            val finalZip = File(bkpDir, "$id.zip")
+            return try {
+                var totalBytes = 0L
+                FileOutputStream(tmpZip).use { fos ->
+                    ZipOutputStream(fos).use { zip ->
+                        val manifest = JSONObject().apply {
+                            put("format", "crossworlds-game-save")
+                            put("version", 1)
+                            put("gameTitle", gameTitle)
+                            put("gameKey", gameKey(gameUri))
+                            put("createdAtMs", System.currentTimeMillis())
+                            put("checksum", checksum)
+                        }
+                        writeJsonEntry(zip, ".cw_save_manifest.json", manifest)
+                        files.forEach { f ->
+                            val rel = f.relativeTo(saveDir).invariantSeparatorsPath
+                            zip.putNextEntry(ZipEntry(rel))
+                            f.inputStream().use { it.copyTo(zip) }
+                            zip.closeEntry()
+                            totalBytes += f.length()
+                        }
                     }
                 }
-            }
-            if (!verifyZipIntegrity(tmpZip)) {
-                tmpZip.delete()
-                return SaveResult.Err("Backup integrity verification failed.")
-            }
-            if (!tmpZip.renameTo(finalZip)) {
-                tmpZip.delete()
-                return SaveResult.Err("Could not finalize backup archive.")
-            }
+                if (!verifyZipIntegrity(tmpZip)) {
+                    tmpZip.delete()
+                    return SaveResult.Err("Backup integrity verification failed.")
+                }
+                if (!tmpZip.renameTo(finalZip)) {
+                    tmpZip.delete()
+                    return SaveResult.Err("Could not finalize backup archive.")
+                }
 
-            val record = SaveBackupRecord(
-                id = id,
-                gameKey = gameKey(gameUri),
-                gameTitle = gameTitle,
-                createdAtMs = System.currentTimeMillis(),
-                reason = reason,
-                isManual = isManual,
-                fileCount = files.size,
-                totalBytes = totalBytes,
-                treeChecksum = checksum,
-                archivePath = finalZip.absolutePath
-            )
-            existing.add(0, record)
-            pruneAutoBackups(existing, getRetentionCount(context))
-            saveBackupIndex(context, gameUri, existing)
-            SaveResult.Ok(record)
-        } catch (e: Exception) {
-            tmpZip.delete()
-            SaveResult.Err(e.message ?: "Backup failed.")
+                val record = SaveBackupRecord(
+                    id = id,
+                    gameKey = gameKey(gameUri),
+                    gameTitle = gameTitle,
+                    createdAtMs = System.currentTimeMillis(),
+                    reason = reason,
+                    isManual = isManual,
+                    fileCount = files.size,
+                    totalBytes = totalBytes,
+                    treeChecksum = checksum,
+                    archivePath = finalZip.absolutePath,
+                    customName = customName?.takeIf { it.isNotBlank() }
+                )
+                existing.add(0, record)
+                pruneAutoBackups(existing, getRetentionCount(context))
+                saveBackupIndex(context, gameUri, existing)
+                SaveResult.Ok(record)
+            } catch (e: Exception) {
+                tmpZip.delete()
+                SaveResult.Err(e.message ?: "Backup failed.")
+            }
+        } finally {
+            lock.unlock()
         }
     }
 
@@ -257,13 +287,96 @@ internal object SaveManager {
     }
 
     fun deleteBackup(context: Context, gameUri: String, backupId: String): SaveResult<Unit> {
-        val list = listBackups(context, gameUri).toMutableList()
-        val idx = list.indexOfFirst { it.id == backupId }
-        if (idx < 0) return SaveResult.Err("Backup not found.")
-        val removed = list.removeAt(idx)
-        File(removed.archivePath).delete()
-        saveBackupIndex(context, gameUri, list)
-        return SaveResult.Ok(Unit)
+        val lock = lockGame(gameUri)
+        lock.lock()
+        try {
+            val list = listBackups(context, gameUri).toMutableList()
+            val idx = list.indexOfFirst { it.id == backupId }
+            if (idx < 0) return SaveResult.Err("Backup not found.")
+            val removed = list.removeAt(idx)
+            File(removed.archivePath).delete()
+            saveBackupIndex(context, gameUri, list)
+            return SaveResult.Ok(Unit)
+        } finally {
+            lock.unlock()
+        }
+    }
+
+    fun renameBackup(context: Context, gameUri: String, backupId: String, newName: String): SaveResult<Unit> {
+        val lock = lockGame(gameUri)
+        lock.lock()
+        try {
+            val list = listBackups(context, gameUri).toMutableList()
+            val idx = list.indexOfFirst { it.id == backupId }
+            if (idx < 0) return SaveResult.Err("Backup not found.")
+            val record = list[idx]
+            if (!record.isManual) {
+                return SaveResult.Err("Automatic backups cannot be renamed.")
+            }
+            val cleanName = newName.trim().take(40)
+            if (cleanName.isBlank()) {
+                return SaveResult.Err("Backup name cannot be blank.")
+            }
+            list[idx] = record.copy(customName = cleanName)
+            saveBackupIndex(context, gameUri, list)
+            return SaveResult.Ok(Unit)
+        } finally {
+            lock.unlock()
+        }
+    }
+
+    fun exportSingleLiveSave(
+        context: Context,
+        gameUri: String,
+        relativePath: String,
+        destinationUri: Uri
+    ): SaveResult<Unit> {
+        val lock = lockGame(gameUri)
+        lock.lock()
+        try {
+            val saveDir = GameRuntimeStaging.saveDirForGame(context, gameUri)
+            val file = File(saveDir, relativePath).canonicalFile
+            if (!file.path.startsWith(saveDir.canonicalPath + File.separator) || !file.exists() || !file.isFile) {
+                return SaveResult.Err("Save file not found.")
+            }
+            val out = context.contentResolver.openOutputStream(destinationUri)
+                ?: return SaveResult.Err("Could not open destination.")
+            out.use { fos ->
+                file.inputStream().use { it.copyTo(fos) }
+            }
+            return SaveResult.Ok(Unit)
+        } catch (e: Exception) {
+            return SaveResult.Err(e.message ?: "Export failed.")
+        } finally {
+            lock.unlock()
+        }
+    }
+
+    fun deleteLiveSave(
+        context: Context,
+        gameUri: String,
+        gameTitle: String,
+        relativePath: String
+    ): SaveResult<Unit> {
+        val lock = lockGame(gameUri)
+        lock.lock()
+        try {
+            createBackup(context, gameUri, gameTitle, reason = "pre-delete-save", isManual = false)
+            val saveDir = GameRuntimeStaging.saveDirForGame(context, gameUri)
+            val file = File(saveDir, relativePath).canonicalFile
+            if (!file.path.startsWith(saveDir.canonicalPath + File.separator) || !file.exists()) {
+                return SaveResult.Err("Save file not found.")
+            }
+            if (file.delete()) {
+                return SaveResult.Ok(Unit)
+            } else {
+                return SaveResult.Err("Could not delete save file.")
+            }
+        } catch (e: Exception) {
+            return SaveResult.Err(e.message ?: "Deletion failed.")
+        } finally {
+            lock.unlock()
+        }
     }
 
     /**

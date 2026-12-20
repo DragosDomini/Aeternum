@@ -6268,9 +6268,9 @@ static RValue builtin_sound_volume(VMContext* ctx, RValue* args, MAYBE_UNUSED in
     return RValue_makeUndefined();
 }
 
-static RValue builtin_audio_play_sound(VMContext* ctx, RValue* args, MAYBE_UNUSED int32_t argCount) {
+static RValue builtin_audio_play_sound(VMContext* ctx, RValue* args, int32_t argCount) {
     AudioSystem* audio = getAudioSystem(ctx);
-    if (audio == nullptr) return RValue_makeReal(-1.0);
+    if (audio == nullptr || audio->vtable == nullptr || argCount < 3) return RValue_makeReal(-1.0);
 
     // Do not attempt to play "undefined" sounds (matches GameMaker-HTML5 behavior, and fixes random sound effects on room transitions in DELTARUNE Chapter 2)
     if (args[0].type == RVALUE_UNDEFINED)
@@ -6279,13 +6279,22 @@ static RValue builtin_audio_play_sound(VMContext* ctx, RValue* args, MAYBE_UNUSE
     int32_t soundIndex = RValue_toInt32(args[0]);
     int32_t priority = RValue_toInt32(args[1]);
     bool loop = RValue_toBool(args[2]);
+
+    if (argCount > 3 && audio->vtable->playSoundEx != nullptr) {
+        float gain = (args[3].type != RVALUE_UNDEFINED) ? (float) RValue_toReal(args[3]) : (float) NAN;
+        float offset = (argCount > 4 && args[4].type != RVALUE_UNDEFINED) ? (float) RValue_toReal(args[4]) : 0.0f;
+        float pitch = (argCount > 5 && args[5].type != RVALUE_UNDEFINED) ? (float) RValue_toReal(args[5]) : (float) NAN;
+        int32_t instanceId = audio->vtable->playSoundEx(audio, soundIndex, priority, loop, gain, offset, pitch);
+        return RValue_makeReal((GMLReal) instanceId);
+    }
+
     int32_t instanceId = audio->vtable->playSound(audio, soundIndex, priority, loop);
     return RValue_makeReal((GMLReal) instanceId);
 }
 
 static RValue builtin_action_sound(VMContext* ctx, RValue* args, MAYBE_UNUSED int32_t argCount) {
     AudioSystem* audio = getAudioSystem(ctx);
-    if (audio == nullptr) return RValue_makeReal(-1.0);
+    if (audio == nullptr || audio->vtable == nullptr || argCount < 2) return RValue_makeReal(-1.0);
 
     // Do not attempt to play "undefined" sounds
     if (args[0].type == RVALUE_UNDEFINED)
@@ -6509,12 +6518,277 @@ static RValue builtin_audio_create_stream(VMContext* ctx, RValue* args, MAYBE_UN
     return RValue_makeReal((GMLReal) streamIndex);
 }
 
-static RValue builtin_audio_destroy_stream(VMContext* ctx, RValue* args, MAYBE_UNUSED int32_t argCount) {
+static RValue builtin_audio_destroy_stream(VMContext* ctx, RValue* args, int32_t argCount) {
     AudioSystem* audio = getAudioSystem(ctx);
-    if (audio == nullptr) return RValue_makeReal(-1.0);
+    if (audio == nullptr || audio->vtable == nullptr || argCount < 1) return RValue_makeReal(-1.0);
     int32_t streamIndex = RValue_toInt32(args[0]);
     bool success = audio->vtable->destroyStream(audio, streamIndex);
     return RValue_makeReal(success ? 1.0 : -1.0);
+}
+
+static RValue builtin_audio_sound_is_playable(VMContext* ctx, RValue* args, int32_t argCount) {
+    AudioSystem* audio = getAudioSystem(ctx);
+    if (audio == nullptr || audio->vtable == nullptr || argCount < 1 || args[0].type == RVALUE_UNDEFINED) {
+        return RValue_makeBool(false);
+    }
+    int32_t soundOrInstance = RValue_toInt32(args[0]);
+    if (audio->vtable->isSoundPlayable != nullptr) {
+        return RValue_makeBool(audio->vtable->isSoundPlayable(audio, soundOrInstance));
+    }
+    return RValue_makeBool(false);
+}
+
+static RValue builtin_audio_group_get_gain(VMContext* ctx, RValue* args, int32_t argCount) {
+    AudioSystem* audio = getAudioSystem(ctx);
+    if (audio == nullptr || audio->vtable == nullptr || argCount < 1 || args[0].type == RVALUE_UNDEFINED) {
+        return RValue_makeReal(1.0);
+    }
+    int32_t groupIndex = RValue_toInt32(args[0]);
+    if (audio->vtable->groupGetGain != nullptr) {
+        return RValue_makeReal((GMLReal) audio->vtable->groupGetGain(audio, groupIndex));
+    }
+    return RValue_makeReal(1.0);
+}
+
+static RValue builtin_audio_group_set_gain(VMContext* ctx, RValue* args, int32_t argCount) {
+    AudioSystem* audio = getAudioSystem(ctx);
+    if (audio == nullptr || audio->vtable == nullptr || argCount < 2 || args[0].type == RVALUE_UNDEFINED) {
+        return RValue_makeUndefined();
+    }
+    int32_t groupIndex = RValue_toInt32(args[0]);
+    float gain = (float) RValue_toReal(args[1]);
+    uint32_t timeMs = (argCount > 2 && args[2].type != RVALUE_UNDEFINED) ? (uint32_t) RValue_toInt32(args[2]) : 0u;
+    if (audio->vtable->groupSetGain != nullptr) {
+        audio->vtable->groupSetGain(audio, groupIndex, gain, timeMs);
+    }
+    return RValue_makeUndefined();
+}
+
+static RValue builtin_audio_group_stop_all(VMContext* ctx, RValue* args, int32_t argCount) {
+    AudioSystem* audio = getAudioSystem(ctx);
+    if (audio == nullptr || audio->vtable == nullptr || argCount < 1 || args[0].type == RVALUE_UNDEFINED) {
+        return RValue_makeUndefined();
+    }
+    int32_t groupIndex = RValue_toInt32(args[0]);
+    if (audio->vtable->groupStopAll != nullptr) {
+        audio->vtable->groupStopAll(audio, groupIndex);
+    }
+    return RValue_makeUndefined();
+}
+
+static RValue builtin_audio_group_unload(VMContext* ctx, RValue* args, int32_t argCount) {
+    AudioSystem* audio = getAudioSystem(ctx);
+    if (audio == nullptr || audio->vtable == nullptr || argCount < 1 || args[0].type == RVALUE_UNDEFINED) {
+        return RValue_makeUndefined();
+    }
+    int32_t groupIndex = RValue_toInt32(args[0]);
+    if (audio->vtable->groupUnload != nullptr) {
+        audio->vtable->groupUnload(audio, groupIndex);
+    }
+    return RValue_makeUndefined();
+}
+
+static RValue builtin_audio_group_name(VMContext* ctx, RValue* args, int32_t argCount) {
+    AudioSystem* audio = getAudioSystem(ctx);
+    if (audio == nullptr || audio->dw == nullptr || argCount < 1 || args[0].type == RVALUE_UNDEFINED) {
+        return RValue_makeString("");
+    }
+    int32_t groupIndex = RValue_toInt32(args[0]);
+    if (groupIndex >= 0 && (uint32_t) groupIndex < audio->dw->agrp.count && audio->dw->agrp.audioGroups != nullptr) {
+        const char* name = audio->dw->agrp.audioGroups[groupIndex].name;
+        return RValue_makeString(name != nullptr ? name : "");
+    }
+    return RValue_makeString("");
+}
+
+static RValue builtin_audio_play_sound_at(VMContext* ctx, RValue* args, int32_t argCount) {
+    AudioSystem* audio = getAudioSystem(ctx);
+    if (audio == nullptr || audio->vtable == nullptr || argCount < 9 || args[0].type == RVALUE_UNDEFINED) {
+        return RValue_makeReal(-1.0);
+    }
+    int32_t soundIndex = RValue_toInt32(args[0]);
+    float x = (float) RValue_toReal(args[1]);
+    float y = (float) RValue_toReal(args[2]);
+    float z = (float) RValue_toReal(args[3]);
+    float falloffRef = (float) RValue_toReal(args[4]);
+    float falloffMax = (float) RValue_toReal(args[5]);
+    float falloffFactor = (float) RValue_toReal(args[6]);
+    bool loop = RValue_toBool(args[7]);
+    int32_t priority = RValue_toInt32(args[8]);
+    float gain = (argCount > 9 && args[9].type != RVALUE_UNDEFINED) ? (float) RValue_toReal(args[9]) : (float) NAN;
+    float offset = (argCount > 10 && args[10].type != RVALUE_UNDEFINED) ? (float) RValue_toReal(args[10]) : 0.0f;
+    float pitch = (argCount > 11 && args[11].type != RVALUE_UNDEFINED) ? (float) RValue_toReal(args[11]) : (float) NAN;
+
+    if (audio->vtable->playSoundAt != nullptr) {
+        return RValue_makeReal((GMLReal) audio->vtable->playSoundAt(
+            audio, soundIndex, x, y, z, falloffRef, falloffMax, falloffFactor, loop, priority, gain, offset, pitch
+        ));
+    }
+    return RValue_makeReal((GMLReal) audio->vtable->playSound(audio, soundIndex, priority, loop));
+}
+
+static RValue builtin_audio_play_sound_on(VMContext* ctx, RValue* args, int32_t argCount) {
+    AudioSystem* audio = getAudioSystem(ctx);
+    if (audio == nullptr || audio->vtable == nullptr || argCount < 4 || args[1].type == RVALUE_UNDEFINED) {
+        return RValue_makeReal(-1.0);
+    }
+    int32_t emitterId = RValue_toInt32(args[0]);
+    int32_t soundIndex = RValue_toInt32(args[1]);
+    bool loop = RValue_toBool(args[2]);
+    int32_t priority = RValue_toInt32(args[3]);
+    float gain = (argCount > 4 && args[4].type != RVALUE_UNDEFINED) ? (float) RValue_toReal(args[4]) : (float) NAN;
+    float offset = (argCount > 5 && args[5].type != RVALUE_UNDEFINED) ? (float) RValue_toReal(args[5]) : 0.0f;
+    float pitch = (argCount > 6 && args[6].type != RVALUE_UNDEFINED) ? (float) RValue_toReal(args[6]) : (float) NAN;
+
+    if (audio->vtable->playSoundOn != nullptr) {
+        return RValue_makeReal((GMLReal) audio->vtable->playSoundOn(
+            audio, emitterId, soundIndex, loop, priority, gain, offset, pitch
+        ));
+    }
+    return RValue_makeReal((GMLReal) audio->vtable->playSound(audio, soundIndex, priority, loop));
+}
+
+static RValue builtin_audio_play_sound_ext(VMContext* ctx, RValue* args, int32_t argCount) {
+    AudioSystem* audio = getAudioSystem(ctx);
+    if (audio == nullptr || audio->vtable == nullptr || argCount < 1) {
+        return RValue_makeReal(-1.0);
+    }
+    if (args[0].type != RVALUE_STRUCT || args[0].structInst == nullptr || args[0].structInst->objectIndex != STRUCT_OBJECT_INDEX) {
+        return RValue_makeReal(-1.0);
+    }
+    Instance* s = args[0].structInst;
+    RValue soundVal = VM_structGetVariableByVarName(ctx, s, "sound", -1);
+    if (soundVal.type == RVALUE_UNDEFINED) {
+        return RValue_makeReal(-1.0);
+    }
+    int32_t soundIndex = RValue_toInt32(soundVal);
+
+    RValue priorityVal = VM_structGetVariableByVarName(ctx, s, "priority", -1);
+    int32_t priority = (priorityVal.type != RVALUE_UNDEFINED) ? RValue_toInt32(priorityVal) : 0;
+
+    RValue loopVal = VM_structGetVariableByVarName(ctx, s, "loop", -1);
+    bool loop = (loopVal.type != RVALUE_UNDEFINED) ? RValue_toBool(loopVal) : false;
+
+    RValue gainVal = VM_structGetVariableByVarName(ctx, s, "gain", -1);
+    float gain = (gainVal.type != RVALUE_UNDEFINED) ? (float) RValue_toReal(gainVal) : (float) NAN;
+
+    RValue offsetVal = VM_structGetVariableByVarName(ctx, s, "offset", -1);
+    float offset = (offsetVal.type != RVALUE_UNDEFINED) ? (float) RValue_toReal(offsetVal) : 0.0f;
+
+    RValue pitchVal = VM_structGetVariableByVarName(ctx, s, "pitch", -1);
+    float pitch = (pitchVal.type != RVALUE_UNDEFINED) ? (float) RValue_toReal(pitchVal) : (float) NAN;
+
+    RValue emitterVal = VM_structGetVariableByVarName(ctx, s, "emitter", -1);
+    if (emitterVal.type != RVALUE_UNDEFINED && audio->vtable->playSoundOn != nullptr) {
+        int32_t emitterId = RValue_toInt32(emitterVal);
+        return RValue_makeReal((GMLReal) audio->vtable->playSoundOn(
+            audio, emitterId, soundIndex, loop, priority, gain, offset, pitch
+        ));
+    }
+
+    RValue xVal = VM_structGetVariableByVarName(ctx, s, "x", -1);
+    RValue yVal = VM_structGetVariableByVarName(ctx, s, "y", -1);
+    RValue zVal = VM_structGetVariableByVarName(ctx, s, "z", -1);
+    RValue posVal = VM_structGetVariableByVarName(ctx, s, "position", -1);
+    bool hasPositionStruct = (posVal.type != RVALUE_UNDEFINED && RValue_toBool(posVal)) || (xVal.type != RVALUE_UNDEFINED) || (yVal.type != RVALUE_UNDEFINED) || (zVal.type != RVALUE_UNDEFINED);
+    if (hasPositionStruct && audio->vtable->playSoundAt != nullptr) {
+        float x = (xVal.type != RVALUE_UNDEFINED) ? (float) RValue_toReal(xVal) : 0.0f;
+        float y = (yVal.type != RVALUE_UNDEFINED) ? (float) RValue_toReal(yVal) : 0.0f;
+        float z = (zVal.type != RVALUE_UNDEFINED) ? (float) RValue_toReal(zVal) : 0.0f;
+        RValue refVal = VM_structGetVariableByVarName(ctx, s, "falloff_ref", -1);
+        RValue maxVal = VM_structGetVariableByVarName(ctx, s, "falloff_max", -1);
+        RValue facVal = VM_structGetVariableByVarName(ctx, s, "falloff_factor", -1);
+        float falloffRef = (refVal.type != RVALUE_UNDEFINED) ? (float) RValue_toReal(refVal) : 100.0f;
+        float falloffMax = (maxVal.type != RVALUE_UNDEFINED) ? (float) RValue_toReal(maxVal) : 1000.0f;
+        float falloffFactor = (facVal.type != RVALUE_UNDEFINED) ? (float) RValue_toReal(facVal) : 1.0f;
+        return RValue_makeReal((GMLReal) audio->vtable->playSoundAt(
+            audio, soundIndex, x, y, z, falloffRef, falloffMax, falloffFactor, loop, priority, gain, offset, pitch
+        ));
+    }
+
+    if (audio->vtable->playSoundEx != nullptr) {
+        return RValue_makeReal((GMLReal) audio->vtable->playSoundEx(
+            audio, soundIndex, priority, loop, gain, offset, pitch
+        ));
+    }
+    return RValue_makeReal((GMLReal) audio->vtable->playSound(audio, soundIndex, priority, loop));
+}
+
+static RValue builtin_audio_emitter_create(VMContext* ctx, MAYBE_UNUSED RValue* args, MAYBE_UNUSED int32_t argCount) {
+    AudioSystem* audio = getAudioSystem(ctx);
+    if (audio == nullptr || audio->vtable == nullptr || audio->vtable->emitterCreate == nullptr) {
+        return RValue_makeReal(-1.0);
+    }
+    return RValue_makeReal((GMLReal) audio->vtable->emitterCreate(audio));
+}
+
+static RValue builtin_audio_emitter_free(VMContext* ctx, RValue* args, int32_t argCount) {
+    AudioSystem* audio = getAudioSystem(ctx);
+    if (audio == nullptr || audio->vtable == nullptr || audio->vtable->emitterFree == nullptr || argCount < 1) {
+        return RValue_makeUndefined();
+    }
+    audio->vtable->emitterFree(audio, RValue_toInt32(args[0]));
+    return RValue_makeUndefined();
+}
+
+static RValue builtin_audio_emitter_exists(VMContext* ctx, RValue* args, int32_t argCount) {
+    AudioSystem* audio = getAudioSystem(ctx);
+    if (audio == nullptr || audio->vtable == nullptr || audio->vtable->emitterExists == nullptr || argCount < 1 || args[0].type == RVALUE_UNDEFINED) {
+        return RValue_makeBool(false);
+    }
+    return RValue_makeBool(audio->vtable->emitterExists(audio, RValue_toInt32(args[0])));
+}
+
+static RValue builtin_audio_emitter_position(VMContext* ctx, RValue* args, int32_t argCount) {
+    AudioSystem* audio = getAudioSystem(ctx);
+    if (audio == nullptr || audio->vtable == nullptr || audio->vtable->emitterSetPosition == nullptr || argCount < 4) {
+        return RValue_makeUndefined();
+    }
+    audio->vtable->emitterSetPosition(
+        audio,
+        RValue_toInt32(args[0]),
+        (float) RValue_toReal(args[1]),
+        (float) RValue_toReal(args[2]),
+        (float) RValue_toReal(args[3])
+    );
+    return RValue_makeUndefined();
+}
+
+static RValue builtin_audio_emitter_gain(VMContext* ctx, RValue* args, int32_t argCount) {
+    AudioSystem* audio = getAudioSystem(ctx);
+    if (audio == nullptr || audio->vtable == nullptr || audio->vtable->emitterSetGain == nullptr || argCount < 2) {
+        return RValue_makeUndefined();
+    }
+    audio->vtable->emitterSetGain(audio, RValue_toInt32(args[0]), (float) RValue_toReal(args[1]));
+    return RValue_makeUndefined();
+}
+
+static RValue builtin_audio_emitter_pitch(VMContext* ctx, RValue* args, int32_t argCount) {
+    AudioSystem* audio = getAudioSystem(ctx);
+    if (audio == nullptr || audio->vtable == nullptr || audio->vtable->emitterSetPitch == nullptr || argCount < 2) {
+        return RValue_makeUndefined();
+    }
+    audio->vtable->emitterSetPitch(audio, RValue_toInt32(args[0]), (float) RValue_toReal(args[1]));
+    return RValue_makeUndefined();
+}
+
+static RValue builtin_audio_emitter_falloff(VMContext* ctx, RValue* args, int32_t argCount) {
+    AudioSystem* audio = getAudioSystem(ctx);
+    if (audio == nullptr || audio->vtable == nullptr || audio->vtable->emitterSetFalloff == nullptr || argCount < 4) {
+        return RValue_makeUndefined();
+    }
+    audio->vtable->emitterSetFalloff(
+        audio,
+        RValue_toInt32(args[0]),
+        (float) RValue_toReal(args[1]),
+        (float) RValue_toReal(args[2]),
+        (float) RValue_toReal(args[3])
+    );
+    return RValue_makeUndefined();
+}
+
+static RValue builtin_audio_falloff_set_model(MAYBE_UNUSED VMContext* ctx, MAYBE_UNUSED RValue* args, MAYBE_UNUSED int32_t argCount) {
+    return RValue_makeUndefined();
 }
 
 // Application surface
@@ -15718,6 +15992,23 @@ void VMBuiltins_registerAll(VMContext* ctx) {
     VM_registerBuiltin(ctx, "audio_sound_set_track_position", builtin_audio_sound_set_track_position);
     VM_registerBuiltin(ctx, "audio_create_stream", builtin_audio_create_stream);
     VM_registerBuiltin(ctx, "audio_destroy_stream", builtin_audio_destroy_stream);
+    VM_registerBuiltin(ctx, "audio_sound_is_playable", builtin_audio_sound_is_playable);
+    VM_registerBuiltin(ctx, "audio_group_get_gain", builtin_audio_group_get_gain);
+    VM_registerBuiltin(ctx, "audio_group_set_gain", builtin_audio_group_set_gain);
+    VM_registerBuiltin(ctx, "audio_group_stop_all", builtin_audio_group_stop_all);
+    VM_registerBuiltin(ctx, "audio_group_unload", builtin_audio_group_unload);
+    VM_registerBuiltin(ctx, "audio_group_name", builtin_audio_group_name);
+    VM_registerBuiltin(ctx, "audio_play_sound_at", builtin_audio_play_sound_at);
+    VM_registerBuiltin(ctx, "audio_play_sound_on", builtin_audio_play_sound_on);
+    VM_registerBuiltin(ctx, "audio_play_sound_ext", builtin_audio_play_sound_ext);
+    VM_registerBuiltin(ctx, "audio_emitter_create", builtin_audio_emitter_create);
+    VM_registerBuiltin(ctx, "audio_emitter_free", builtin_audio_emitter_free);
+    VM_registerBuiltin(ctx, "audio_emitter_exists", builtin_audio_emitter_exists);
+    VM_registerBuiltin(ctx, "audio_emitter_position", builtin_audio_emitter_position);
+    VM_registerBuiltin(ctx, "audio_emitter_gain", builtin_audio_emitter_gain);
+    VM_registerBuiltin(ctx, "audio_emitter_pitch", builtin_audio_emitter_pitch);
+    VM_registerBuiltin(ctx, "audio_emitter_falloff", builtin_audio_emitter_falloff);
+    VM_registerBuiltin(ctx, "audio_falloff_set_model", builtin_audio_falloff_set_model);
     if (!isGMS2) {
         VM_registerBuiltin(ctx, "action_sound", builtin_action_sound);
         VM_registerBuiltin(ctx, "action_end_sound", builtin_audio_stop_sound);

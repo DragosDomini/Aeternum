@@ -96,9 +96,12 @@ internal class VirtualGamepadView(
             val isSelected = editMode && selectedElementId == el.id
             val baseAlpha = (el.opacity.coerceIn(0.15f, 1.0f) * 255).toInt()
 
+            canvas.save()
+            canvas.rotate(el.rotationDeg, cx, cy)
+
             when (el.kind) {
-                VirtualControlKind.DPAD -> drawDpad(canvas, cx, cy, el.scale, baseAlpha, isPressed, isSelected)
-                VirtualControlKind.JOYSTICK -> drawJoystick(canvas, el.id, cx, cy, el.scale, baseAlpha, isPressed, isSelected)
+                VirtualControlKind.DPAD -> drawDpad(canvas, cx, cy, el.scale, baseAlpha, isPressed, isSelected, el)
+                VirtualControlKind.JOYSTICK -> drawJoystick(canvas, el.id, cx, cy, el.scale, baseAlpha, isPressed, isSelected, el)
                 VirtualControlKind.TURBO -> drawButton(
                     canvas = canvas,
                     cx = cx,
@@ -108,7 +111,8 @@ internal class VirtualGamepadView(
                     alpha = baseAlpha,
                     pressed = isPressed || turboActive,
                     selected = isSelected,
-                    accentTint = turboActive
+                    accentTint = turboActive,
+                    el = el
                 )
                 VirtualControlKind.BUTTON -> drawButton(
                     canvas = canvas,
@@ -119,9 +123,11 @@ internal class VirtualGamepadView(
                     alpha = baseAlpha,
                     pressed = isPressed,
                     selected = isSelected,
-                    accentTint = el.turboEligible && turboActive
+                    accentTint = el.turboEligible && turboActive,
+                    el = el
                 )
             }
+            canvas.restore()
         }
     }
 
@@ -130,6 +136,18 @@ internal class VirtualGamepadView(
         VirtualControlKind.JOYSTICK -> 58f * density * el.scale
         VirtualControlKind.TURBO -> 26f * density * el.scale
         VirtualControlKind.BUTTON -> 30f * density * el.scale
+    }
+
+    private fun getEffectiveColor(el: VirtualControlElement, defaultCol: Int): Int {
+        if (!el.colorHex.isNullOrBlank()) {
+            val parsed = runCatching { Color.parseColor(el.colorHex) }.getOrNull()
+            if (parsed != null) return parsed
+        }
+        if (!profile.accentHex.isNullOrBlank()) {
+            val parsed = runCatching { Color.parseColor(profile.accentHex) }.getOrNull()
+            if (parsed != null) return parsed
+        }
+        return defaultCol
     }
 
     private fun drawButton(
@@ -141,20 +159,25 @@ internal class VirtualGamepadView(
         alpha: Int,
         pressed: Boolean,
         selected: Boolean,
-        accentTint: Boolean
+        accentTint: Boolean,
+        el: VirtualControlElement
     ) {
         val r = 29f * density * scale
+        val effectiveAcc = getEffectiveColor(el, accentColor)
         fillPaint.color = when {
-            accentTint && pressed -> Color.argb((alpha * 0.95f).toInt().coerceAtMost(255), Color.red(accentColor), Color.green(accentColor), Color.blue(accentColor))
+            accentTint && pressed -> Color.argb((alpha * 0.95f).toInt().coerceAtMost(255), Color.red(effectiveAcc), Color.green(effectiveAcc), Color.blue(effectiveAcc))
+            !el.colorHex.isNullOrBlank() && pressed -> Color.argb((alpha * 0.95f).toInt().coerceAtMost(255), Color.red(effectiveAcc), Color.green(effectiveAcc), Color.blue(effectiveAcc))
             pressed -> Color.argb((alpha * 0.95f).toInt().coerceAtMost(255), 55, 65, 92)
+            !el.colorHex.isNullOrBlank() -> Color.argb((alpha * 0.80f).toInt(), Color.red(effectiveAcc), Color.green(effectiveAcc), Color.blue(effectiveAcc))
             else -> Color.argb((alpha * 0.72f).toInt(), 20, 24, 34)
         }
         canvas.drawCircle(cx, cy, r, fillPaint)
 
         strokePaint.strokeWidth = (if (selected || pressed) 2.5f else 1.7f) * density
         strokePaint.color = when {
-            selected -> accentColor
-            accentTint -> accentColor
+            selected -> effectiveAcc
+            accentTint -> effectiveAcc
+            !el.colorHex.isNullOrBlank() -> effectiveAcc
             pressed -> Color.WHITE
             else -> Color.argb(alpha.coerceAtMost(220), 220, 225, 240)
         }
@@ -173,15 +196,17 @@ internal class VirtualGamepadView(
         scale: Float,
         alpha: Int,
         pressed: Boolean,
-        selected: Boolean
+        selected: Boolean,
+        el: VirtualControlElement
     ) {
         val arm = 58f * density * scale
         val halfW = 19f * density * scale
+        val effectiveAcc = getEffectiveColor(el, accentColor)
         fillPaint.color = Color.argb((alpha * 0.60f).toInt(), 18, 22, 32)
         canvas.drawCircle(cx, cy, arm * 1.05f, fillPaint)
 
         strokePaint.strokeWidth = (if (selected) 2.5f else 1.5f) * density
-        strokePaint.color = if (selected) accentColor else Color.argb((alpha * 0.8f).toInt(), 210, 216, 232)
+        strokePaint.color = if (selected) effectiveAcc else Color.argb((alpha * 0.8f).toInt(), 210, 216, 232)
         canvas.drawCircle(cx, cy, arm * 1.05f, strokePaint)
 
         // Cross arms
@@ -207,19 +232,21 @@ internal class VirtualGamepadView(
         scale: Float,
         alpha: Int,
         pressed: Boolean,
-        selected: Boolean
+        selected: Boolean,
+        el: VirtualControlElement
     ) {
         val baseR = 54f * density * scale
         val knobR = 22f * density * scale
+        val effectiveAcc = getEffectiveColor(el, accentColor)
         fillPaint.color = Color.argb((alpha * 0.58f).toInt(), 18, 22, 32)
         canvas.drawCircle(cx, cy, baseR, fillPaint)
         strokePaint.strokeWidth = (if (selected) 2.5f else 1.5f) * density
-        strokePaint.color = if (selected) accentColor else Color.argb((alpha * 0.78f).toInt(), 210, 216, 232)
+        strokePaint.color = if (selected) effectiveAcc else Color.argb((alpha * 0.78f).toInt(), 210, 216, 232)
         canvas.drawCircle(cx, cy, baseR, strokePaint)
 
         val (ox, oy) = pointerJoyOffset[id] ?: (0f to 0f)
         fillPaint.color = if (pressed) {
-            Color.argb(alpha.coerceAtLeast(210), Color.red(accentColor), Color.green(accentColor), Color.blue(accentColor))
+            Color.argb(alpha.coerceAtLeast(210), Color.red(effectiveAcc), Color.green(effectiveAcc), Color.blue(effectiveAcc))
         } else {
             Color.argb((alpha * 0.85f).toInt(), 70, 78, 102)
         }
@@ -355,8 +382,17 @@ internal class VirtualGamepadView(
 
     private fun findHitElement(x: Float, y: Float, w: Float, h: Float): VirtualControlElement? {
         return profile.elements.asReversed().firstOrNull { el ->
+            val cx = el.xNorm * w
+            val cy = el.yNorm * h
             val r = elementRadiusPx(el) * 1.15f
-            hypot(x - el.xNorm * w, y - el.yNorm * h) <= r
+            val rad = Math.toRadians((-el.rotationDeg).toDouble())
+            val cos = Math.cos(rad).toFloat()
+            val sin = Math.sin(rad).toFloat()
+            val tx = x - cx
+            val ty = y - cy
+            val rx = tx * cos - ty * sin
+            val ry = tx * sin + ty * cos
+            hypot(rx, ry) <= r
         }
     }
 

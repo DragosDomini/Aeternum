@@ -59,6 +59,8 @@ object ButterscotchNative {
     // Diagnostics (non-breaking additions)
     external fun getLastError(): String?
     external fun isAudioInitialized(): Boolean
+    external fun getAudioInitError(): Int
+    external fun getNativeDiagnosticLogs(): String?
     external fun isGraphicsInitialized(): Boolean
 
     // DataWin inspection
@@ -81,6 +83,8 @@ object ButterscotchNative {
     external fun stopRunner()
     external fun suspendAudio()
     external fun resumeAudio()
+    external fun setAudioMuted(muted: Boolean)
+    external fun setAudioVolume(volume: Float)
 
     // Rendering
     external fun beginFrame()

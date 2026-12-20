@@ -24,6 +24,7 @@ import com.cyndyr.crossworlds.data.GameProfile
 import com.cyndyr.crossworlds.data.GameProfileStore
 import com.cyndyr.crossworlds.data.GameValidationInfo
 import com.cyndyr.crossworlds.data.ProfileOrientation
+import com.cyndyr.crossworlds.data.ProfileOsSpoof
 import com.cyndyr.crossworlds.data.ProfileRuntimeMode
 import com.cyndyr.crossworlds.data.ProfileWidescreen
 import com.cyndyr.crossworlds.runtime.ControllerStore
@@ -153,8 +154,15 @@ internal class GameProfileDialog(
             { draft.runtimeMode },
             { draft = draft.copy(runtimeMode = it) }
         )
+        val osChip = cycleChip(
+            "Reported OS",
+            ProfileOsSpoof.entries.map { it to it.label },
+            { draft.reportedOsMode },
+            { draft = draft.copy(reportedOsMode = it) }
+        )
         body.addView(engineChip)
         body.addView(runtimeChip, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, 48.dp(context)).apply { topMargin = 6.dp(context) })
+        body.addView(osChip, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, 48.dp(context)).apply { topMargin = 6.dp(context) })
 
         // Input & Controller
         body.addView(label("Input & Controller"))

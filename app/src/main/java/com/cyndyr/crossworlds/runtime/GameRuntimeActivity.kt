@@ -25,6 +25,7 @@ import com.cyndyr.crossworlds.data.GameProfile
 import com.cyndyr.crossworlds.data.GameProfileStore
 import com.cyndyr.crossworlds.data.GameStatsStore
 import com.cyndyr.crossworlds.data.ProfileOrientation
+import com.cyndyr.crossworlds.data.ProfileOsSpoof
 import com.cyndyr.crossworlds.data.ProfileRuntimeMode
 import com.cyndyr.crossworlds.data.ProfileWidescreen
 import com.cyndyr.crossworlds.data.SaveManager
@@ -361,11 +362,30 @@ class GameRuntimeActivity : ComponentActivity() {
         setContentView(scroll)
     }
 
+    private fun resolveTargetOsType(dataPath: String, mode: ProfileOsSpoof): Int = when (mode) {
+        ProfileOsSpoof.WINDOWS -> ButterscotchRenderController.OS_WINDOWS
+        ProfileOsSpoof.ANDROID -> ButterscotchRenderController.OS_ANDROID
+        ProfileOsSpoof.LINUX -> ButterscotchRenderController.OS_LINUX
+        ProfileOsSpoof.AUTO -> {
+            val lower = dataPath.lowercase()
+            when {
+                lower.endsWith(".droid") -> ButterscotchRenderController.OS_ANDROID
+                lower.endsWith(".unx") -> ButterscotchRenderController.OS_LINUX
+                else -> ButterscotchRenderController.OS_WINDOWS
+            }
+        }
+    }
+
     private fun startGameView(staged: StagedGameResult) {
+        val targetOs = resolveTargetOsType(staged.primaryDataPath, activeGameProfile.reportedOsMode)
+        val initialVol = activeGameProfile.audioVolumePercent.coerceIn(0, 100) / 100f
         val controller = ButterscotchRenderController(
             dataWinPath = staged.primaryDataPath,
             savesPath = staged.durableSaveDir.absolutePath,
             gameTitle = gameTitle,
+            osType = targetOs,
+            initialVolume = initialVol,
+            initialMuted = activeGameProfile.muteOnLaunch,
             onRuntimeError = { message ->
                 if (!isFinishing && !isDestroyed) {
                     Toast.makeText(this, message, Toast.LENGTH_LONG).show()
@@ -375,9 +395,6 @@ class GameRuntimeActivity : ComponentActivity() {
         renderController = controller
         GameRuntimeInput.attach(controller)
         sessionStartedAtMs = System.currentTimeMillis()
-        if (activeGameProfile.muteOnLaunch) {
-            controller.setAudioMuted(true)
-        }
 
         // Apply saved Cheats / per-game profile runtime modifiers immediately
         controller.gameSpeedMultiplier = cheatsStore.getGameSpeed()
@@ -491,10 +508,6 @@ class GameRuntimeActivity : ComponentActivity() {
         controller.onHudUpdate = { fps, fc ->
             lastFps = fps
             lastFrameCount = fc
-            if (!isFinishing && !isDestroyed && effectiveShowHud()) {
-                val spd = CheatsStore.formatSpeed(cheatsStore.getGameSpeed())
-                hudBadge?.text = "$fps FPS · #$fc · $spd"
-            }
         }
 
         // Edit mode bottom toolbar (hidden until Edit Layout selected)
@@ -668,6 +681,54 @@ class GameRuntimeActivity : ComponentActivity() {
         container.addView(opacityLabel)
         container.addView(opacitySeek)
 
+        val rotLabel = TextView(this).apply {
+            text = "Rotation: ${element.rotationDeg.toInt()}°"
+            textSize = 14f
+            setPadding(0, dp(10), 0, 0)
+        }
+        val rotSeek = SeekBar(this).apply {
+            max = 360
+            progress = element.rotationDeg.toInt().coerceIn(0, 360)
+            setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
+                override fun onProgressChanged(seekBar: SeekBar?, progress: Int, fromUser: Boolean) {
+                    rotLabel.text = "Rotation: $progress°"
+                }
+                override fun onStartTrackingTouch(seekBar: SeekBar?) {}
+                override fun onStopTrackingTouch(seekBar: SeekBar?) {}
+            })
+        }
+        container.addView(rotLabel)
+        container.addView(rotSeek)
+
+        val colorOptions = listOf(
+            "Default (Theme/Global Accent)" to null,
+            "Cyan (#00E5FF)" to "#00E5FF",
+            "Green (#00E676)" to "#00E676",
+            "Pink (#FF4081)" to "#FF4081",
+            "Amber (#FFAB00)" to "#FFAB00",
+            "Purple (#7C4DFF)" to "#7C4DFF",
+            "Red (#FF5252)" to "#FF5252"
+        )
+        var chosenColorHex = element.colorHex
+        val colorBtn = TextView(this).apply {
+            val currName = colorOptions.firstOrNull { it.second == chosenColorHex }?.first ?: "Custom"
+            text = "Color: $currName (tap to change)"
+            textSize = 14f
+            minHeight = dp(48)
+            gravity = Gravity.CENTER_VERTICAL
+            setPadding(0, dp(8), 0, 0)
+            setOnClickListener {
+                AlertDialog.Builder(this@GameRuntimeActivity)
+                    .setTitle("Select Element Color")
+                    .setItems(colorOptions.map { it.first }.toTypedArray()) { _, idx ->
+                        chosenColorHex = colorOptions[idx].second
+                        text = "Color: ${colorOptions[idx].first} (tap to change)"
+                    }
+                    .show()
+            }
+        }
+        container.addView(colorBtn)
+
         var chosenKeyCode = element.keyCode
         var chosenLabel = element.label
         var turboEligible = element.turboEligible
@@ -716,6 +777,8 @@ class GameRuntimeActivity : ComponentActivity() {
                 val updatedEl = element.copy(
                     scale = (0.55f + scaleSeek.progress / 100f).coerceIn(0.55f, 1.85f),
                     opacity = ((opacitySeek.progress + 15) / 100f).coerceIn(0.15f, 1.0f),
+                    rotationDeg = rotSeek.progress.toFloat().coerceIn(0f, 360f),
+                    colorHex = chosenColorHex,
                     keyCode = chosenKeyCode,
                     label = chosenLabel,
                     turboEligible = turboEligible
@@ -779,6 +842,7 @@ class GameRuntimeActivity : ComponentActivity() {
                 Toast.makeText(this, if (!muted) "Audio muted." else "Audio resumed.", Toast.LENGTH_SHORT).show()
             }
         )
+        actions.add("Game Volume (${activeGameProfile.audioVolumePercent}%)" to { showVolumeDialog() })
         actions.add("Display Settings (Aspect / Orientation / HUD)" to { showQuickDisplayDialog() })
         actions.add("Runtime & Performance Info" to { showRuntimeInfoDialog() })
         actions.add(
@@ -841,16 +905,75 @@ class GameRuntimeActivity : ComponentActivity() {
             .show()
     }
 
+    private fun showVolumeDialog() {
+        val originalPercent = activeGameProfile.audioVolumePercent.coerceIn(0, 100)
+        val container = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(20), dp(16), dp(20), dp(8))
+        }
+        val label = TextView(this).apply {
+            text = "Volume: $originalPercent%"
+            textSize = 16f
+            setPadding(0, 0, 0, dp(8))
+        }
+        val bar = SeekBar(this).apply {
+            max = 100
+            progress = originalPercent
+            setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
+                override fun onProgressChanged(seekBar: SeekBar?, progress: Int, fromUser: Boolean) {
+                    label.text = "Volume: $progress%"
+                    if (fromUser) {
+                        renderController?.setAudioVolume(progress / 100f)
+                    }
+                }
+                override fun onStartTrackingTouch(seekBar: SeekBar?) {}
+                override fun onStopTrackingTouch(seekBar: SeekBar?) {}
+            })
+        }
+        container.addView(label)
+        container.addView(bar)
+        AlertDialog.Builder(this)
+            .setTitle("Game Volume — $gameTitle")
+            .setView(container)
+            .setPositiveButton("Save") { _, _ ->
+                val chosen = bar.progress.coerceIn(0, 100)
+                activeGameProfile = activeGameProfile.copy(audioVolumePercent = chosen)
+                GameProfileStore.save(this, gameUri, activeGameProfile)
+                renderController?.setAudioVolume(chosen / 100f)
+            }
+            .setNegativeButton("Cancel") { _, _ ->
+                renderController?.setAudioVolume(originalPercent / 100f)
+            }
+            .setOnCancelListener {
+                renderController?.setAudioVolume(originalPercent / 100f)
+            }
+            .show()
+    }
+
     private fun showRuntimeInfoDialog() {
         val adapter = EngineRegistry.forEngine(currentEngine)
         val elapsedMs = if (sessionStartedAtMs > 0L) System.currentTimeMillis() - sessionStartedAtMs else 0L
+        val snap = ButterscotchRuntimeStatus.snapshot(this, attemptLoad = false)
+        val audioStatus = when {
+            !snap.audioInitialized -> "Failed / Unavailable (err=${snap.audioInitError})"
+            renderController?.isAudioMuted() == true -> "Muted (${activeGameProfile.audioVolumePercent}%)"
+            else -> "Active · ${activeGameProfile.audioVolumePercent}% (miniaudio)"
+        }
+        val osDesc = stagedResult?.primaryDataPath?.let { path ->
+            when (resolveTargetOsType(path, activeGameProfile.reportedOsMode)) {
+                ButterscotchRenderController.OS_ANDROID -> "Android (os_type = 4)"
+                ButterscotchRenderController.OS_LINUX -> "Linux (os_type = 6)"
+                else -> "Windows PC (os_type = 0)"
+            }
+        } ?: activeGameProfile.reportedOsMode.label
         val info = buildString {
             append("Engine: ${adapter.displayName}\n")
             append("Runtime: ${adapter.diagnosticsSummary(this@GameRuntimeActivity)}\n")
+            append("Reported OS: $osDesc\n")
             append("Live FPS: ${if (lastFps > 0) "$lastFps FPS" else "Sampling…"}\n")
             append("Frame count: $lastFrameCount\n")
             append("Session duration: ${GameStatsStore.formatDuration(elapsedMs)}\n")
-            append("Audio: ${if (renderController?.isAudioMuted() == true) "Muted" else "Active (miniaudio)"}\n")
+            append("Audio: $audioStatus\n")
             append("Game speed: ${CheatsStore.formatSpeed(cheatsStore.getGameSpeed())}\n")
             append("Aspect: ${effectiveWidescreenMode().label}")
         }
@@ -1134,15 +1257,46 @@ class GameRuntimeActivity : ComponentActivity() {
 
     private fun dp(value: Int): Int = (value * resources.displayMetrics.density).toInt()
 
+    private val hudHandler = Handler(Looper.getMainLooper())
+    private val hudRunnable = object : Runnable {
+        override fun run() {
+            if (!isFinishing && !isDestroyed && effectiveShowHud()) {
+                updateHudText()
+            }
+            hudHandler.postDelayed(this, 1000L)
+        }
+    }
+
+    private fun updateHudText() {
+        val parts = mutableListOf<String>()
+        if (cheatsStore.isHudShowFps()) {
+            parts.add("$lastFps FPS (#$lastFrameCount)")
+        }
+        if (cheatsStore.isHudShowPlaytime() && sessionStartedAtMs > 0L) {
+            val elapsed = System.currentTimeMillis() - sessionStartedAtMs
+            parts.add(GameStatsStore.formatDuration(elapsed))
+        }
+        if (cheatsStore.isHudShowClock() && cheatsStore.isRealWorldClockEnabled()) {
+            val fmt = SimpleDateFormat(if (cheatsStore.isClock24Hour()) "HH:mm:ss" else "h:mm:ss a", Locale.US)
+            parts.add(fmt.format(Date()))
+        }
+        if (cheatsStore.isHudShowSpeed()) {
+            parts.add(CheatsStore.formatSpeed(cheatsStore.getGameSpeed()))
+        }
+        hudBadge?.text = if (parts.isNotEmpty()) parts.joinToString("  ·  ") else "HUD"
+    }
+
     override fun onResume() {
         super.onResume()
         hideSystemUI()
+        hudHandler.post(hudRunnable)
         if (!isPausedByMenu) {
             renderController?.resume()
         }
     }
 
     override fun onPause() {
+        hudHandler.removeCallbacks(hudRunnable)
         virtualGamepad?.releaseAllInputs()
         renderController?.pause()
         super.onPause()

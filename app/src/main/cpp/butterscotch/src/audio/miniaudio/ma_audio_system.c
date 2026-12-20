@@ -16,8 +16,10 @@
 
 #include "ma_audio_system.h"
 #include "data_win.h"
+#include "diag.h"
 #include "utils.h"
 
+#include <math.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -35,6 +37,61 @@
 #endif
 
 // ===[ Helpers ]===
+
+static void ensureGroupGainCapacity(MaAudioSystem* ma, int32_t groupIndex) {
+    if (groupIndex < 0 || groupIndex > 256) return;
+    while ((int32_t) arrlen(ma->groupGains) <= groupIndex) {
+        AudioGroupGainState state = {
+            .currentGain = 1.0f,
+            .startGain = 1.0f,
+            .targetGain = 1.0f,
+            .fadeTimeRemaining = 0.0f,
+            .fadeTotalTime = 0.0f
+        };
+        arrput(ma->groupGains, state);
+    }
+}
+
+static float getGroupGainValue(MaAudioSystem* ma, int32_t groupIndex) {
+    if (groupIndex >= 0 && groupIndex < (int32_t) arrlen(ma->groupGains)) {
+        return ma->groupGains[groupIndex].currentGain;
+    }
+    return 1.0f;
+}
+
+static void applyEngineMasterVolume(MaAudioSystem* ma) {
+    if (!ma->engineReady) return;
+    float vol = ma->hostMuted ? 0.0f : (ma->gmlMasterGain * ma->hostVolume);
+    if (vol < 0.0f) vol = 0.0f;
+    ma_engine_set_volume(&ma->engine, vol);
+}
+
+static void applyInstanceEffectiveGain(MaAudioSystem* ma, SoundInstance* inst) {
+    if (!ma->engineReady || inst == nullptr || !inst->active) return;
+    float groupGain = getGroupGainValue(ma, inst->audioGroup);
+    float effective = inst->currentGain * groupGain;
+    if (effective < 0.0f) effective = 0.0f;
+    ma_sound_set_volume(&inst->maSound, effective);
+}
+
+static void seekInstanceSeconds(SoundInstance* inst, float positionSeconds) {
+    if (positionSeconds < 0.0f) positionSeconds = 0.0f;
+    ma_uint32 sampleRate = 44100;
+    if (ma_sound_get_data_format(&inst->maSound, nullptr, nullptr, &sampleRate, nullptr, 0) != MA_SUCCESS || sampleRate == 0) {
+        sampleRate = 44100;
+    }
+    ma_sound_seek_to_pcm_frame(&inst->maSound, (ma_uint64) (positionSeconds * (float) sampleRate));
+}
+
+static AudioEmitterEntry* findEmitterById(MaAudioSystem* ma, int32_t emitterId) {
+    if (emitterId < AUDIO_EMITTER_ID_BASE) return nullptr;
+    repeat(MAX_AUDIO_EMITTERS, i) {
+        if (ma->emitters[i].active && ma->emitters[i].emitterId == emitterId) {
+            return &ma->emitters[i];
+        }
+    }
+    return nullptr;
+}
 
 static SoundInstance* findFreeSlot(MaAudioSystem* ma) {
     // First pass: find an inactive slot
@@ -162,22 +219,58 @@ static void maInit(AudioSystem* audio, DataWin* dataWin, FileSystem* fileSystem)
     MaAudioSystem* ma = (MaAudioSystem*) audio;
     arrput(ma->base.audioGroups, dataWin);
     ma->fileSystem = fileSystem;
+    ma->engineReady = false;
+    ma->initError = MA_SUCCESS;
+    ma->deviceSuspended = false;
+    ma->hasTickedUpdate = false;
+    ma->gmlMasterGain = 1.0f;
+    ma->hostVolume = 1.0f;
+    ma->hostTargetVolume = 1.0f;
+    ma->hostMuted = false;
+    memset(ma->instances, 0, sizeof(ma->instances));
+    memset(ma->emitters, 0, sizeof(ma->emitters));
+    ma->nextInstanceCounter = 0;
+    ma->nextEmitterCounter = 0;
+    ensureGroupGainCapacity(ma, 0);
 
-    ma_engine_config config = ma_engine_config_init();
 #ifdef __ANDROID__
-    // Larger period buffer reduces underrun crackling/stuttering on Android OpenSL ES/AAudio
-    config.periodSizeInFrames = 1024;
-    config.noAutoStart = MA_FALSE;
+    // Try larger Android buffers first to prevent OpenSL ES/AAudio underruns, then fall back to device default (0).
+    const ma_uint32 periodCandidates[] = { 1024, 2048, 0 };
+#else
+    const ma_uint32 periodCandidates[] = { 0 };
 #endif
-    ma_result result = ma_engine_init(&config, &ma->engine);
-    if (result != MA_SUCCESS) {
-        AUDIO_LOGE("Audio: Failed to initialize miniaudio engine (error %d)", result);
+
+    ma_result lastResult = MA_ERROR;
+    const size_t candidateCount = sizeof(periodCandidates) / sizeof(periodCandidates[0]);
+    for (size_t i = 0; i < candidateCount; i++) {
+        memset(&ma->engine, 0, sizeof(ma->engine));
+        ma_engine_config config = ma_engine_config_init();
+#ifdef __ANDROID__
+        config.periodSizeInFrames = periodCandidates[i];
+        config.noAutoStart = MA_FALSE;
+#endif
+        lastResult = ma_engine_init(&config, &ma->engine);
+        if (lastResult == MA_SUCCESS) {
+            ma->engineReady = true;
+            ma->initError = MA_SUCCESS;
+            break;
+        }
+        AUDIO_LOGW("Audio: ma_engine_init failed with period=%u (error %d: %s)",
+                   (unsigned) periodCandidates[i],
+                   lastResult,
+                   ma_result_description(lastResult));
+    }
+
+    if (!ma->engineReady) {
+        ma->initError = (int32_t) lastResult;
+        AUDIO_LOGE("Audio: Failed to initialize miniaudio engine after %zu attempts (error %d)",
+                   candidateCount, ma->initError);
+        Diag_record(DIAG_CAT_AUDIO, "miniaudio init failed (code %d: %s)",
+                    ma->initError, ma_result_description((ma_result) ma->initError));
         return;
     }
 
-    memset(ma->instances, 0, sizeof(ma->instances));
-    ma->nextInstanceCounter = 0;
-
+    applyEngineMasterVolume(ma);
     AUDIO_LOGI("Audio: miniaudio engine initialized (sampleRate=%u, channels=%u)",
                ma_engine_get_sample_rate(&ma->engine),
                ma_engine_get_channels(&ma->engine));
@@ -186,14 +279,16 @@ static void maInit(AudioSystem* audio, DataWin* dataWin, FileSystem* fileSystem)
 static void maDestroy(AudioSystem* audio) {
     MaAudioSystem* ma = (MaAudioSystem*) audio;
 
-    // Uninit all active sound instances
-    repeat(MAX_SOUND_INSTANCES, i) {
-        if (ma->instances[i].active) {
-            ma_sound_uninit(&ma->instances[i].maSound);
-            if (ma->instances[i].ownsDecoder) {
-                ma_decoder_uninit(&ma->instances[i].decoder);
+    if (ma->engineReady) {
+        // Uninit all active sound instances
+        repeat(MAX_SOUND_INSTANCES, i) {
+            if (ma->instances[i].active) {
+                ma_sound_uninit(&ma->instances[i].maSound);
+                if (ma->instances[i].ownsDecoder) {
+                    ma_decoder_uninit(&ma->instances[i].decoder);
+                }
+                ma->instances[i].active = false;
             }
-            ma->instances[i].active = false;
         }
     }
 
@@ -201,6 +296,8 @@ static void maDestroy(AudioSystem* audio) {
     repeat(MAX_AUDIO_STREAMS, i) {
         if (ma->streams[i].active) {
             free(ma->streams[i].filePath);
+            ma->streams[i].filePath = nullptr;
+            ma->streams[i].active = false;
         }
     }
 
@@ -213,29 +310,70 @@ static void maDestroy(AudioSystem* audio) {
         }
     }
     arrfree(ma->base.audioGroups);
+    arrfree(ma->groupGains);
 
-    ma_engine_uninit(&ma->engine);
+    if (ma->engineReady) {
+        ma_engine_uninit(&ma->engine);
+        ma->engineReady = false;
+    }
     free(ma);
 }
 
 static void maUpdate(AudioSystem* audio, float deltaTime) {
     MaAudioSystem* ma = (MaAudioSystem*) audio;
+    if (!ma->engineReady) return;
+    if (deltaTime < 0.0f) deltaTime = 0.0f;
+    ma->hasTickedUpdate = true;
+
+    // Smooth per-game host volume transitions during gameplay to avoid abrupt audio clicks.
+    if (ma->hostVolume != ma->hostTargetVolume) {
+        float diff = ma->hostTargetVolume - ma->hostVolume;
+        float maxStep = deltaTime * 20.0f; // ~50ms smooth ramp
+        if (fabsf(diff) <= maxStep || deltaTime <= 0.0f) {
+            ma->hostVolume = ma->hostTargetVolume;
+        } else {
+            ma->hostVolume += (diff > 0.0f ? maxStep : -maxStep);
+        }
+        applyEngineMasterVolume(ma);
+    }
+
+    // Advance any active audio_group_set_gain fades
+    bool anyGroupFaded = false;
+    int32_t groupCount = (int32_t) arrlen(ma->groupGains);
+    for (int32_t g = 0; g < groupCount; g++) {
+        AudioGroupGainState* gs = &ma->groupGains[g];
+        if (gs->fadeTimeRemaining > 0.0f) {
+            gs->fadeTimeRemaining -= deltaTime;
+            if (0.0f >= gs->fadeTimeRemaining || gs->fadeTotalTime <= 0.0f) {
+                gs->fadeTimeRemaining = 0.0f;
+                gs->currentGain = gs->targetGain;
+            } else {
+                float t = 1.0f - (gs->fadeTimeRemaining / gs->fadeTotalTime);
+                gs->currentGain = gs->startGain + (gs->targetGain - gs->startGain) * t;
+            }
+            anyGroupFaded = true;
+        }
+    }
 
     repeat(MAX_SOUND_INSTANCES, i) {
         SoundInstance* inst = &ma->instances[i];
         if (!inst->active) continue;
 
-        // Handle gain fading (for cases where we do manual fading)
+        bool gainDirty = anyGroupFaded;
+        // Handle gain fading
         if (inst->fadeTimeRemaining > 0.0f) {
             inst->fadeTimeRemaining -= deltaTime;
-            if (0.0f >= inst->fadeTimeRemaining) {
+            if (0.0f >= inst->fadeTimeRemaining || inst->fadeTotalTime <= 0.0f) {
                 inst->fadeTimeRemaining = 0.0f;
                 inst->currentGain = inst->targetGain;
             } else {
                 float t = 1.0f - (inst->fadeTimeRemaining / inst->fadeTotalTime);
                 inst->currentGain = inst->startGain + (inst->targetGain - inst->startGain) * t;
             }
-            ma_sound_set_volume(&inst->maSound, inst->currentGain);
+            gainDirty = true;
+        }
+        if (gainDirty) {
+            applyInstanceEffectiveGain(ma, inst);
         }
 
         // Clean up ended non-looping sounds (ma_sound_at_end avoids reaping still-loading async sounds)
@@ -249,8 +387,26 @@ static void maUpdate(AudioSystem* audio, float deltaTime) {
     }
 }
 
-static int32_t maPlaySound(AudioSystem* audio, int32_t soundIndex, int32_t priority, bool loop) {
-    MaAudioSystem* ma = (MaAudioSystem*) audio;
+static int32_t maPlaySoundInternal(
+    MaAudioSystem* ma,
+    int32_t soundIndex,
+    int32_t priority,
+    bool loop,
+    bool hasCustomGain,
+    float customGain,
+    float offsetSeconds,
+    bool hasCustomPitch,
+    float customPitch,
+    bool spatialize,
+    float posX,
+    float posY,
+    float posZ,
+    float falloffRef,
+    float falloffMax,
+    float falloffFactor,
+    int32_t emitterId
+) {
+    if (!ma->engineReady) return -1;
 
     // Check if this is a stream index (created by audio_create_stream)
     bool isStream = (soundIndex >= AUDIO_STREAM_INDEX_BASE);
@@ -258,11 +414,13 @@ static int32_t maPlaySound(AudioSystem* audio, int32_t soundIndex, int32_t prior
     char* streamPath = nullptr;
     float streamPitch = 1.0f;
     float streamGain = 1.0f;
+    int32_t audioGroup = 0;
 
     if (isStream) {
         int32_t streamSlot = soundIndex - AUDIO_STREAM_INDEX_BASE;
         if (0 > streamSlot || streamSlot >= MAX_AUDIO_STREAMS || !ma->streams[streamSlot].active) {
-            fprintf(stderr, "Audio: Invalid stream index %d\n", soundIndex);
+            AUDIO_LOGW("Audio: Invalid stream index %d", soundIndex);
+            Diag_record(DIAG_CAT_AUDIO, "Invalid stream index %d", soundIndex);
             return -1;
         }
         AudioStreamEntry* stream = &ma->streams[streamSlot];
@@ -271,16 +429,18 @@ static int32_t maPlaySound(AudioSystem* audio, int32_t soundIndex, int32_t prior
         streamGain = stream->initialGain;
     } else {
         DataWin* dw = ma->base.audioGroups[0]; // Audio Group 0 should always be data.win
-        if (0 > soundIndex || (uint32_t) soundIndex >= dw->sond.count) {
-            fprintf(stderr, "Audio: Invalid sound index %d\n", soundIndex);
+        if (dw == nullptr || 0 > soundIndex || (uint32_t) soundIndex >= dw->sond.count) {
+            AUDIO_LOGW("Audio: Invalid sound index %d", soundIndex);
             return -1;
         }
         sound = &dw->sond.sounds[soundIndex];
+        audioGroup = sound->audioGroup >= 0 ? sound->audioGroup : 0;
     }
 
     SoundInstance* slot = findFreeSlot(ma);
     if (slot == nullptr) {
-        fprintf(stderr, "Audio: No free sound slots for sound %d\n", soundIndex);
+        AUDIO_LOGW("Audio: No free sound slots for sound %d", soundIndex);
+        Diag_record(DIAG_CAT_AUDIO, "Audio instance pool exhausted (%d slots)", MAX_SOUND_INSTANCES);
         return -1;
     }
 
@@ -298,6 +458,7 @@ static int32_t maPlaySound(AudioSystem* audio, int32_t soundIndex, int32_t prior
         );
         if (result != MA_SUCCESS) {
             AUDIO_LOGE("Audio: Failed to load stream file '%s' (error %d)", streamPath, result);
+            Diag_record(DIAG_CAT_AUDIO, "Failed stream '%s' (err %d)", streamPath, result);
             return -1;
         }
         slot->ownsDecoder = false;
@@ -329,6 +490,7 @@ static int32_t maPlaySound(AudioSystem* audio, int32_t soundIndex, int32_t prior
                     if (result != MA_SUCCESS) {
                         AUDIO_LOGE("Audio: Failed to init decoder for '%s' (error %d, size=%u)",
                                    sound->name, result, entry->dataSize);
+                        Diag_record(DIAG_CAT_AUDIO, "Decoder init failed for '%s' (err %d)", sound->name, result);
                         return -1;
                     }
                     slot->ownsDecoder = true;
@@ -336,6 +498,7 @@ static int32_t maPlaySound(AudioSystem* audio, int32_t soundIndex, int32_t prior
                     result = ma_sound_init_from_data_source(&ma->engine, &slot->decoder, 0, nullptr, &slot->maSound);
                     if (result != MA_SUCCESS) {
                         AUDIO_LOGE("Audio: Failed to init sound from decoder for '%s' (error %d)", sound->name, result);
+                        Diag_record(DIAG_CAT_AUDIO, "Sound init failed for '%s' (err %d)", sound->name, result);
                         ma_decoder_uninit(&slot->decoder);
                         slot->ownsDecoder = false;
                         return -1;
@@ -351,6 +514,7 @@ static int32_t maPlaySound(AudioSystem* audio, int32_t soundIndex, int32_t prior
             if (path == nullptr) {
                 AUDIO_LOGW("Audio: Could not resolve path for sound '%s' (file='%s', flags=0x%x)",
                            sound->name, sound->file ? sound->file : "", sound->flags);
+                Diag_record(DIAG_CAT_AUDIO, "Missing external audio '%s' (%s)", sound->name ? sound->name : "?", sound->file ? sound->file : "");
                 return -1;
             }
 
@@ -364,6 +528,7 @@ static int32_t maPlaySound(AudioSystem* audio, int32_t soundIndex, int32_t prior
             );
             if (result != MA_SUCCESS) {
                 AUDIO_LOGE("Audio: Failed to load file for '%s' at '%s' (error %d)", sound->name, path, result);
+                Diag_record(DIAG_CAT_AUDIO, "Failed external audio '%s' (err %d)", path, result);
                 free(path);
                 return -1;
             }
@@ -372,12 +537,26 @@ static int32_t maPlaySound(AudioSystem* audio, int32_t soundIndex, int32_t prior
         }
     }
 
+    // Apply spatialization settings explicitly
+    if (spatialize) {
+        ma_sound_set_spatialization_enabled(&slot->maSound, MA_TRUE);
+        ma_sound_set_position(&slot->maSound, posX, posY, posZ);
+        ma_sound_set_min_distance(&slot->maSound, falloffRef > 0.0f ? falloffRef : 100.0f);
+        ma_sound_set_max_distance(&slot->maSound, falloffMax > 0.0f ? falloffMax : 1000.0f);
+        ma_sound_set_rolloff(&slot->maSound, falloffFactor > 0.0f ? falloffFactor : 1.0f);
+    } else {
+        ma_sound_set_spatialization_enabled(&slot->maSound, MA_FALSE);
+    }
+
     // Apply properties
-    float volume = isStream ? streamGain : sound->volume;
-    float pitch = isStream ? streamPitch : sound->pitch;
-    ma_sound_set_volume(&slot->maSound, volume);
-    if (pitch != 1.0f && pitch > 0.0f) {
+    float volume = hasCustomGain ? customGain : (isStream ? streamGain : sound->volume);
+    if (volume < 0.0f) volume = 0.0f;
+    float pitch = hasCustomPitch ? customPitch : (isStream ? streamPitch : sound->pitch);
+    if (pitch > 0.0f) {
         ma_sound_set_pitch(&slot->maSound, pitch);
+    }
+    if (offsetSeconds > 0.0f) {
+        seekInstanceSeconds(slot, offsetSeconds);
     }
     ma_sound_set_looping(&slot->maSound, loop);
 
@@ -394,6 +573,8 @@ static int32_t maPlaySound(AudioSystem* audio, int32_t soundIndex, int32_t prior
     slot->active = true;
     slot->soundIndex = soundIndex;
     slot->instanceId = newInstanceId;
+    slot->audioGroup = audioGroup;
+    slot->emitterId = emitterId;
     slot->currentGain = volume;
     slot->targetGain = volume;
     slot->fadeTimeRemaining = 0.0f;
@@ -401,13 +582,54 @@ static int32_t maPlaySound(AudioSystem* audio, int32_t soundIndex, int32_t prior
     slot->startGain = volume;
     slot->priority = priority;
 
+    applyInstanceEffectiveGain(ma, slot);
     ma_sound_start(&slot->maSound);
 
     return slot->instanceId;
 }
 
+static int32_t maPlaySound(AudioSystem* audio, int32_t soundIndex, int32_t priority, bool loop) {
+    return maPlaySoundInternal(
+        (MaAudioSystem*) audio,
+        soundIndex, priority, loop,
+        false, 1.0f,
+        0.0f,
+        false, 1.0f,
+        false, 0.0f, 0.0f, 0.0f, 100.0f, 1000.0f, 1.0f,
+        0
+    );
+}
+
+static int32_t maPlaySoundEx(AudioSystem* audio, int32_t soundIndex, int32_t priority, bool loop, float gain, float offsetSeconds, float pitch) {
+    bool hasCustomGain = !isnan(gain);
+    bool hasCustomPitch = !isnan(pitch);
+    return maPlaySoundInternal(
+        (MaAudioSystem*) audio,
+        soundIndex, priority, loop,
+        hasCustomGain, hasCustomGain ? gain : 1.0f,
+        offsetSeconds > 0.0f ? offsetSeconds : 0.0f,
+        hasCustomPitch, hasCustomPitch ? pitch : 1.0f,
+        false, 0.0f, 0.0f, 0.0f, 100.0f, 1000.0f, 1.0f,
+        0
+    );
+}
+
+static int32_t maPlaySoundAt(AudioSystem* audio, int32_t soundIndex, float x, float y, float z, float falloffRef, float falloffMax, float falloffFactor, bool loop, int32_t priority, float gain, float offsetSeconds, float pitch) {
+    bool hasCustomGain = !isnan(gain);
+    bool hasCustomPitch = !isnan(pitch);
+    return maPlaySoundInternal(
+        (MaAudioSystem*) audio,
+        soundIndex, priority, loop,
+        hasCustomGain, hasCustomGain ? gain : 1.0f,
+        offsetSeconds > 0.0f ? offsetSeconds : 0.0f,
+        hasCustomPitch, hasCustomPitch ? pitch : 1.0f,
+        true, x, y, z, falloffRef, falloffMax, falloffFactor,
+        0
+    );
+}
 static void maStopSound(AudioSystem* audio, int32_t soundOrInstance) {
     MaAudioSystem* ma = (MaAudioSystem*) audio;
+    if (!ma->engineReady) return;
 
     if (soundOrInstance >= SOUND_INSTANCE_ID_BASE) {
         // Stop specific instance
@@ -438,6 +660,7 @@ static void maStopSound(AudioSystem* audio, int32_t soundOrInstance) {
 
 static void maStopAll(AudioSystem* audio) {
     MaAudioSystem* ma = (MaAudioSystem*) audio;
+    if (!ma->engineReady) return;
 
     repeat(MAX_SOUND_INSTANCES, i) {
         SoundInstance* inst = &ma->instances[i];
@@ -454,12 +677,13 @@ static void maStopAll(AudioSystem* audio) {
 
 static bool maIsPlaying(AudioSystem* audio, int32_t soundOrInstance) {
     MaAudioSystem* ma = (MaAudioSystem*) audio;
+    if (!ma->engineReady) return false;
 
-    if (soundOrInstance >= SOUND_INSTANCE_ID_BASE) {
+    if (isValidSoundInstanceId(soundOrInstance)) {
         SoundInstance* inst = findInstanceById(ma, soundOrInstance);
         return inst != nullptr && ma_sound_is_playing(&inst->maSound);
     } else {
-        // Check if any instance of this sound resource is playing
+        // Check if any instance of this sound resource (or stream asset) is playing
         repeat(MAX_SOUND_INSTANCES, i) {
             SoundInstance* inst = &ma->instances[i];
             if (inst->active && inst->soundIndex == soundOrInstance && ma_sound_is_playing(&inst->maSound)) {
@@ -472,8 +696,9 @@ static bool maIsPlaying(AudioSystem* audio, int32_t soundOrInstance) {
 
 static void maPauseSound(AudioSystem* audio, int32_t soundOrInstance) {
     MaAudioSystem* ma = (MaAudioSystem*) audio;
+    if (!ma->engineReady) return;
 
-    if (soundOrInstance >= SOUND_INSTANCE_ID_BASE) {
+    if (isValidSoundInstanceId(soundOrInstance)) {
         SoundInstance* inst = findInstanceById(ma, soundOrInstance);
         if (inst != nullptr) {
             ma_sound_stop(&inst->maSound);
@@ -490,8 +715,9 @@ static void maPauseSound(AudioSystem* audio, int32_t soundOrInstance) {
 
 static void maResumeSound(AudioSystem* audio, int32_t soundOrInstance) {
     MaAudioSystem* ma = (MaAudioSystem*) audio;
+    if (!ma->engineReady) return;
 
-    if (soundOrInstance >= SOUND_INSTANCE_ID_BASE) {
+    if (isValidSoundInstanceId(soundOrInstance)) {
         SoundInstance* inst = findInstanceById(ma, soundOrInstance);
         if (inst != nullptr) {
             ma_sound_start(&inst->maSound);
@@ -508,6 +734,7 @@ static void maResumeSound(AudioSystem* audio, int32_t soundOrInstance) {
 
 static void maPauseAll(AudioSystem* audio) {
     MaAudioSystem* ma = (MaAudioSystem*) audio;
+    if (!ma->engineReady) return;
 
     repeat(MAX_SOUND_INSTANCES, i) {
         SoundInstance* inst = &ma->instances[i];
@@ -519,6 +746,7 @@ static void maPauseAll(AudioSystem* audio) {
 
 static void maResumeAll(AudioSystem* audio) {
     MaAudioSystem* ma = (MaAudioSystem*) audio;
+    if (!ma->engineReady) return;
 
     repeat(MAX_SOUND_INSTANCES, i) {
         SoundInstance* inst = &ma->instances[i];
@@ -528,26 +756,49 @@ static void maResumeAll(AudioSystem* audio) {
     }
 }
 
+// Lifecycle suspend/resume (Activity pause/resume or audio focus loss).
+// Never mutates hostMuted or hostVolume so user mute/volume preferences survive pause/resume cycles.
 static void maSuspend(AudioSystem* audio) {
     MaAudioSystem* ma = (MaAudioSystem*) audio;
-    ma_device_stop(ma_engine_get_device(&ma->engine));
+    if (!ma->engineReady || ma->deviceSuspended) return;
+    ma_device* dev = ma_engine_get_device(&ma->engine);
+    if (dev != nullptr && ma_device_is_started(dev)) {
+        ma_result res = ma_device_stop(dev);
+        if (res != MA_SUCCESS) {
+            AUDIO_LOGW("Audio: ma_device_stop failed (error %d)", res);
+        }
+    }
+    ma->deviceSuspended = true;
 }
 
 static void maResume(AudioSystem* audio) {
     MaAudioSystem* ma = (MaAudioSystem*) audio;
-    ma_device_start(ma_engine_get_device(&ma->engine));
+    if (!ma->engineReady || !ma->deviceSuspended) return;
+    ma_device* dev = ma_engine_get_device(&ma->engine);
+    if (dev != nullptr && !ma_device_is_started(dev)) {
+        ma_result res = ma_device_start(dev);
+        if (res != MA_SUCCESS) {
+            AUDIO_LOGW("Audio: ma_device_start failed (error %d)", res);
+            Diag_record(DIAG_CAT_AUDIO, "Audio resume start failed (err %d)", res);
+            return;
+        }
+    }
+    ma->deviceSuspended = false;
+    applyEngineMasterVolume(ma);
 }
 
 static void maSetSoundGain(AudioSystem* audio, int32_t soundOrInstance, float gain, uint32_t timeMs) {
     MaAudioSystem* ma = (MaAudioSystem*) audio;
+    if (gain < 0.0f) gain = 0.0f;
 
     if (soundOrInstance >= AUDIO_STREAM_INDEX_BASE) {
         int32_t streamSlot = soundOrInstance - AUDIO_STREAM_INDEX_BASE;
         if (streamSlot >= 0 && streamSlot < MAX_AUDIO_STREAMS && ma->streams[streamSlot].active) {
             ma->streams[streamSlot].initialGain = gain;
         }
-        // We want it to "fallthrough" to the check below so that any playing instances are updated
     }
+
+    if (!ma->engineReady) return;
 
     if (isValidSoundInstanceId(soundOrInstance)) {
         SoundInstance* inst = findInstanceById(ma, soundOrInstance);
@@ -556,7 +807,7 @@ static void maSetSoundGain(AudioSystem* audio, int32_t soundOrInstance, float ga
                 inst->currentGain = gain;
                 inst->targetGain = gain;
                 inst->fadeTimeRemaining = 0.0f;
-                ma_sound_set_volume(&inst->maSound, gain);
+                applyInstanceEffectiveGain(ma, inst);
             } else {
                 inst->startGain = inst->currentGain;
                 inst->targetGain = gain;
@@ -565,27 +816,23 @@ static void maSetSoundGain(AudioSystem* audio, int32_t soundOrInstance, float ga
             }
         }
     } else {
-        // Before GameMaker 2024.11+, you could NOT change the audio of a streamed OGG file because it went through a path that did NOT support
-        // setting the gain of the audio
-        //
-        // Here's a fun fact for you: https://x.com/MrPowerGamerBR/status/2066291262970356037
-        //
-        // Thanks YoYo!!!
-        if (AUDIO_STREAM_INDEX_BASE > soundOrInstance || DataWin_isVersionAtLeast(audio->dw, 2024, 11, 0, 0)) {
-            repeat(MAX_SOUND_INSTANCES, i) {
-                SoundInstance* inst = &ma->instances[i];
-                if (inst->active && inst->soundIndex == soundOrInstance) {
-                    if (timeMs == 0) {
-                        inst->currentGain = gain;
-                        inst->targetGain = gain;
-                        inst->fadeTimeRemaining = 0.0f;
-                        ma_sound_set_volume(&inst->maSound, gain);
-                    } else {
-                        inst->startGain = inst->currentGain;
-                        inst->targetGain = gain;
-                        inst->fadeTotalTime = (float) timeMs / 1000.0f;
-                        inst->fadeTimeRemaining = inst->fadeTotalTime;
-                    }
+        // Note on GM < 2024.11 external streams: desktop GM runners prior to 2024.11 had a limitation where
+        // audio_sound_gain(streamAsset, ...) did not adjust active streamed OGG instances cleanly.
+        // We intentionally apply gain & fade updates to active instances of external streams on ALL versions
+        // so Deltarune Chapter 1 and earlier GMS2 external OGG fades and volume controls work reliably alongside 2024.11+ games.
+        repeat(MAX_SOUND_INSTANCES, i) {
+            SoundInstance* inst = &ma->instances[i];
+            if (inst->active && inst->soundIndex == soundOrInstance) {
+                if (timeMs == 0) {
+                    inst->currentGain = gain;
+                    inst->targetGain = gain;
+                    inst->fadeTimeRemaining = 0.0f;
+                    applyInstanceEffectiveGain(ma, inst);
+                } else {
+                    inst->startGain = inst->currentGain;
+                    inst->targetGain = gain;
+                    inst->fadeTotalTime = (float) timeMs / 1000.0f;
+                    inst->fadeTimeRemaining = inst->fadeTotalTime;
                 }
             }
         }
@@ -595,22 +842,21 @@ static void maSetSoundGain(AudioSystem* audio, int32_t soundOrInstance, float ga
 static float maGetSoundGain(AudioSystem* audio, int32_t soundOrInstance) {
     MaAudioSystem* ma = (MaAudioSystem*) audio;
 
-    if (soundOrInstance >= AUDIO_STREAM_INDEX_BASE) {
-        int32_t streamSlot = soundOrInstance - AUDIO_STREAM_INDEX_BASE;
-        if (streamSlot >= 0 && streamSlot < MAX_AUDIO_STREAMS && ma->streams[streamSlot].active) {
-            return ma->streams[streamSlot].initialGain;
-        }
-        // We want it to "fallthrough" to the check below so that any playing instances are retrieved
-    }
-
     if (isValidSoundInstanceId(soundOrInstance)) {
         SoundInstance* inst = findInstanceById(ma, soundOrInstance);
         if (inst != nullptr) return inst->currentGain;
     } else {
+        // Prefer active instance currentGain so mid-fade queries reflect live volume
         repeat(MAX_SOUND_INSTANCES, i) {
             SoundInstance* inst = &ma->instances[i];
             if (inst->active && inst->soundIndex == soundOrInstance) {
                 return inst->currentGain;
+            }
+        }
+        if (soundOrInstance >= AUDIO_STREAM_INDEX_BASE) {
+            int32_t streamSlot = soundOrInstance - AUDIO_STREAM_INDEX_BASE;
+            if (streamSlot >= 0 && streamSlot < MAX_AUDIO_STREAMS && ma->streams[streamSlot].active) {
+                return ma->streams[streamSlot].initialGain;
             }
         }
     }
@@ -625,8 +871,9 @@ static void maSetSoundPitch(AudioSystem* audio, int32_t soundOrInstance, float p
         if (streamSlot >= 0 && streamSlot < MAX_AUDIO_STREAMS && ma->streams[streamSlot].active) {
             ma->streams[streamSlot].initialPitch = pitch;
         }
-        // We want it to "fallthrough" to the check below so that any playing instances are updated
     }
+
+    if (!ma->engineReady) return;
 
     if (isValidSoundInstanceId(soundOrInstance)) {
         SoundInstance* inst = findInstanceById(ma, soundOrInstance);
@@ -651,8 +898,9 @@ static float maGetSoundPitch(AudioSystem* audio, int32_t soundOrInstance) {
         if (streamSlot >= 0 && streamSlot < MAX_AUDIO_STREAMS && ma->streams[streamSlot].active) {
             return ma->streams[streamSlot].initialPitch;
         }
-        // We want it to "fallthrough" to the check below so that any playing instances are retrieved
     }
+
+    if (!ma->engineReady) return 1.0f;
 
     if (isValidSoundInstanceId(soundOrInstance)) {
         SoundInstance* inst = findInstanceById(ma, soundOrInstance);
@@ -670,8 +918,9 @@ static float maGetSoundPitch(AudioSystem* audio, int32_t soundOrInstance) {
 
 static float maGetTrackPosition(AudioSystem* audio, int32_t soundOrInstance) {
     MaAudioSystem* ma = (MaAudioSystem*) audio;
+    if (!ma->engineReady) return 0.0f;
 
-    if (soundOrInstance >= SOUND_INSTANCE_ID_BASE) {
+    if (isValidSoundInstanceId(soundOrInstance)) {
         SoundInstance* inst = findInstanceById(ma, soundOrInstance);
         if (inst != nullptr) {
             float cursor;
@@ -691,19 +940,11 @@ static float maGetTrackPosition(AudioSystem* audio, int32_t soundOrInstance) {
     return 0.0f;
 }
 
-static void seekInstanceSeconds(SoundInstance* inst, float positionSeconds) {
-    if (positionSeconds < 0.0f) positionSeconds = 0.0f;
-    ma_uint32 sampleRate = 44100;
-    if (ma_sound_get_data_format(&inst->maSound, nullptr, nullptr, &sampleRate, nullptr, 0) != MA_SUCCESS || sampleRate == 0) {
-        sampleRate = 44100;
-    }
-    ma_sound_seek_to_pcm_frame(&inst->maSound, (ma_uint64) (positionSeconds * (float) sampleRate));
-}
-
 static void maSetTrackPosition(AudioSystem* audio, int32_t soundOrInstance, float positionSeconds) {
     MaAudioSystem* ma = (MaAudioSystem*) audio;
+    if (!ma->engineReady) return;
 
-    if (soundOrInstance >= SOUND_INSTANCE_ID_BASE) {
+    if (isValidSoundInstanceId(soundOrInstance)) {
         SoundInstance* inst = findInstanceById(ma, soundOrInstance);
         if (inst != nullptr) {
             seekInstanceSeconds(inst, positionSeconds);
@@ -724,14 +965,16 @@ static float maGetSoundLength(AudioSystem* audio, int32_t soundOrInstance) {
     MaAudioSystem* ma = (MaAudioSystem*) audio;
 
     SoundInstance* match = nullptr;
-    if (soundOrInstance >= SOUND_INSTANCE_ID_BASE) {
-        match = findInstanceById(ma, soundOrInstance);
-    } else {
-        repeat(MAX_SOUND_INSTANCES, i) {
-            SoundInstance* inst = &ma->instances[i];
-            if (inst->active && inst->soundIndex == soundOrInstance) {
-                match = inst;
-                break;
+    if (ma->engineReady) {
+        if (soundOrInstance >= SOUND_INSTANCE_ID_BASE) {
+            match = findInstanceById(ma, soundOrInstance);
+        } else {
+            repeat(MAX_SOUND_INSTANCES, i) {
+                SoundInstance* inst = &ma->instances[i];
+                if (inst->active && inst->soundIndex == soundOrInstance) {
+                    match = inst;
+                    break;
+                }
             }
         }
     }
@@ -788,7 +1031,36 @@ static float maGetSoundLength(AudioSystem* audio, int32_t soundOrInstance) {
 
 static void maSetMasterGain(AudioSystem* audio, float gain) {
     MaAudioSystem* ma = (MaAudioSystem*) audio;
-    ma_engine_set_volume(&ma->engine, gain);
+    if (gain < 0.0f) gain = 0.0f;
+    ma->gmlMasterGain = gain;
+    applyEngineMasterVolume(ma);
+}
+
+static void maSetHostVolume(AudioSystem* audio, float volume) {
+    MaAudioSystem* ma = (MaAudioSystem*) audio;
+    if (volume < 0.0f) volume = 0.0f;
+    if (volume > 1.0f) volume = 1.0f;
+    ma->hostTargetVolume = volume;
+    if (!ma->hasTickedUpdate || !ma->engineReady || ma->deviceSuspended) {
+        ma->hostVolume = volume;
+        applyEngineMasterVolume(ma);
+    }
+}
+
+static void maSetHostMuted(AudioSystem* audio, bool muted) {
+    MaAudioSystem* ma = (MaAudioSystem*) audio;
+    ma->hostMuted = muted;
+    applyEngineMasterVolume(ma);
+}
+
+static bool maIsInitialized(AudioSystem* audio) {
+    MaAudioSystem* ma = (MaAudioSystem*) audio;
+    return ma->engineReady;
+}
+
+static int32_t maGetInitError(AudioSystem* audio) {
+    MaAudioSystem* ma = (MaAudioSystem*) audio;
+    return ma->initError;
 }
 
 static void maSetChannelCount(MAYBE_UNUSED AudioSystem* audio, MAYBE_UNUSED int32_t count) {
@@ -843,9 +1115,10 @@ static void maGroupLoad(AudioSystem* audio, int32_t groupIndex) {
             setAudioGroupSlot(audio, groupIndex, emptyDw);
             return;
         }
-        AUDIO_LOGI("Audio: Loaded Audio Group %d from '%s' (%u entries)", groupIndex, resolved, audioGroup->audo.count);
+    AUDIO_LOGI("Audio: Loaded Audio Group %d from '%s' (%u entries)", groupIndex, resolved, audioGroup->audo.count);
         free(resolved);
         free(buf);
+        ensureGroupGainCapacity((MaAudioSystem*) audio, groupIndex);
         setAudioGroupSlot(audio, groupIndex, audioGroup);
     } else {
         AUDIO_LOGW("Audio: Wanted to load Audio Group %d, but it does not exist in AGRP (count=%u)!",
@@ -859,10 +1132,281 @@ static bool maGroupIsLoaded(AudioSystem* audio, int32_t groupIndex) {
            audio->audioGroups[groupIndex] != nullptr;
 }
 
+static void maGroupStopAll(AudioSystem* audio, int32_t groupIndex) {
+    MaAudioSystem* ma = (MaAudioSystem*) audio;
+    if (!ma->engineReady) return;
+    repeat(MAX_SOUND_INSTANCES, i) {
+        SoundInstance* inst = &ma->instances[i];
+        if (inst->active && inst->audioGroup == groupIndex) {
+            ma_sound_stop(&inst->maSound);
+            ma_sound_uninit(&inst->maSound);
+            if (inst->ownsDecoder) {
+                ma_decoder_uninit(&inst->decoder);
+            }
+            inst->active = false;
+        }
+    }
+}
+
+static void maGroupSetGain(AudioSystem* audio, int32_t groupIndex, float gain, uint32_t timeMs) {
+    MaAudioSystem* ma = (MaAudioSystem*) audio;
+    if (groupIndex < 0) return;
+    if (gain < 0.0f) gain = 0.0f;
+    ensureGroupGainCapacity(ma, groupIndex);
+    if (groupIndex >= (int32_t) arrlen(ma->groupGains)) return;
+
+    AudioGroupGainState* gs = &ma->groupGains[groupIndex];
+    if (timeMs == 0) {
+        gs->currentGain = gain;
+        gs->startGain = gain;
+        gs->targetGain = gain;
+        gs->fadeTimeRemaining = 0.0f;
+        gs->fadeTotalTime = 0.0f;
+        repeat(MAX_SOUND_INSTANCES, i) {
+            SoundInstance* inst = &ma->instances[i];
+            if (inst->active && inst->audioGroup == groupIndex) {
+                applyInstanceEffectiveGain(ma, inst);
+            }
+        }
+    } else {
+        gs->startGain = gs->currentGain;
+        gs->targetGain = gain;
+        gs->fadeTotalTime = (float) timeMs / 1000.0f;
+        gs->fadeTimeRemaining = gs->fadeTotalTime;
+    }
+}
+
+static float maGroupGetGain(AudioSystem* audio, int32_t groupIndex) {
+    MaAudioSystem* ma = (MaAudioSystem*) audio;
+    if (groupIndex < 0) return 0.0f;
+    if (groupIndex < (int32_t) arrlen(ma->groupGains)) {
+        return ma->groupGains[groupIndex].currentGain;
+    }
+    if (audio->dw != nullptr && (uint32_t) groupIndex < audio->dw->agrp.count) {
+        return 1.0f;
+    }
+    return 0.0f;
+}
+
+static void maGroupUnload(AudioSystem* audio, int32_t groupIndex) {
+    maGroupStopAll(audio, groupIndex);
+    if (groupIndex > 0 && groupIndex < (int32_t) arrlen(audio->audioGroups) && audio->audioGroups[groupIndex] != nullptr) {
+        DataWin_free(audio->audioGroups[groupIndex]);
+        audio->audioGroups[groupIndex] = nullptr;
+    }
+}
+
+static bool maIsSoundPlayable(AudioSystem* audio, int32_t soundOrInstance) {
+    MaAudioSystem* ma = (MaAudioSystem*) audio;
+    if (!ma->engineReady || soundOrInstance < 0) return false;
+
+    if (isValidSoundInstanceId(soundOrInstance)) {
+        return findInstanceById(ma, soundOrInstance) != nullptr;
+    }
+
+    if (soundOrInstance >= AUDIO_STREAM_INDEX_BASE) {
+        int32_t slot = soundOrInstance - AUDIO_STREAM_INDEX_BASE;
+        return slot >= 0 && slot < MAX_AUDIO_STREAMS && ma->streams[slot].active && ma->streams[slot].filePath != nullptr;
+    }
+
+    DataWin* dw = ma->base.audioGroups[0];
+    if (dw == nullptr || (uint32_t) soundOrInstance >= dw->sond.count) return false;
+
+    Sound* sound = &dw->sond.sounds[soundOrInstance];
+    if (!sound->present) return false;
+
+    bool isRegular = (sound->flags & AUDIO_ENTRY_FLAG_REGULAR) == AUDIO_ENTRY_FLAG_REGULAR;
+    bool isEmbedded = (sound->flags & AUDIO_ENTRY_FLAG_IS_EMBEDDED) != 0;
+    bool isCompressed = (sound->flags & AUDIO_ENTRY_FLAG_IS_COMPRESSED) != 0;
+    bool inAudo = !isRegular || isEmbedded || isCompressed;
+    if (inAudo) {
+        int32_t groupIdx = sound->audioGroup;
+        if (groupIdx >= 0 && groupIdx < (int32_t) arrlen(ma->base.audioGroups) && ma->base.audioGroups[groupIdx] != nullptr) {
+            DataWin* gdw = ma->base.audioGroups[groupIdx];
+            if (sound->audioFile >= 0 && (uint32_t) sound->audioFile < gdw->audo.count) {
+                AudioEntry* entry = &gdw->audo.entries[sound->audioFile];
+                if (entry->data != nullptr && entry->dataSize > 0) return true;
+            }
+        }
+    }
+
+    char* extPath = resolveExternalPath(ma, sound);
+    if (extPath != nullptr) {
+        free(extPath);
+        return true;
+    }
+    return false;
+}
+
+static int32_t maEmitterCreate(AudioSystem* audio) {
+    MaAudioSystem* ma = (MaAudioSystem*) audio;
+    repeat(MAX_AUDIO_EMITTERS, i) {
+        if (!ma->emitters[i].active) {
+            AudioEmitterEntry* em = &ma->emitters[i];
+            memset(em, 0, sizeof(AudioEmitterEntry));
+            em->active = true;
+            em->emitterId = AUDIO_EMITTER_ID_BASE + ma->nextEmitterCounter++;
+            em->gain = 1.0f;
+            em->pitch = 1.0f;
+            em->falloffRef = 100.0f;
+            em->falloffMax = 1000.0f;
+            em->falloffFactor = 1.0f;
+            return em->emitterId;
+        }
+    }
+    return -1;
+}
+
+static void maEmitterFree(AudioSystem* audio, int32_t emitterId) {
+    MaAudioSystem* ma = (MaAudioSystem*) audio;
+    AudioEmitterEntry* em = findEmitterById(ma, emitterId);
+    if (em == nullptr) return;
+    em->active = false;
+    repeat(MAX_SOUND_INSTANCES, i) {
+        if (ma->instances[i].active && ma->instances[i].emitterId == emitterId) {
+            ma->instances[i].emitterId = 0;
+        }
+    }
+}
+
+static bool maEmitterExists(AudioSystem* audio, int32_t emitterId) {
+    return findEmitterById((MaAudioSystem*) audio, emitterId) != nullptr;
+}
+
+static void maEmitterSetPosition(AudioSystem* audio, int32_t emitterId, float x, float y, float z) {
+    MaAudioSystem* ma = (MaAudioSystem*) audio;
+    AudioEmitterEntry* em = findEmitterById(ma, emitterId);
+    if (em == nullptr) return;
+    em->x = x;
+    em->y = y;
+    em->z = z;
+    if (!ma->engineReady) return;
+    repeat(MAX_SOUND_INSTANCES, i) {
+        if (ma->instances[i].active && ma->instances[i].emitterId == emitterId) {
+            ma_sound_set_position(&ma->instances[i].maSound, x, y, z);
+        }
+    }
+}
+
+static void maEmitterSetGain(AudioSystem* audio, int32_t emitterId, float gain) {
+    MaAudioSystem* ma = (MaAudioSystem*) audio;
+    AudioEmitterEntry* em = findEmitterById(ma, emitterId);
+    if (em == nullptr) return;
+    if (gain < 0.0f) gain = 0.0f;
+    em->gain = gain;
+    if (!ma->engineReady) return;
+    repeat(MAX_SOUND_INSTANCES, i) {
+        SoundInstance* inst = &ma->instances[i];
+        if (inst->active && inst->emitterId == emitterId) {
+            inst->currentGain = gain;
+            inst->targetGain = gain;
+            inst->fadeTimeRemaining = 0.0f;
+            applyInstanceEffectiveGain(ma, inst);
+        }
+    }
+}
+
+static void maEmitterSetPitch(AudioSystem* audio, int32_t emitterId, float pitch) {
+    MaAudioSystem* ma = (MaAudioSystem*) audio;
+    AudioEmitterEntry* em = findEmitterById(ma, emitterId);
+    if (em == nullptr) return;
+    if (pitch <= 0.0f) pitch = 1.0f;
+    em->pitch = pitch;
+    if (!ma->engineReady) return;
+    repeat(MAX_SOUND_INSTANCES, i) {
+        if (ma->instances[i].active && ma->instances[i].emitterId == emitterId) {
+            ma_sound_set_pitch(&ma->instances[i].maSound, pitch);
+        }
+    }
+}
+
+static void maEmitterSetFalloff(AudioSystem* audio, int32_t emitterId, float falloffRef, float falloffMax, float falloffFactor) {
+    MaAudioSystem* ma = (MaAudioSystem*) audio;
+    AudioEmitterEntry* em = findEmitterById(ma, emitterId);
+    if (em == nullptr) return;
+    em->falloffRef = falloffRef;
+    em->falloffMax = falloffMax;
+    em->falloffFactor = falloffFactor;
+    if (!ma->engineReady) return;
+    repeat(MAX_SOUND_INSTANCES, i) {
+        if (ma->instances[i].active && ma->instances[i].emitterId == emitterId) {
+            ma_sound_set_min_distance(&ma->instances[i].maSound, falloffRef > 0.0f ? falloffRef : 100.0f);
+            ma_sound_set_max_distance(&ma->instances[i].maSound, falloffMax > 0.0f ? falloffMax : 1000.0f);
+            ma_sound_set_rolloff(&ma->instances[i].maSound, falloffFactor > 0.0f ? falloffFactor : 1.0f);
+        }
+    }
+}
+
+static float resolveBaseAssetGain(MaAudioSystem* ma, int32_t soundIndex) {
+    if (soundIndex >= AUDIO_STREAM_INDEX_BASE) {
+        int32_t slotIndex = soundIndex - AUDIO_STREAM_INDEX_BASE;
+        if (slotIndex >= 0 && slotIndex < MAX_AUDIO_STREAMS && ma->streams[slotIndex].active) {
+            return ma->streams[slotIndex].initialGain;
+        }
+        return 1.0f;
+    }
+    DataWin* dw = ma->base.audioGroups[0];
+    if (dw != nullptr && soundIndex >= 0 && (uint32_t) soundIndex < dw->sond.count) {
+        return dw->sond.sounds[soundIndex].volume;
+    }
+    return 1.0f;
+}
+
+static float resolveBaseAssetPitch(MaAudioSystem* ma, int32_t soundIndex) {
+    if (soundIndex >= AUDIO_STREAM_INDEX_BASE) {
+        int32_t slotIndex = soundIndex - AUDIO_STREAM_INDEX_BASE;
+        if (slotIndex >= 0 && slotIndex < MAX_AUDIO_STREAMS && ma->streams[slotIndex].active) {
+            return ma->streams[slotIndex].initialPitch;
+        }
+        return 1.0f;
+    }
+    DataWin* dw = ma->base.audioGroups[0];
+    if (dw != nullptr && soundIndex >= 0 && (uint32_t) soundIndex < dw->sond.count) {
+        return dw->sond.sounds[soundIndex].pitch;
+    }
+    return 1.0f;
+}
+
+static int32_t maPlaySoundOn(AudioSystem* audio, int32_t emitterId, int32_t soundIndex, bool loop, int32_t priority, float gain, float offsetSeconds, float pitch) {
+    MaAudioSystem* ma = (MaAudioSystem*) audio;
+    bool hasCustomGain = !isnan(gain);
+    bool hasCustomPitch = !isnan(pitch);
+    float safeOffset = offsetSeconds > 0.0f ? offsetSeconds : 0.0f;
+    AudioEmitterEntry* em = findEmitterById(ma, emitterId);
+    if (em == nullptr) {
+        return maPlaySoundInternal(
+            ma,
+            soundIndex, priority, loop,
+            hasCustomGain, hasCustomGain ? gain : 1.0f,
+            safeOffset,
+            hasCustomPitch, hasCustomPitch ? pitch : 1.0f,
+            false, 0.0f, 0.0f, 0.0f, 100.0f, 1000.0f, 1.0f,
+            0
+        );
+    }
+    float effectiveGain = (hasCustomGain ? gain : resolveBaseAssetGain(ma, soundIndex)) * em->gain;
+    float effectivePitch = (hasCustomPitch ? pitch : resolveBaseAssetPitch(ma, soundIndex)) * em->pitch;
+    return maPlaySoundInternal(
+        ma,
+        soundIndex, priority, loop,
+        true, effectiveGain,
+        safeOffset,
+        true, effectivePitch,
+        true, em->x, em->y, em->z, em->falloffRef, em->falloffMax, em->falloffFactor,
+        emitterId
+    );
+}
+
 // ===[ Audio Streams ]===
 
 static int32_t maCreateStream(AudioSystem* audio, const char* filename) {
     MaAudioSystem* ma = (MaAudioSystem*) audio;
+    if (ma == nullptr || ma->fileSystem == nullptr || filename == nullptr) return -1;
+    if (!ma->engineReady) {
+        AUDIO_LOGW("Audio: createStream('%s') skipped because audio engine is not ready (err=%d)", filename, ma->initError);
+        Diag_record(DIAG_CAT_AUDIO, "createStream('%s') failed: engine not ready (err=%d)", filename, ma->initError);
+        return -1;
+    }
 
     // Find a free stream slot
     int32_t freeSlot = -1;
@@ -874,13 +1418,15 @@ static int32_t maCreateStream(AudioSystem* audio, const char* filename) {
     }
 
     if (0 > freeSlot) {
-        fprintf(stderr, "Audio: No free stream slots for '%s'\n", filename);
+        AUDIO_LOGW("Audio: No free stream slots for '%s'", filename);
+        Diag_record(DIAG_CAT_AUDIO, "No free stream slots for '%s'", filename);
         return -1;
     }
 
     char* resolved = ma->fileSystem->vtable->resolvePath(ma->fileSystem, filename);
     if (resolved == nullptr) {
-        fprintf(stderr, "Audio: Could not resolve path for stream '%s'\n", filename);
+        AUDIO_LOGW("Audio: Could not resolve path for stream '%s'", filename);
+        Diag_record(DIAG_CAT_AUDIO, "Stream path not found '%s'", filename);
         return -1;
     }
 
@@ -890,7 +1436,7 @@ static int32_t maCreateStream(AudioSystem* audio, const char* filename) {
     ma->streams[freeSlot].initialPitch = 1.0f;
 
     int32_t streamIndex = AUDIO_STREAM_INDEX_BASE + freeSlot;
-    fprintf(stderr, "Audio: Created stream %d for '%s' -> '%s'\n", streamIndex, filename, resolved);
+    AUDIO_LOGI("Audio: Created stream %d for '%s' -> '%s'", streamIndex, filename, resolved);
     return streamIndex;
 }
 
@@ -906,23 +1452,25 @@ static bool maDestroyStream(AudioSystem* audio, int32_t streamIndex) {
     AudioStreamEntry* entry = &ma->streams[slotIndex];
     if (!entry->active) return false;
 
-    // Stop all sound instances that were playing this stream
-    repeat(MAX_SOUND_INSTANCES, i) {
-        SoundInstance* inst = &ma->instances[i];
-        if (inst->active && inst->soundIndex == streamIndex) {
-            ma_sound_stop(&inst->maSound);
-            ma_sound_uninit(&inst->maSound);
-            if (inst->ownsDecoder) {
-                ma_decoder_uninit(&inst->decoder);
+    if (ma->engineReady) {
+        // Stop all sound instances that were playing this stream
+        repeat(MAX_SOUND_INSTANCES, i) {
+            SoundInstance* inst = &ma->instances[i];
+            if (inst->active && inst->soundIndex == streamIndex) {
+                ma_sound_stop(&inst->maSound);
+                ma_sound_uninit(&inst->maSound);
+                if (inst->ownsDecoder) {
+                    ma_decoder_uninit(&inst->decoder);
+                }
+                inst->active = false;
             }
-            inst->active = false;
         }
     }
 
     free(entry->filePath);
     entry->filePath = nullptr;
     entry->active = false;
-    fprintf(stderr, "Audio: Destroyed stream %d\n", streamIndex);
+    AUDIO_LOGI("Audio: Destroyed stream %d", streamIndex);
     return true;
 }
 
@@ -961,6 +1509,25 @@ MaAudioSystem* MaAudioSystem_create(DataWin* dataWin) {
     maAudioSystemVtable.groupIsLoaded = maGroupIsLoaded;
     maAudioSystemVtable.createStream = maCreateStream;
     maAudioSystemVtable.destroyStream = maDestroyStream;
+    maAudioSystemVtable.playSoundEx = maPlaySoundEx;
+    maAudioSystemVtable.playSoundAt = maPlaySoundAt;
+    maAudioSystemVtable.isSoundPlayable = maIsSoundPlayable;
+    maAudioSystemVtable.groupSetGain = maGroupSetGain;
+    maAudioSystemVtable.groupGetGain = maGroupGetGain;
+    maAudioSystemVtable.groupStopAll = maGroupStopAll;
+    maAudioSystemVtable.groupUnload = maGroupUnload;
+    maAudioSystemVtable.emitterCreate = maEmitterCreate;
+    maAudioSystemVtable.emitterFree = maEmitterFree;
+    maAudioSystemVtable.emitterExists = maEmitterExists;
+    maAudioSystemVtable.emitterSetPosition = maEmitterSetPosition;
+    maAudioSystemVtable.emitterSetGain = maEmitterSetGain;
+    maAudioSystemVtable.emitterSetPitch = maEmitterSetPitch;
+    maAudioSystemVtable.emitterSetFalloff = maEmitterSetFalloff;
+    maAudioSystemVtable.playSoundOn = maPlaySoundOn;
+    maAudioSystemVtable.setHostVolume = maSetHostVolume;
+    maAudioSystemVtable.setHostMuted = maSetHostMuted;
+    maAudioSystemVtable.isInitialized = maIsInitialized;
+    maAudioSystemVtable.getInitError = maGetInitError;
     ma->base.vtable = &maAudioSystemVtable;
     return ma;
 }

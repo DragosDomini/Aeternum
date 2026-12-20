@@ -15,6 +15,7 @@
 #include "stb_image.h"
 #include "stb_ds.h"
 #include "utils.h"
+#include "diag.h"
 #include "image_decoder.h"
 #include "gl_common.h"
 
@@ -85,6 +86,8 @@ static GLuint compileShader(GLenum type, const char* source, bool* ok) {
         char infoLog[512];
         glGetShaderInfoLog(shader, sizeof(infoLog), nullptr, infoLog);
         fprintf(stderr, "GL: Shader compilation failed: %s\n", infoLog);
+        Diag_record(DIAG_CAT_GRAPHICS, "Shader compile error: %s", infoLog);
+        glDeleteShader(shader);
         *ok = false;
         return 0;
     }
@@ -109,6 +112,7 @@ static GLuint linkProgram(const char* name, uint32_t vertexAttributeCount, const
         char infoLog[512];
         glGetProgramInfoLog(program, sizeof(infoLog), nullptr, infoLog);
         fprintf(stderr, "GL: Shader %s linking failed: %s\n", name, infoLog);
+        Diag_record(DIAG_CAT_GRAPHICS, "Shader '%s' link failed: %s", name ? name : "?", infoLog);
         *success2 = false;
     } else {
         *success2 = true;
@@ -195,19 +199,26 @@ static bool compileProgram(GMLShader* gmlShader, const char* name, const char* v
     GLuint vertShaderT = compileShader(GL_VERTEX_SHADER, vertexShaderSource, &vertexShaderOK);
     if (!vertexShaderOK) {
         fprintf(stderr, "GL: Failed to compile %s vertex shader!\n", name);
+        Diag_record(DIAG_CAT_GRAPHICS, "Failed to compile vertex shader '%s'", name ? name : "?");
         return false;
     }
     fprintf(stderr, "GL: Compiling %s fragment shader\n", name);
     GLuint fragShaderT = compileShader(GL_FRAGMENT_SHADER, fragmentShaderSource, &fragmentShaderOK);
     if (!fragmentShaderOK) {
         fprintf(stderr, "GL: Failed to compile %s fragment shader!\n", name);
+        Diag_record(DIAG_CAT_GRAPHICS, "Failed to compile fragment shader '%s'", name ? name : "?");
+        glDeleteShader(vertShaderT);
         return false;
     }
 
-    bool success;
+    bool success = false;
     GLuint shaderId = linkProgram(name, vertexAttributeCount, vertexAttributes, vertShaderT, fragShaderT, &success);
     glDeleteShader(vertShaderT);
     glDeleteShader(fragShaderT);
+    if (!success) {
+        glDeleteProgram(shaderId);
+        return false;
+    }
     //Texture Set Stage BS has to be done bruh :(
     int32_t samplerIndex = 0;
     GLint uniformCount;

@@ -39,6 +39,18 @@ internal enum class ProfileRuntimeMode(val key: String, val label: String) {
     }
 }
 
+internal enum class ProfileOsSpoof(val key: String, val label: String) {
+    AUTO("auto", "Auto (Match Game Data)"),
+    WINDOWS("windows", "Windows PC (os_type = 0)"),
+    ANDROID("android", "Android (os_type = 4)"),
+    LINUX("linux", "Linux (os_type = 6)");
+
+    companion object {
+        fun fromKey(key: String?): ProfileOsSpoof =
+            entries.firstOrNull { it.key == key } ?: AUTO
+    }
+}
+
 /**
  * Independent, persistent per-game configuration profile stored atomically under
  * filesDir/profiles/game_<hash>.json.
@@ -48,6 +60,7 @@ internal data class GameProfile(
     val description: String = "",
     val engineOverrideKey: String = "auto", // "auto", "gamemaker", "unity", "exe"
     val runtimeMode: ProfileRuntimeMode = ProfileRuntimeMode.AUTO,
+    val reportedOsMode: ProfileOsSpoof = ProfileOsSpoof.AUTO,
     val controllerProfileId: String = "",   // "" = global active profile
     val touchControlsVisible: Boolean = true,
     val widescreenOverride: ProfileWidescreen = ProfileWidescreen.GLOBAL,
@@ -90,6 +103,7 @@ internal object GameProfileStore {
                 description = obj.optString("description", ""),
                 engineOverrideKey = obj.optString("engineOverrideKey", "auto"),
                 runtimeMode = ProfileRuntimeMode.fromKey(obj.optString("runtimeMode")),
+                reportedOsMode = ProfileOsSpoof.fromKey(obj.optString("reportedOsMode")),
                 controllerProfileId = obj.optString("controllerProfileId", ""),
                 touchControlsVisible = obj.optBoolean("touchControlsVisible", true),
                 widescreenOverride = ProfileWidescreen.fromKey(obj.optString("widescreenOverride")),
@@ -112,6 +126,7 @@ internal object GameProfileStore {
             put("description", profile.description.trim())
             put("engineOverrideKey", profile.engineOverrideKey)
             put("runtimeMode", profile.runtimeMode.key)
+            put("reportedOsMode", profile.reportedOsMode.key)
             put("controllerProfileId", profile.controllerProfileId)
             put("touchControlsVisible", profile.touchControlsVisible)
             put("widescreenOverride", profile.widescreenOverride.key)

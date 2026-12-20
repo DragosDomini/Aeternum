@@ -75,6 +75,62 @@ static bool noopDestroyStream(MAYBE_UNUSED AudioSystem* audio, MAYBE_UNUSED int3
     return false;
 }
 
+static int32_t noopPlaySoundEx(MAYBE_UNUSED AudioSystem* audio, MAYBE_UNUSED int32_t soundIndex, MAYBE_UNUSED int32_t priority, MAYBE_UNUSED bool loop, MAYBE_UNUSED float gain, MAYBE_UNUSED float offsetSeconds, MAYBE_UNUSED float pitch) {
+    return -1;
+}
+
+static int32_t noopPlaySoundAt(MAYBE_UNUSED AudioSystem* audio, MAYBE_UNUSED int32_t soundIndex, MAYBE_UNUSED float x, MAYBE_UNUSED float y, MAYBE_UNUSED float z, MAYBE_UNUSED float falloffRef, MAYBE_UNUSED float falloffMax, MAYBE_UNUSED float falloffFactor, MAYBE_UNUSED bool loop, MAYBE_UNUSED int32_t priority, MAYBE_UNUSED float gain, MAYBE_UNUSED float offsetSeconds, MAYBE_UNUSED float pitch) {
+    return -1;
+}
+
+static bool noopIsSoundPlayable(MAYBE_UNUSED AudioSystem* audio, MAYBE_UNUSED int32_t soundOrInstance) {
+    return false;
+}
+
+static void noopGroupSetGain(MAYBE_UNUSED AudioSystem* audio, MAYBE_UNUSED int32_t groupIndex, MAYBE_UNUSED float gain, MAYBE_UNUSED uint32_t timeMs) {}
+
+static float noopGroupGetGain(MAYBE_UNUSED AudioSystem* audio, MAYBE_UNUSED int32_t groupIndex) {
+    return 1.0f;
+}
+
+static void noopGroupStopAll(MAYBE_UNUSED AudioSystem* audio, MAYBE_UNUSED int32_t groupIndex) {}
+
+static void noopGroupUnload(MAYBE_UNUSED AudioSystem* audio, MAYBE_UNUSED int32_t groupIndex) {}
+
+static int32_t noopEmitterCreate(MAYBE_UNUSED AudioSystem* audio) {
+    return -1;
+}
+
+static void noopEmitterFree(MAYBE_UNUSED AudioSystem* audio, MAYBE_UNUSED int32_t emitterId) {}
+
+static bool noopEmitterExists(MAYBE_UNUSED AudioSystem* audio, MAYBE_UNUSED int32_t emitterId) {
+    return false;
+}
+
+static void noopEmitterSetPosition(MAYBE_UNUSED AudioSystem* audio, MAYBE_UNUSED int32_t emitterId, MAYBE_UNUSED float x, MAYBE_UNUSED float y, MAYBE_UNUSED float z) {}
+
+static void noopEmitterSetGain(MAYBE_UNUSED AudioSystem* audio, MAYBE_UNUSED int32_t emitterId, MAYBE_UNUSED float gain) {}
+
+static void noopEmitterSetPitch(MAYBE_UNUSED AudioSystem* audio, MAYBE_UNUSED int32_t emitterId, MAYBE_UNUSED float pitch) {}
+
+static void noopEmitterSetFalloff(MAYBE_UNUSED AudioSystem* audio, MAYBE_UNUSED int32_t emitterId, MAYBE_UNUSED float falloffRef, MAYBE_UNUSED float falloffMax, MAYBE_UNUSED float falloffFactor) {}
+
+static int32_t noopPlaySoundOn(MAYBE_UNUSED AudioSystem* audio, MAYBE_UNUSED int32_t emitterId, MAYBE_UNUSED int32_t soundIndex, MAYBE_UNUSED bool loop, MAYBE_UNUSED int32_t priority, MAYBE_UNUSED float gain, MAYBE_UNUSED float offsetSeconds, MAYBE_UNUSED float pitch) {
+    return -1;
+}
+
+static void noopSetHostVolume(MAYBE_UNUSED AudioSystem* audio, MAYBE_UNUSED float volume) {}
+
+static void noopSetHostMuted(MAYBE_UNUSED AudioSystem* audio, MAYBE_UNUSED bool muted) {}
+
+static bool noopIsInitialized(MAYBE_UNUSED AudioSystem* audio) {
+    return false;
+}
+
+static int32_t noopGetInitError(MAYBE_UNUSED AudioSystem* audio) {
+    return -1;
+}
+
 static AudioSystemVtable noopVtable;
 
 NoopAudioSystem* NoopAudioSystem_create(void) {
@@ -105,6 +161,25 @@ NoopAudioSystem* NoopAudioSystem_create(void) {
     noopVtable.groupIsLoaded = noopGroupIsLoaded,
     noopVtable.createStream = noopCreateStream,
     noopVtable.destroyStream = noopDestroyStream,
+    noopVtable.playSoundEx = noopPlaySoundEx,
+    noopVtable.playSoundAt = noopPlaySoundAt,
+    noopVtable.isSoundPlayable = noopIsSoundPlayable,
+    noopVtable.groupSetGain = noopGroupSetGain,
+    noopVtable.groupGetGain = noopGroupGetGain,
+    noopVtable.groupStopAll = noopGroupStopAll,
+    noopVtable.groupUnload = noopGroupUnload,
+    noopVtable.emitterCreate = noopEmitterCreate,
+    noopVtable.emitterFree = noopEmitterFree,
+    noopVtable.emitterExists = noopEmitterExists,
+    noopVtable.emitterSetPosition = noopEmitterSetPosition,
+    noopVtable.emitterSetGain = noopEmitterSetGain,
+    noopVtable.emitterSetPitch = noopEmitterSetPitch,
+    noopVtable.emitterSetFalloff = noopEmitterSetFalloff,
+    noopVtable.playSoundOn = noopPlaySoundOn,
+    noopVtable.setHostVolume = noopSetHostVolume,
+    noopVtable.setHostMuted = noopSetHostMuted,
+    noopVtable.isInitialized = noopIsInitialized,
+    noopVtable.getInitError = noopGetInitError,
     audio->base.vtable = &noopVtable;
     return audio;
 }

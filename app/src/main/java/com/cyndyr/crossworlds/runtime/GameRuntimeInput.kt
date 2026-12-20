@@ -22,6 +22,13 @@ internal object GameRuntimeInput {
     private var deviceListener: InputManager.InputDeviceListener? = null
     private var onPhysicalControllerStateChanged: ((Boolean, List<String>) -> Unit)? = null
 
+    var turboEnabled: Boolean = false
+    var turboRateHz: Int = 12
+
+    private val mainHandler = android.os.Handler(android.os.Looper.getMainLooper())
+    private val physicalTurboRunnables = mutableMapOf<Pair<Int, Int>, Runnable>()
+    private val physicalTurboState = mutableMapOf<Pair<Int, Int>, Boolean>()
+
     fun attach(renderController: ButterscotchRenderController) {
         synchronized(lock) {
             controller = renderController
@@ -30,11 +37,50 @@ internal object GameRuntimeInput {
     }
 
     fun detach() {
+        stopAllPhysicalTurbo()
         unregisterDeviceListener()
         synchronized(lock) {
             gamepadSlots.clear()
             controller = null
         }
+    }
+
+    private fun startPhysicalTurbo(slot: Int, button: Int, target: ButterscotchRenderController) {
+        val key = slot to button
+        stopPhysicalTurbo(slot, button, target)
+        val intervalMs = (1000L / (turboRateHz.coerceIn(4, 30) * 2)).coerceAtLeast(16L)
+        physicalTurboState[key] = true
+        target.gamepadButton(slot, button, true)
+        val runnable = object : Runnable {
+            override fun run() {
+                val currentController = controller ?: return
+                if (!turboEnabled || !physicalTurboRunnables.containsKey(key)) return
+                val down = !(physicalTurboState[key] ?: false)
+                physicalTurboState[key] = down
+                currentController.gamepadButton(slot, button, down)
+                mainHandler.postDelayed(this, intervalMs)
+            }
+        }
+        physicalTurboRunnables[key] = runnable
+        mainHandler.postDelayed(runnable, intervalMs)
+    }
+
+    private fun stopPhysicalTurbo(slot: Int, button: Int, target: ButterscotchRenderController) {
+        val key = slot to button
+        physicalTurboRunnables.remove(key)?.let { mainHandler.removeCallbacks(it) }
+        if (physicalTurboState.remove(key) == true) {
+            target.gamepadButton(slot, button, false)
+        }
+    }
+
+    fun stopAllPhysicalTurbo() {
+        physicalTurboRunnables.keys.toList().forEach { (slot, button) ->
+            controller?.let { target ->
+                stopPhysicalTurbo(slot, button, target)
+            }
+        }
+        physicalTurboRunnables.clear()
+        physicalTurboState.clear()
     }
 
     /**
@@ -57,6 +103,9 @@ internal object GameRuntimeInput {
                     val slot = gamepadSlots.remove(deviceId)
                     if (slot != null) {
                         controller?.gamepadDisconnected(slot)
+                        physicalTurboRunnables.keys.filter { it.first == slot }.forEach { (s, b) ->
+                            controller?.let { stopPhysicalTurbo(s, b, it) }
+                        }
                     }
                 }
                 notifyPhysicalControllers()
@@ -221,11 +270,18 @@ internal object GameRuntimeInput {
         }
 
         when (event.action) {
-            KeyEvent.ACTION_DOWN ->
-                target.gamepadButton(slot, button, true)
+            KeyEvent.ACTION_DOWN -> {
+                if (turboEnabled && (button == 0 || button == 1 || button == 2 || button == 3)) {
+                    startPhysicalTurbo(slot, button, target)
+                } else {
+                    target.gamepadButton(slot, button, true)
+                }
+            }
 
-            KeyEvent.ACTION_UP ->
+            KeyEvent.ACTION_UP -> {
+                stopPhysicalTurbo(slot, button, target)
                 target.gamepadButton(slot, button, false)
+            }
 
             else -> return false
         }

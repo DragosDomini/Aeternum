@@ -19,11 +19,13 @@ internal data class RuntimeDiagnosticsSnapshot(
     val runtimeLaunched: Boolean,
     val graphicsInitialized: Boolean,
     val audioInitialized: Boolean,
+    val audioInitError: Int,
     val responding: Boolean,
     val lastError: String?,
     val lastLaunchTitle: String?,
     val frameCount: Long,
-    val logs: List<String>
+    val logs: List<String>,
+    val nativeLogs: List<String> = emptyList()
 )
 
 /**
@@ -42,6 +44,7 @@ internal object ButterscotchRuntimeStatus {
     @Volatile var runtimeLaunched: Boolean = false
     @Volatile var graphicsInitialized: Boolean = false
     @Volatile var audioInitialized: Boolean = false
+    @Volatile var audioInitError: Int = 0
     @Volatile var responding: Boolean = false
     @Volatile var lastError: String? = null
     @Volatile var lastLaunchTitle: String? = null
@@ -70,19 +73,21 @@ internal object ButterscotchRuntimeStatus {
         runtimeLaunched = false
         graphicsInitialized = false
         audioInitialized = false
+        audioInitError = 0
         responding = false
         lastError = null
         lastFrameCount = 0L
         log("Launch requested: $title")
     }
 
-    fun recordRunnerStarted(title: String, graphicsOk: Boolean, audioOk: Boolean) {
+    fun recordRunnerStarted(title: String, graphicsOk: Boolean, audioOk: Boolean, audioInitErr: Int = 0) {
         lastLaunchTitle = title
         runtimeLaunched = true
         graphicsInitialized = graphicsOk
         audioInitialized = audioOk
+        audioInitError = audioInitErr
         responding = true
-        log("Runner started: $title (gfx=$graphicsOk, audio=$audioOk)")
+        log("Runner started: $title (gfx=$graphicsOk, audio=$audioOk, audioErr=$audioInitErr)")
     }
 
     fun recordFrame(frameCount: Long) {
@@ -173,6 +178,21 @@ internal object ButterscotchRuntimeStatus {
         } else {
             audioInitialized
         }
+        val liveAudioErr = if (runtimeLaunched && loaded) {
+            runCatching { ButterscotchNative.getAudioInitError() }.getOrDefault(audioInitError)
+        } else {
+            audioInitError
+        }
+        val nativeDiagLines = if (loaded) {
+            runCatching { ButterscotchNative.getNativeDiagnosticLogs() }
+                .getOrNull()
+                ?.lines()
+                ?.map { it.trim() }
+                ?.filter { it.isNotEmpty() }
+                .orEmpty()
+        } else {
+            emptyList()
+        }
         val logsCopy = synchronized(lock) { logBuffer.toList() }
         return RuntimeDiagnosticsSnapshot(
             libraryInstalled = packaged,
@@ -183,11 +203,13 @@ internal object ButterscotchRuntimeStatus {
             runtimeLaunched = runtimeLaunched,
             graphicsInitialized = liveGfx,
             audioInitialized = liveAudio,
+            audioInitError = liveAudioErr,
             responding = responding,
             lastError = effectiveError,
             lastLaunchTitle = lastLaunchTitle,
             frameCount = lastFrameCount,
-            logs = logsCopy
+            logs = logsCopy,
+            nativeLogs = nativeDiagLines
         )
     }
 
@@ -203,7 +225,7 @@ internal object ButterscotchRuntimeStatus {
             appendLine("Game validated: ${if (s.gameValidated) "Yes" else "No"}${s.lastValidatedGame?.let { " — $it" } ?: ""}")
             appendLine("Runtime launched: ${if (s.runtimeLaunched) "Yes" else "No"}${s.lastLaunchTitle?.let { " ($it)" } ?: ""}")
             appendLine("Graphics initialized: ${if (s.graphicsInitialized) "Yes" else "No"}")
-            appendLine("Audio initialized: ${if (s.audioInitialized) "Yes" else "No"}")
+            appendLine("Audio initialized: ${if (s.audioInitialized) "Yes" else "No (err=${s.audioInitError})"}")
             appendLine("Runtime responding: ${if (s.responding) "Yes (frame ${s.frameCount})" else "No"}")
             if (!s.lastError.isNullOrBlank()) {
                 appendLine("Last error: ${s.lastError}")
@@ -212,6 +234,11 @@ internal object ButterscotchRuntimeStatus {
                 appendLine()
                 appendLine("Recent logs:")
                 s.logs.takeLast(25).forEach { appendLine(it) }
+            }
+            if (s.nativeLogs.isNotEmpty()) {
+                appendLine()
+                appendLine("Native runtime diagnostics:")
+                s.nativeLogs.takeLast(30).forEach { appendLine(it) }
             }
         }
     }

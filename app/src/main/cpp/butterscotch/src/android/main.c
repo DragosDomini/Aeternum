@@ -11,6 +11,7 @@
 
 #include "common.h"
 #include "data_win.h"
+#include "diag.h"
 #include "runner.h"
 #include "overlay_file_system.h"
 #include "ma_audio_system.h"
@@ -34,6 +35,7 @@ static char* gSavesPath = nullptr;
 static char gLastError[512] = "";
 static bool gAudioInitialized = false;
 static bool gAudioMuted = false;
+static float gHostAudioVolume = 1.0f;
 static bool gGraphicsInitialized = false;
 static YoYoOperatingSystem gReportedOs = OS_WINDOWS;
 
@@ -42,8 +44,34 @@ static void setLastError(const char* msg) {
         gLastError[0] = '\0';
     } else {
         snprintf(gLastError, sizeof(gLastError), "%s", msg);
+        Diag_setFatal("%s", gLastError);
         LOGE("%s", gLastError);
     }
+}
+
+static bool pathsReferToSameDir(const char* a, const char* b) {
+    if (a == nullptr || b == nullptr) return false;
+    size_t lenA = strlen(a);
+    size_t lenB = strlen(b);
+    while (lenA > 1 && (a[lenA - 1] == '/' || a[lenA - 1] == '\\')) lenA--;
+    while (lenB > 1 && (b[lenB - 1] == '/' || b[lenB - 1] == '\\')) lenB--;
+    if (lenA != lenB) return false;
+    return strncmp(a, b, lenA) == 0;
+}
+
+static bool hasParentTraversalSegment(const char* path) {
+    if (path == nullptr) return false;
+    const char* p = path;
+    while (*p != '\0') {
+        while (*p == '/' || *p == '\\') p++;
+        if (*p == '\0') break;
+        const char* start = p;
+        while (*p != '\0' && *p != '/' && *p != '\\') p++;
+        if ((p - start) == 2 && start[0] == '.' && start[1] == '.') {
+            return true;
+        }
+    }
+    return false;
 }
 
 static char* parentDirectoryOf(const char* path) {
@@ -219,12 +247,33 @@ JNIEXPORT void JNICALL JNI_FN(init)(MAYBE_UNUSED JNIEnv* env, MAYBE_UNUSED jclas
 }
 
 JNIEXPORT jstring JNICALL JNI_FN(getLastError)(JNIEnv* env, MAYBE_UNUSED jclass cls) {
+    const char* fatal = Diag_getFatal();
+    if (fatal != nullptr && fatal[0] != '\0') {
+        return (*env)->NewStringUTF(env, fatal);
+    }
     if (gLastError[0] == '\0') return nullptr;
     return (*env)->NewStringUTF(env, gLastError);
 }
 
 JNIEXPORT jboolean JNICALL JNI_FN(isAudioInitialized)(MAYBE_UNUSED JNIEnv* env, MAYBE_UNUSED jclass cls) {
     return gAudioInitialized ? JNI_TRUE : JNI_FALSE;
+}
+
+JNIEXPORT jint JNICALL JNI_FN(getAudioInitError)(MAYBE_UNUSED JNIEnv* env, MAYBE_UNUSED jclass cls) {
+    if (gRunner == nullptr || gRunner->audioSystem == nullptr || gRunner->audioSystem->vtable == nullptr) {
+        return gAudioInitialized ? 0 : -1;
+    }
+    if (gRunner->audioSystem->vtable->getInitError != nullptr) {
+        return (jint) gRunner->audioSystem->vtable->getInitError(gRunner->audioSystem);
+    }
+    return gAudioInitialized ? 0 : -1;
+}
+
+JNIEXPORT jstring JNICALL JNI_FN(getNativeDiagnosticLogs)(JNIEnv* env, MAYBE_UNUSED jclass cls) {
+    char buf[4096];
+    size_t len = Diag_copyLogs(buf, sizeof(buf));
+    if (len == 0) return nullptr;
+    return (*env)->NewStringUTF(env, buf);
 }
 
 JNIEXPORT jboolean JNICALL JNI_FN(isGraphicsInitialized)(MAYBE_UNUSED JNIEnv* env, MAYBE_UNUSED jclass cls) {
@@ -479,15 +528,19 @@ static bool startRunnerFromPath(const char* dataWinPath, const char* savesPath, 
     gGraphicsInitialized = (renderer != nullptr);
     ((GLRenderer*) renderer)->hostFramebuffer = gHostFramebuffer;
     OverlayFileSystem* overlayFs = OverlayFileSystem_create(bundleDir, savesPath);
+    if (gRootGameDir != nullptr && !pathsReferToSameDir(bundleDir, gRootGameDir)) {
+        // Chapter bundles (e.g. Deltarune chapterN_windows/) resolve local chapter files first
+        // and fall back to the parent install root (e.g. shared mus/ or root assets) when absent locally.
+        OverlayFileSystem_setFallbackBundlePath(overlayFs, gRootGameDir);
+        Diag_record(DIAG_CAT_INIT, "Configured fallback bundle path: %s", gRootGameDir);
+    }
     free(bundleDir);
 
     AudioSystem* audioSystem = (AudioSystem*) MaAudioSystem_create(dataWin);
     if (audioSystem == nullptr) {
         LOGW("MaAudioSystem_create returned NULL; falling back to silent audio");
-        gAudioInitialized = false;
+        Diag_record(DIAG_CAT_AUDIO, "MaAudioSystem_create returned NULL; falling back to silent audio");
         audioSystem = (AudioSystem*) NoopAudioSystem_create();
-    } else {
-        gAudioInitialized = true;
     }
 
     Runner* runner = Runner_create(dataWin, vm, renderer, (FileSystem*) overlayFs, audioSystem);
@@ -497,6 +550,23 @@ static bool startRunnerFromPath(const char* dataWinPath, const char* savesPath, 
     runner->getWindowSize = androidGetWindowSize;
     if (gameArgs != nullptr) {
         Runner_setGameArgs(runner, gameArgs, (int32_t) arrlen(gameArgs));
+    }
+
+    gAudioInitialized = (audioSystem != nullptr && audioSystem->vtable != nullptr && audioSystem->vtable->isInitialized != nullptr)
+        ? audioSystem->vtable->isInitialized(audioSystem)
+        : false;
+    if (!gAudioInitialized) {
+        int32_t audioErr = (audioSystem != nullptr && audioSystem->vtable != nullptr && audioSystem->vtable->getInitError != nullptr)
+            ? audioSystem->vtable->getInitError(audioSystem)
+            : -1;
+        Diag_record(DIAG_CAT_AUDIO, "Audio engine not ready after init (error=%d)", audioErr);
+    } else {
+        if (audioSystem->vtable->setHostVolume != nullptr) {
+            audioSystem->vtable->setHostVolume(audioSystem, gHostAudioVolume);
+        }
+        if (audioSystem->vtable->setHostMuted != nullptr) {
+            audioSystem->vtable->setHostMuted(audioSystem, gAudioMuted);
+        }
     }
 
     const char* initialTitle = dataWin->gen8.displayName;
@@ -524,14 +594,11 @@ static bool startRunnerFromPath(const char* dataWinPath, const char* savesPath, 
     gReportedOs = jOsType;
 
     gRunner = runner;
-    if (gAudioMuted && runner->audioSystem != nullptr) {
-        runner->audioSystem->vtable->suspend(runner->audioSystem);
-    }
-    LOGI("Runner started OK");
+    LOGI("Runner started OK (osType=%d, audioOk=%d, vol=%.2f, muted=%d)", (int) jOsType, gAudioInitialized ? 1 : 0, gHostAudioVolume, gAudioMuted ? 1 : 0);
     return true;
 }
 
-// Tears down the runenr/renderer/audio/VM/data.win and clears the gRunner
+// Tears down the runner/renderer/audio/VM/filesystem/data.win and clears gRunner
 static void teardownRunner() {
     Runner* runner = gRunner;
     if (runner == nullptr) return;
@@ -541,9 +608,13 @@ static void teardownRunner() {
     runner->audioSystem = nullptr;
     runner->renderer->vtable->destroy(runner->renderer);
 
+    FileSystem* fs = runner->fileSystem;
     DataWin* dataWin = runner->dataWin;
     VMContext* vm = runner->vmContext;
     Runner_free(runner);
+    if (fs != nullptr) {
+        OverlayFileSystem_destroy((OverlayFileSystem*) fs);
+    }
     VM_free(vm);
     DataWin_free(dataWin);
 }
@@ -554,28 +625,28 @@ JNIEXPORT jboolean JNICALL JNI_FN(startRunner)(JNIEnv* env, MAYBE_UNUSED jclass 
         return JNI_FALSE;
     }
     gHostFramebuffer = (GLuint) jHostFramebuffer;
+    Diag_clear();
     setLastError(nullptr);
     gGraphicsInitialized = false;
     gAudioInitialized = false;
-    gAudioMuted = false;
     const char* dataWinPath = (*env)->GetStringUTFChars(env, jDataWinPath, nullptr);
     const char* savesPath   = (*env)->GetStringUTFChars(env, jSavesPath,   nullptr);
     char** gameArgs = nullptr;
     arrput(gameArgs, safeStrdup("butterscotch")); // Synthetic argv[0]
 
-    bool ok = startRunnerFromPath(dataWinPath, savesPath, gameArgs, jOsType);
-    if (ok) {
-        free(gRootGameDir);
-        char* directDir = parentDirectoryOf(dataWinPath);
-        const char* baseName = strrchr(directDir, '/');
-        baseName = baseName ? (baseName + 1) : directDir;
-        if (strncasecmp(baseName, "chapter", 7) == 0 || (strncasecmp(baseName, "ch", 2) == 0 && baseName[2] >= '0' && baseName[2] <= '9')) {
-            gRootGameDir = parentDirectoryOf(directDir);
-            free(directDir);
-        } else {
-            gRootGameDir = directDir;
-        }
+    // Resolve gRootGameDir BEFORE starting the runner so OverlayFileSystem can use it as fallback during initial room setup.
+    free(gRootGameDir);
+    char* directDir = parentDirectoryOf(dataWinPath);
+    const char* baseName = strrchr(directDir, '/');
+    baseName = baseName ? (baseName + 1) : directDir;
+    if (strncasecmp(baseName, "chapter", 7) == 0 || (strncasecmp(baseName, "ch", 2) == 0 && baseName[2] >= '0' && baseName[2] <= '9')) {
+        gRootGameDir = parentDirectoryOf(directDir);
+        free(directDir);
+    } else {
+        gRootGameDir = directDir;
     }
+
+    bool ok = startRunnerFromPath(dataWinPath, savesPath, gameArgs, jOsType);
     gWidescreenHackAspectRatio = 0.0f; // Reset the widescreen hack aspect ratio
     gFreeCamPanX = 0.0f; // Reset the free camera back to identity
     gFreeCamPanY = 0.0f;
@@ -835,6 +906,20 @@ static bool performGameChange(const char* workingDirectory, char* launchParamete
         snprintf(relCombined, relCombinedLen, "%s", dataStart);
     }
 
+    if (hasParentTraversalSegment(relDirStart) || hasParentTraversalSegment(dataStart)) {
+        char msg[512];
+        snprintf(msg, sizeof(msg), "Blocked chapter transition outside game directory: '%s'", relCombined);
+        Diag_record(DIAG_CAT_TRANSITION, "%s", msg);
+        setLastError(msg);
+        free(relCombined);
+        free(cleanDataFile);
+        free(relDir);
+        free(parentDir);
+        repeat(arrlen(newArguments), i) free(newArguments[i]);
+        arrfree(newArguments);
+        return false;
+    }
+
     // Try resolving chapter data.win against:
     //  1) current chapter/launcher dir + workingDirectory + dataFile
     //  2) original root install dir + workingDirectory + dataFile (crucial for Ch1->Ch2->Ch3->Ch4->Ch5+ switches)
@@ -857,6 +942,7 @@ static bool performGameChange(const char* workingDirectory, char* launchParamete
          dataWinFilename,
          newPath,
          gRootGameDir ? gRootGameDir : "");
+    Diag_record(DIAG_CAT_TRANSITION, "game_change: '%s' -> '%s'", dataWinFilename, newPath);
 
     free(relCombined);
     free(cleanDataFile);
@@ -867,6 +953,7 @@ static bool performGameChange(const char* workingDirectory, char* launchParamete
     if (stat(newPath, &st) != 0) {
         char msg[512];
         snprintf(msg, sizeof(msg), "Chapter data file not found: %s (check chapter folder staging)", newPath);
+        Diag_record(DIAG_CAT_TRANSITION, "%s", msg);
         setLastError(msg);
         free(newPath);
         repeat(arrlen(newArguments), i) free(newArguments[i]);
@@ -999,23 +1086,49 @@ JNIEXPORT jint JNICALL JNI_FN(stepAndDraw)(MAYBE_UNUSED JNIEnv* env, MAYBE_UNUSE
     return shouldSwap ? BUTTERSCOTCH_DROID_CONTINUE : BUTTERSCOTCH_DROID_CONTINUE_NO_SWAP;
 }
 
-// Suspend the audio backend without tearing the runner down (the app was backgrounded or muted).
-// The miniaudio device mixes on its own thread, so just parking the render loop wouldn't silence it; we have to stop the device
+// Suspend the audio backend during Android lifecycle pause without altering user mute preference.
 JNIEXPORT void JNICALL JNI_FN(suspendAudio)(MAYBE_UNUSED JNIEnv* env, MAYBE_UNUSED jclass cls) {
-    gAudioMuted = true;
-    if (gRunner == nullptr || gRunner->audioSystem == nullptr)
+    if (gRunner == nullptr || gRunner->audioSystem == nullptr || gRunner->audioSystem->vtable == nullptr)
         return;
 
-    gRunner->audioSystem->vtable->suspend(gRunner->audioSystem);
+    if (gRunner->audioSystem->vtable->suspend != nullptr) {
+        gRunner->audioSystem->vtable->suspend(gRunner->audioSystem);
+    }
 }
 
-// Resume the audio backend after a suspendAudio (the app came back to the foreground or was unmuted)
+// Resume the audio backend after Android lifecycle resume without clobbering user mute state.
 JNIEXPORT void JNICALL JNI_FN(resumeAudio)(MAYBE_UNUSED JNIEnv* env, MAYBE_UNUSED jclass cls) {
-    gAudioMuted = false;
-    if (gRunner == nullptr || gRunner->audioSystem == nullptr)
+    if (gRunner == nullptr || gRunner->audioSystem == nullptr || gRunner->audioSystem->vtable == nullptr)
         return;
 
-    gRunner->audioSystem->vtable->resume(gRunner->audioSystem);
+    if (gRunner->audioSystem->vtable->resume != nullptr) {
+        gRunner->audioSystem->vtable->resume(gRunner->audioSystem);
+    }
+}
+
+// Set explicit user mute state independently of lifecycle pause/resume.
+JNIEXPORT void JNICALL JNI_FN(setAudioMuted)(MAYBE_UNUSED JNIEnv* env, MAYBE_UNUSED jclass cls, jboolean muted) {
+    gAudioMuted = (muted == JNI_TRUE);
+    if (gRunner == nullptr || gRunner->audioSystem == nullptr || gRunner->audioSystem->vtable == nullptr)
+        return;
+
+    if (gRunner->audioSystem->vtable->setHostMuted != nullptr) {
+        gRunner->audioSystem->vtable->setHostMuted(gRunner->audioSystem, gAudioMuted);
+    }
+}
+
+// Set per-game host volume in normalized linear scale [0.0f, 1.0f], persisted across game_change.
+JNIEXPORT void JNICALL JNI_FN(setAudioVolume)(MAYBE_UNUSED JNIEnv* env, MAYBE_UNUSED jclass cls, jfloat volume) {
+    float clamped = volume;
+    if (clamped < 0.0f) clamped = 0.0f;
+    if (clamped > 1.0f) clamped = 1.0f;
+    gHostAudioVolume = clamped;
+    if (gRunner == nullptr || gRunner->audioSystem == nullptr || gRunner->audioSystem->vtable == nullptr)
+        return;
+
+    if (gRunner->audioSystem->vtable->setHostVolume != nullptr) {
+        gRunner->audioSystem->vtable->setHostVolume(gRunner->audioSystem, gHostAudioVolume);
+    }
 }
 
 JNIEXPORT void JNICALL JNI_FN(stopRunner)(MAYBE_UNUSED JNIEnv* env, MAYBE_UNUSED jclass cls) {
@@ -1028,6 +1141,7 @@ JNIEXPORT void JNICALL JNI_FN(stopRunner)(MAYBE_UNUSED JNIEnv* env, MAYBE_UNUSED
     gGraphicsInitialized = false;
     gAudioInitialized = false;
     gAudioMuted = false;
+    gHostAudioVolume = 1.0f;
 
     free(gRootGameDir);
     gRootGameDir = nullptr;
