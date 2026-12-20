@@ -6,6 +6,8 @@ import android.graphics.Color
 import android.graphics.Typeface
 import android.graphics.drawable.GradientDrawable
 import android.os.Bundle
+import android.os.Handler
+import android.os.Looper
 import android.view.Gravity
 import android.view.KeyEvent
 import android.view.MotionEvent
@@ -31,6 +33,9 @@ import com.cyndyr.crossworlds.data.ProfileWidescreen
 import com.cyndyr.crossworlds.data.SaveManager
 import com.cyndyr.crossworlds.ui.AppearanceStore
 import net.perfectdreams.butterscotch.android.ButterscotchRenderController
+import java.text.SimpleDateFormat
+import java.util.Date
+import java.util.Locale
 import java.util.concurrent.Executors
 
 class GameRuntimeActivity : ComponentActivity() {
@@ -348,7 +353,7 @@ class GameRuntimeActivity : ComponentActivity() {
             minHeight = dp(48)
             isClickable = true
             isFocusable = true
-            background = GradientDrawable().apply {
+                        background = GradientDrawable().apply {
                 setColor(accentColor)
                 cornerRadius = dp(12).toFloat()
             }
@@ -698,7 +703,7 @@ class GameRuntimeActivity : ComponentActivity() {
             })
         }
         container.addView(rotLabel)
-        container.addView(rotSeek)
+                container.addView(rotSeek)
 
         val colorOptions = listOf(
             "Default (Theme/Global Accent)" to null,
@@ -1048,7 +1053,7 @@ class GameRuntimeActivity : ComponentActivity() {
             val scroll = android.widget.ScrollView(this).apply { addView(listContainer) }
             val dialogView = LinearLayout(this).apply {
                 orientation = LinearLayout.VERTICAL
-                addView(filterInput)
+                                addView(filterInput)
                 addView(scroll, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, dp(320)))
             }
             val dialog = AlertDialog.Builder(this)
@@ -1258,12 +1263,19 @@ class GameRuntimeActivity : ComponentActivity() {
     private fun dp(value: Int): Int = (value * resources.displayMetrics.density).toInt()
 
     private val hudHandler = Handler(Looper.getMainLooper())
+    private var hudUpdatesActive = false
+
     private val hudRunnable = object : Runnable {
         override fun run() {
-            if (!isFinishing && !isDestroyed && effectiveShowHud()) {
+            if (!hudUpdatesActive || isFinishing || isDestroyed) return
+
+            if (effectiveShowHud()) {
                 updateHudText()
             }
-            hudHandler.postDelayed(this, 1000L)
+
+            if (hudUpdatesActive && !isFinishing && !isDestroyed) {
+                hudHandler.postDelayed(this, 1000L)
+            }
         }
     }
 
@@ -1289,20 +1301,29 @@ class GameRuntimeActivity : ComponentActivity() {
     override fun onResume() {
         super.onResume()
         hideSystemUI()
+
+        hudUpdatesActive = true
+        hudHandler.removeCallbacks(hudRunnable)
         hudHandler.post(hudRunnable)
+
         if (!isPausedByMenu) {
             renderController?.resume()
         }
     }
 
     override fun onPause() {
+        hudUpdatesActive = false
         hudHandler.removeCallbacks(hudRunnable)
+
         virtualGamepad?.releaseAllInputs()
         renderController?.pause()
         super.onPause()
     }
 
     override fun onDestroy() {
+        hudUpdatesActive = false
+        hudHandler.removeCallbacks(hudRunnable)
+
         virtualGamepad?.releaseAllInputs()
         GameRuntimeInput.detach()
 
