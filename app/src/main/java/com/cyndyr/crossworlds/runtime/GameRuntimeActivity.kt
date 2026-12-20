@@ -1,6 +1,10 @@
 package com.cyndyr.crossworlds.runtime
 
 import android.app.AlertDialog
+import android.content.BroadcastReceiver
+import android.content.Context
+import android.content.Intent
+import android.content.IntentFilter
 import android.content.pm.ActivityInfo
 import android.graphics.Color
 import android.graphics.Typeface
@@ -8,6 +12,7 @@ import android.graphics.drawable.GradientDrawable
 import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
+import android.os.SystemClock
 import android.view.Gravity
 import android.view.KeyEvent
 import android.view.MotionEvent
@@ -36,6 +41,7 @@ import net.perfectdreams.butterscotch.android.ButterscotchRenderController
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
+import java.util.UUID
 import java.util.concurrent.Executors
 
 class GameRuntimeActivity : ComponentActivity() {
@@ -45,6 +51,10 @@ class GameRuntimeActivity : ComponentActivity() {
         const val EXTRA_GAME_TITLE = "extra_game_title"
         const val EXTRA_GAME_ENGINE = "extra_game_engine"
         const val EXTRA_GAME_CHAPTER_NUM = "extra_game_chapter_num"
+
+        private const val STATE_SESSION_STARTED_AT = "crossworlds_session_started_at"
+        private const val STATE_SESSION_STARTED_ELAPSED = "crossworlds_session_started_elapsed"
+        private const val STATE_SESSION_ID = "crossworlds_session_id"
     }
 
     private var renderController: ButterscotchRenderController? = null
@@ -63,15 +73,55 @@ class GameRuntimeActivity : ComponentActivity() {
     private var accentColor: Int = Color.parseColor("#A78BFA")
     private var hasPhysicalGamepad = false
     private var isPausedByMenu = false
+
+    // Wall-clock start is retained for the history display.
+    // Duration calculations use elapsedRealtime so clock changes cannot inflate playtime.
     private var sessionStartedAtMs: Long = 0L
+    private var sessionStartedElapsedRealtimeMs: Long = 0L
+    private var sessionId: String = ""
+
     private var lastFps: Int = 0
     private var lastFrameCount: Long = 0L
     private var surfaceWidth: Int = 0
     private var surfaceHeight: Int = 0
     private val stagingExecutor = Executors.newSingleThreadExecutor()
 
+    private val statsHandler = Handler(Looper.getMainLooper())
+    private var statsCheckpointActive = false
+
+    private val statsCheckpointRunnable = object : Runnable {
+        override fun run() {
+            if (!statsCheckpointActive || isFinishing || isDestroyed) return
+            checkpointSessionStats()
+            if (statsCheckpointActive && !isFinishing && !isDestroyed) {
+                statsHandler.postDelayed(this, 60_000L)
+            }
+        }
+    }
+
+    private var clockReceiverRegistered = false
+
+    private val clockChangeReceiver = object : BroadcastReceiver() {
+        override fun onReceive(context: Context?, intent: Intent?) {
+            if (intent?.action in CLOCK_CHANGE_ACTIONS) {
+                updateHudText()
+            }
+        }
+    }
+
+    private val CLOCK_CHANGE_ACTIONS = setOf(
+        Intent.ACTION_TIME_CHANGED,
+        Intent.ACTION_TIMEZONE_CHANGED,
+        Intent.ACTION_DATE_CHANGED
+    )
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+
+        sessionStartedAtMs = savedInstanceState?.getLong(STATE_SESSION_STARTED_AT) ?: 0L
+        sessionStartedElapsedRealtimeMs =
+            savedInstanceState?.getLong(STATE_SESSION_STARTED_ELAPSED) ?: 0L
+        sessionId = savedInstanceState?.getString(STATE_SESSION_ID).orEmpty()
 
         onBackPressedDispatcher.addCallback(this, object : OnBackPressedCallback(true) {
             override fun handleOnBackPressed() {
@@ -128,11 +178,16 @@ class GameRuntimeActivity : ComponentActivity() {
 
         ButterscotchRuntimeStatus.recordLaunchStart(gameTitle)
 
-        // Stage files off the main UI thread so large Deltarune chapters + mus/ never cause ANRs.
+        // Stage files off the main UI thread so large game folders never block the UI.
         stagingExecutor.execute {
-            // Automatic pre-launch backup if enabled in this game's profile and durable saves already exist
             if (activeGameProfile.autoBackupBeforeLaunch) {
-                SaveManager.createBackup(applicationContext, gameUri, gameTitle, reason = "pre-launch", isManual = false)
+                SaveManager.createBackup(
+                    applicationContext,
+                    gameUri,
+                    gameTitle,
+                    reason = "pre-launch",
+                    isManual = false
+                )
             }
 
             var lastUpdateMs = 0L
@@ -169,6 +224,13 @@ class GameRuntimeActivity : ComponentActivity() {
                 startGameView(staged)
             }
         }
+    }
+
+    override fun onSaveInstanceState(outState: Bundle) {
+        outState.putLong(STATE_SESSION_STARTED_AT, sessionStartedAtMs)
+        outState.putLong(STATE_SESSION_STARTED_ELAPSED, sessionStartedElapsedRealtimeMs)
+        outState.putString(STATE_SESSION_ID, sessionId)
+        super.onSaveInstanceState(outState)
     }
 
     private var stagingStatusText: TextView? = null
@@ -282,7 +344,7 @@ class GameRuntimeActivity : ComponentActivity() {
         info.exeEngineHint?.let { addRow("Detected hint", it) }
         info.exeSizeBytes?.takeIf { it > 0L }?.let { bytes ->
             val mb = bytes / (1024.0 * 1024.0)
-            addRow("File size", String.format(java.util.Locale.US, "%.2f MB", mb))
+            addRow("File size", String.format(Locale.US, "%.2f MB", mb))
         }
         if (info.hasStreamingAssets) addRow("StreamingAssets", "Present")
         addRow("Confidence", info.confidence.label)
@@ -310,7 +372,10 @@ class GameRuntimeActivity : ComponentActivity() {
             }
             setPadding(dp(14), dp(12), dp(14), dp(12))
         }
-        box.addView(notice, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply {
+        box.addView(notice, LinearLayout.LayoutParams(
+            LinearLayout.LayoutParams.MATCH_PARENT,
+            LinearLayout.LayoutParams.WRAP_CONTENT
+        ).apply {
             topMargin = dp(16)
         })
 
@@ -329,7 +394,13 @@ class GameRuntimeActivity : ComponentActivity() {
             }
             setOnClickListener {
                 stagingExecutor.execute {
-                    val res = SaveManager.createBackup(applicationContext, gameUri, gameTitle, reason = "inspector", isManual = true)
+                    val res = SaveManager.createBackup(
+                        applicationContext,
+                        gameUri,
+                        gameTitle,
+                        reason = "inspector",
+                        isManual = true
+                    )
                     runOnUiThread {
                         if (isFinishing || isDestroyed) return@runOnUiThread
                         val msg = when (res) {
@@ -341,7 +412,10 @@ class GameRuntimeActivity : ComponentActivity() {
                 }
             }
         }
-        box.addView(backupBtn, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, dp(48)).apply {
+        box.addView(backupBtn, LinearLayout.LayoutParams(
+            LinearLayout.LayoutParams.MATCH_PARENT,
+            dp(48)
+        ).apply {
             topMargin = dp(14)
         })
 
@@ -353,21 +427,23 @@ class GameRuntimeActivity : ComponentActivity() {
             minHeight = dp(48)
             isClickable = true
             isFocusable = true
-                        background = GradientDrawable().apply {
+            background = GradientDrawable().apply {
                 setColor(accentColor)
                 cornerRadius = dp(12).toFloat()
             }
             setOnClickListener { finish() }
         }
-        box.addView(backBtn, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, dp(48)).apply {
+        box.addView(backBtn, LinearLayout.LayoutParams(
+            LinearLayout.LayoutParams.MATCH_PARENT,
+            dp(48)
+        ).apply {
             topMargin = dp(10)
         })
 
         scroll.addView(box)
         setContentView(scroll)
     }
-
-    private fun resolveTargetOsType(dataPath: String, mode: ProfileOsSpoof): Int = when (mode) {
+        private fun resolveTargetOsType(dataPath: String, mode: ProfileOsSpoof): Int = when (mode) {
         ProfileOsSpoof.WINDOWS -> ButterscotchRenderController.OS_WINDOWS
         ProfileOsSpoof.ANDROID -> ButterscotchRenderController.OS_ANDROID
         ProfileOsSpoof.LINUX -> ButterscotchRenderController.OS_LINUX
@@ -399,9 +475,15 @@ class GameRuntimeActivity : ComponentActivity() {
         )
         renderController = controller
         GameRuntimeInput.attach(controller)
-        sessionStartedAtMs = System.currentTimeMillis()
 
-        // Apply saved Cheats / per-game profile runtime modifiers immediately
+        // Reuse the same session identity after Activity recreation.
+        if (sessionStartedAtMs <= 0L || sessionStartedElapsedRealtimeMs <= 0L || sessionId.isBlank()) {
+            sessionStartedAtMs = System.currentTimeMillis()
+            sessionStartedElapsedRealtimeMs = SystemClock.elapsedRealtime()
+            sessionId = UUID.randomUUID().toString()
+        }
+        startStatsCheckpoints()
+
         controller.gameSpeedMultiplier = cheatsStore.getGameSpeed()
         controller.applyFreeCamera(0f, 0f, cheatsStore.getCameraZoom())
         val (initW, initH) = currentSurfaceDimensions()
@@ -463,7 +545,6 @@ class GameRuntimeActivity : ComponentActivity() {
             )
         )
 
-        // Compact floating menu pill in top-right (48dp touch target)
         val pill = TextView(this).apply {
             text = "≡"
             textSize = 20f
@@ -487,9 +568,9 @@ class GameRuntimeActivity : ComponentActivity() {
             }
         )
 
-        // Optional live FPS / Frame HUD pill (top-left)
+        // Keep the HUD as a separate, non-interactive overlay above the native surface.
         val hud = TextView(this).apply {
-            text = "FPS --"
+            text = ""
             typeface = Typeface.MONOSPACE
             textSize = 11f
             setTextColor(Color.WHITE)
@@ -499,6 +580,9 @@ class GameRuntimeActivity : ComponentActivity() {
                 setColor(Color.argb(175, 14, 16, 21))
                 setStroke(dp(1), accentColor)
             }
+            isClickable = false
+            isFocusable = false
+            importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
             visibility = if (effectiveShowHud()) View.VISIBLE else View.GONE
         }
         hudBadge = hud
@@ -508,14 +592,16 @@ class GameRuntimeActivity : ComponentActivity() {
                 FrameLayout.LayoutParams.WRAP_CONTENT,
                 FrameLayout.LayoutParams.WRAP_CONTENT,
                 Gravity.TOP or Gravity.START
-            ).apply { setMargins(dp(14), dp(14), 0, 0) }
+            ).apply {
+                setMargins(dp(14), dp(14), 0, 0)
+            }
         )
+
         controller.onHudUpdate = { fps, fc ->
             lastFps = fps
             lastFrameCount = fc
         }
 
-        // Edit mode bottom toolbar (hidden until Edit Layout selected)
         val banner = buildEditBanner()
         editBanner = banner
         banner.visibility = View.GONE
@@ -529,8 +615,8 @@ class GameRuntimeActivity : ComponentActivity() {
         )
 
         setContentView(root)
+        updateHudText()
 
-        // Real physical Bluetooth/USB gamepad detection with auto-hide/restore
         GameRuntimeInput.registerDeviceListener(this) { connected, _ ->
             runOnUiThread {
                 hasPhysicalGamepad = connected
@@ -625,7 +711,9 @@ class GameRuntimeActivity : ComponentActivity() {
                 virtualGamepad?.let { vg ->
                     vg.editMode = false
                     val savedId = "custom_${gameUri.hashCode()}"
-                    controllerStore.saveCustomProfile(vg.profile.copy(id = savedId, name = "$gameTitle Custom"))
+                    controllerStore.saveCustomProfile(
+                        vg.profile.copy(id = savedId, name = "$gameTitle Custom")
+                    )
                     persistActiveControllerProfileId(savedId)
                 }
                 editBanner?.visibility = View.GONE
@@ -650,15 +738,15 @@ class GameRuntimeActivity : ComponentActivity() {
         }
 
         val scaleLabel = TextView(this).apply {
-            text = "Size: ${String.format(java.util.Locale.US, "%.2f×", element.scale)}"
+            text = "Size: ${String.format(Locale.US, "%.2f×", element.scale)}"
             textSize = 14f
         }
         val scaleSeek = SeekBar(this).apply {
-            max = 130 // 0.55..1.85
+            max = 130
             progress = ((element.scale - 0.55f) * 100f).toInt().coerceIn(0, 130)
             setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
                 override fun onProgressChanged(seekBar: SeekBar?, progress: Int, fromUser: Boolean) {
-                    scaleLabel.text = "Size: ${String.format(java.util.Locale.US, "%.2f×", 0.55f + progress / 100f)}"
+                    scaleLabel.text = "Size: ${String.format(Locale.US, "%.2f×", 0.55f + progress / 100f)}"
                 }
                 override fun onStartTrackingTouch(seekBar: SeekBar?) {}
                 override fun onStopTrackingTouch(seekBar: SeekBar?) {}
@@ -673,7 +761,7 @@ class GameRuntimeActivity : ComponentActivity() {
             setPadding(0, dp(10), 0, 0)
         }
         val opacitySeek = SeekBar(this).apply {
-            max = 85 // 15..100
+            max = 85
             progress = ((element.opacity * 100).toInt() - 15).coerceIn(0, 85)
             setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
                 override fun onProgressChanged(seekBar: SeekBar?, progress: Int, fromUser: Boolean) {
@@ -703,9 +791,8 @@ class GameRuntimeActivity : ComponentActivity() {
             })
         }
         container.addView(rotLabel)
-                container.addView(rotSeek)
-
-        val colorOptions = listOf(
+        container.addView(rotSeek)
+                val colorOptions = listOf(
             "Default (Theme/Global Accent)" to null,
             "Cyan (#00E5FF)" to "#00E5FF",
             "Green (#00E676)" to "#00E676",
@@ -810,15 +897,14 @@ class GameRuntimeActivity : ComponentActivity() {
         if (cheatsStore.isCheatsEnabled()) {
             actions.add("Cheats…" to { showCheatsMenu() })
         }
-        actions.add(
-            "Edit Button Layout (Drag)" to {
-                vg.visibility = View.VISIBLE
-                vg.editMode = true
-                editBanner?.visibility = View.VISIBLE
-            }
-        )
+        actions.add("Edit Button Layout (Drag)" to {
+            vg.visibility = View.VISIBLE
+            vg.editMode = true
+            editBanner?.visibility = View.VISIBLE
+        })
         actions.add("Choose Controller Preset" to { showPresetPicker() })
         actions.add("Turbo Speed (${vg.turboRateHz} Hz)" to { showTurboSpeedDialog() })
+
         val touchHidden = controllerStore.isForceHideTouch() || !activeGameProfile.touchControlsVisible
         actions.add(
             (if (touchHidden) "Show Touch Controls" else "Hide Touch Controls") to {
@@ -840,6 +926,7 @@ class GameRuntimeActivity : ComponentActivity() {
                 applyGamepadVisibility()
             }
         )
+
         val muted = renderController?.isAudioMuted() == true
         actions.add(
             (if (muted) "Audio: Muted (Tap to Unmute)" else "Audio: Active (Tap to Mute)") to {
@@ -850,26 +937,29 @@ class GameRuntimeActivity : ComponentActivity() {
         actions.add("Game Volume (${activeGameProfile.audioVolumePercent}%)" to { showVolumeDialog() })
         actions.add("Display Settings (Aspect / Orientation / HUD)" to { showQuickDisplayDialog() })
         actions.add("Runtime & Performance Info" to { showRuntimeInfoDialog() })
-        actions.add(
-            "Back Up Saves Now" to {
-                stagingExecutor.execute {
-                    val res = SaveManager.createBackup(applicationContext, gameUri, gameTitle, reason = "manual", isManual = true)
-                    runOnUiThread {
-                        val msg = when (res) {
-                            is com.cyndyr.crossworlds.data.SaveResult.Ok -> "Save backup created."
-                            is com.cyndyr.crossworlds.data.SaveResult.Err -> res.message
-                        }
-                        Toast.makeText(this, msg, Toast.LENGTH_SHORT).show()
+        actions.add("Back Up Saves Now" to {
+            stagingExecutor.execute {
+                val res = SaveManager.createBackup(
+                    applicationContext,
+                    gameUri,
+                    gameTitle,
+                    reason = "manual",
+                    isManual = true
+                )
+                runOnUiThread {
+                    if (isFinishing || isDestroyed) return@runOnUiThread
+                    val msg = when (res) {
+                        is com.cyndyr.crossworlds.data.SaveResult.Ok -> "Save backup created."
+                        is com.cyndyr.crossworlds.data.SaveResult.Err -> res.message
                     }
+                    Toast.makeText(this, msg, Toast.LENGTH_SHORT).show()
                 }
             }
-        )
-        actions.add(
-            "Save Backup & Return to Library" to {
-                Toast.makeText(this, "Backing up saves and exiting…", Toast.LENGTH_SHORT).show()
-                finish()
-            }
-        )
+        })
+        actions.add("Save Backup & Return to Library" to {
+            Toast.makeText(this, "Backing up saves and exiting…", Toast.LENGTH_SHORT).show()
+            finish()
+        })
 
         AlertDialog.Builder(this)
             .setTitle(gameTitle)
@@ -903,6 +993,7 @@ class GameRuntimeActivity : ComponentActivity() {
                         activeGameProfile = activeGameProfile.copy(fpsHudOverride = if (nextOn) 1 else 0)
                         GameProfileStore.save(this, gameUri, activeGameProfile)
                         hudBadge?.visibility = if (nextOn) View.VISIBLE else View.GONE
+                        updateHudText()
                     }
                 }
             }
@@ -927,9 +1018,7 @@ class GameRuntimeActivity : ComponentActivity() {
             setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
                 override fun onProgressChanged(seekBar: SeekBar?, progress: Int, fromUser: Boolean) {
                     label.text = "Volume: $progress%"
-                    if (fromUser) {
-                        renderController?.setAudioVolume(progress / 100f)
-                    }
+                    if (fromUser) renderController?.setAudioVolume(progress / 100f)
                 }
                 override fun onStartTrackingTouch(seekBar: SeekBar?) {}
                 override fun onStopTrackingTouch(seekBar: SeekBar?) {}
@@ -957,7 +1046,7 @@ class GameRuntimeActivity : ComponentActivity() {
 
     private fun showRuntimeInfoDialog() {
         val adapter = EngineRegistry.forEngine(currentEngine)
-        val elapsedMs = if (sessionStartedAtMs > 0L) System.currentTimeMillis() - sessionStartedAtMs else 0L
+        val elapsedMs = currentSessionDurationMs()
         val snap = ButterscotchRuntimeStatus.snapshot(this, attemptLoad = false)
         val audioStatus = when {
             !snap.audioInitialized -> "Failed / Unavailable (err=${snap.audioInitError})"
@@ -1019,6 +1108,7 @@ class GameRuntimeActivity : ComponentActivity() {
                             cheatsStore.setShowHud(next)
                         }
                         hudBadge?.visibility = if (next) View.VISIBLE else View.GONE
+                        updateHudText()
                     }
                     5 -> {
                         cheatsStore.resetGameplayModifiers()
@@ -1053,8 +1143,11 @@ class GameRuntimeActivity : ComponentActivity() {
             val scroll = android.widget.ScrollView(this).apply { addView(listContainer) }
             val dialogView = LinearLayout(this).apply {
                 orientation = LinearLayout.VERTICAL
-                                addView(filterInput)
-                addView(scroll, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, dp(320)))
+                addView(filterInput)
+                addView(scroll, LinearLayout.LayoutParams(
+                    LinearLayout.LayoutParams.MATCH_PARENT,
+                    dp(320)
+                ))
             }
             val dialog = AlertDialog.Builder(this)
                 .setTitle("Room Warp (${rooms.size} rooms)")
@@ -1065,7 +1158,9 @@ class GameRuntimeActivity : ComponentActivity() {
             fun renderList(query: String) {
                 listContainer.removeAllViews()
                 val q = query.trim().lowercase()
-                val matches = if (q.isEmpty()) rooms.take(120) else rooms.filter { it.second.lowercase().contains(q) }.take(120)
+                val matches = if (q.isEmpty()) rooms.take(120)
+                    else rooms.filter { it.second.lowercase().contains(q) }.take(120)
+
                 if (matches.isEmpty()) {
                     listContainer.addView(TextView(this).apply {
                         text = "No rooms match \"$query\""
@@ -1073,6 +1168,7 @@ class GameRuntimeActivity : ComponentActivity() {
                     })
                     return
                 }
+
                 matches.forEach { (idx, name) ->
                     listContainer.addView(TextView(this).apply {
                         text = "[$idx] $name"
@@ -1082,13 +1178,46 @@ class GameRuntimeActivity : ComponentActivity() {
                         setPadding(dp(16), dp(8), dp(16), dp(8))
                         setOnClickListener {
                             dialog.dismiss()
-                            if (cheatsStore.isAutoBackupBeforeCheat()) {
-                                stagingExecutor.execute {
-                                    SaveManager.createBackup(applicationContext, gameUri, gameTitle, reason = "pre-warp", isManual = false)
-                                }
+                            val warp = {
+                                renderController?.warpToRoom(idx)
+                                Toast.makeText(
+                                    this@GameRuntimeActivity,
+                                    "Warp request queued for $name.",
+                                    Toast.LENGTH_SHORT
+                                ).show()
                             }
-                            renderController?.warpToRoom(idx)
-                            Toast.makeText(this@GameRuntimeActivity, "Warped to $name", Toast.LENGTH_SHORT).show()
+
+                            if (cheatsStore.isAutoBackupBeforeCheat()) {
+                                Toast.makeText(
+                                    this@GameRuntimeActivity,
+                                    "Creating safety backup before warp…",
+                                    Toast.LENGTH_SHORT
+                                ).show()
+                                stagingExecutor.execute {
+                                    val backup = SaveManager.createBackup(
+                                        applicationContext,
+                                        gameUri,
+                                        gameTitle,
+                                        reason = "pre-warp",
+                                        isManual = false
+                                    )
+                                    runOnUiThread {
+                                        if (isFinishing || isDestroyed) return@runOnUiThread
+                                        when (backup) {
+                                            is com.cyndyr.crossworlds.data.SaveResult.Ok -> warp()
+                                            is com.cyndyr.crossworlds.data.SaveResult.Err -> {
+                                                Toast.makeText(
+                                                    this@GameRuntimeActivity,
+                                                    "Warp cancelled: backup failed. ${backup.message}",
+                                                    Toast.LENGTH_LONG
+                                                ).show()
+                                            }
+                                        }
+                                    }
+                                }
+                            } else {
+                                warp()
+                            }
                         }
                     })
                 }
@@ -1105,8 +1234,7 @@ class GameRuntimeActivity : ComponentActivity() {
             dialog.show()
         }
     }
-
-    private fun showGameSpeedDialog() {
+        private fun showGameSpeedDialog() {
         val current = cheatsStore.getGameSpeed()
         val container = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
@@ -1134,9 +1262,9 @@ class GameRuntimeActivity : ComponentActivity() {
             .setTitle("Game Speed")
             .setView(container)
             .setPositiveButton("Apply") { _, _ ->
-                val spd = 0.25f + bar.progress * 0.25f
-                cheatsStore.setGameSpeed(spd)
-                renderController?.gameSpeedMultiplier = spd
+                val speed = 0.25f + bar.progress * 0.25f
+                cheatsStore.setGameSpeed(speed)
+                renderController?.gameSpeedMultiplier = speed
             }
             .setNeutralButton("Reset 1.00×") { _, _ ->
                 cheatsStore.setGameSpeed(1.0f)
@@ -1155,14 +1283,16 @@ class GameRuntimeActivity : ComponentActivity() {
             .setSingleChoiceItems(labels, currentIdx) { dialog, idx ->
                 val chosen = modes[idx]
                 if (activeGameProfile.widescreenOverride != ProfileWidescreen.GLOBAL) {
-                    activeGameProfile = activeGameProfile.copy(widescreenOverride = chosen.toProfileOverride())
+                    activeGameProfile = activeGameProfile.copy(
+                        widescreenOverride = chosen.toProfileOverride()
+                    )
                     GameProfileStore.save(this, gameUri, activeGameProfile)
                 } else {
                     cheatsStore.setWidescreenMode(chosen)
                 }
-                val (w, h) = currentSurfaceDimensions()
+                val (width, height) = currentSurfaceDimensions()
                 renderController?.applyWidescreen(
-                    CheatsStore.resolveAspectRatio(chosen, w, h)
+                    CheatsStore.resolveAspectRatio(chosen, width, height)
                 )
                 dialog.dismiss()
             }
@@ -1198,9 +1328,9 @@ class GameRuntimeActivity : ComponentActivity() {
             .setTitle("Free Camera Zoom")
             .setView(container)
             .setPositiveButton("Apply") { _, _ ->
-                val zm = 0.5f + bar.progress * 0.1f
-                cheatsStore.setCameraZoom(zm)
-                renderController?.applyFreeCamera(0f, 0f, zm)
+                val zoom = 0.5f + bar.progress * 0.1f
+                cheatsStore.setCameraZoom(zoom)
+                renderController?.applyFreeCamera(0f, 0f, zoom)
             }
             .setNeutralButton("Reset 1.00×") { _, _ ->
                 cheatsStore.setCameraZoom(1.0f)
@@ -1236,7 +1366,7 @@ class GameRuntimeActivity : ComponentActivity() {
             setPadding(0, 0, 0, dp(8))
         }
         val bar = SeekBar(this).apply {
-            max = 26 // 4..30
+            max = 26
             progress = (current - 4).coerceIn(0, 26)
             setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
                 override fun onProgressChanged(seekBar: SeekBar?, progress: Int, fromUser: Boolean) {
@@ -1260,7 +1390,82 @@ class GameRuntimeActivity : ComponentActivity() {
             .show()
     }
 
-    private fun dp(value: Int): Int = (value * resources.displayMetrics.density).toInt()
+    private fun currentSessionDurationMs(): Long {
+        if (sessionStartedElapsedRealtimeMs <= 0L) return 0L
+        val elapsed = SystemClock.elapsedRealtime() - sessionStartedElapsedRealtimeMs
+        return elapsed.coerceAtLeast(0L)
+    }
+
+    private fun startStatsCheckpoints() {
+        statsCheckpointActive = true
+        statsHandler.removeCallbacks(statsCheckpointRunnable)
+        statsHandler.postDelayed(statsCheckpointRunnable, 60_000L)
+    }
+
+    private fun stopStatsCheckpoints() {
+        statsCheckpointActive = false
+        statsHandler.removeCallbacks(statsCheckpointRunnable)
+    }
+
+    /**
+     * Writes cumulative session duration using the same session ID each time.
+     * GameStatsStore can then add only the new duration since the last checkpoint.
+     */
+    private fun checkpointSessionStats() {
+        if (currentEngine != GameEngine.GAMEMAKER) return
+        if (gameUri.isBlank() || sessionStartedAtMs <= 0L || sessionId.isBlank()) return
+
+        val uriSnapshot = gameUri
+        val titleSnapshot = gameTitle
+        val startedSnapshot = sessionStartedAtMs
+        val durationSnapshot = currentSessionDurationMs()
+        val idSnapshot = sessionId
+
+        if (durationSnapshot <= 0L) return
+
+        stagingExecutor.execute {
+            GameStatsStore.recordSession(
+                context = applicationContext,
+                gameUri = uriSnapshot,
+                gameTitle = titleSnapshot,
+                startedAtMs = startedSnapshot,
+                durationMs = durationSnapshot,
+                sessionId = idSnapshot
+            )
+        }
+    }
+
+    private fun registerClockReceiver() {
+        if (clockReceiverRegistered) return
+
+        val filter = IntentFilter().apply {
+            addAction(Intent.ACTION_TIME_TICK)
+            addAction(Intent.ACTION_TIME_CHANGED)
+            addAction(Intent.ACTION_TIMEZONE_CHANGED)
+            addAction(Intent.ACTION_DATE_CHANGED)
+        }
+
+        if (android.os.Build.VERSION.SDK_INT >= 33) {
+            registerReceiver(clockChangeReceiver, filter, Context.RECEIVER_EXPORTED)
+        } else {
+            @Suppress("DEPRECATION")
+            registerReceiver(clockChangeReceiver, filter)
+        }
+        clockReceiverRegistered = true
+    }
+
+    private fun unregisterClockReceiver() {
+        if (!clockReceiverRegistered) return
+        try {
+            unregisterReceiver(clockChangeReceiver)
+        } catch (_: IllegalArgumentException) {
+            // Receiver was already unregistered by the platform.
+        }
+        clockReceiverRegistered = false
+    }
+
+    private fun dp(value: Int): Int =
+        (value * resources.displayMetrics.density).toInt()
 
     private val hudHandler = Handler(Looper.getMainLooper())
     private var hudUpdatesActive = false
@@ -1280,27 +1485,46 @@ class GameRuntimeActivity : ComponentActivity() {
     }
 
     private fun updateHudText() {
+        val badge = hudBadge ?: return
+
+        if (!effectiveShowHud()) {
+            badge.visibility = View.GONE
+            return
+        }
+
         val parts = mutableListOf<String>()
+
         if (cheatsStore.isHudShowFps()) {
-            parts.add("$lastFps FPS (#$lastFrameCount)")
+            parts.add("$lastFps FPS")
         }
+
+        if (cheatsStore.isHudShowFps() && lastFrameCount > 0L) {
+            parts.add("#$lastFrameCount")
+        }
+
         if (cheatsStore.isHudShowPlaytime() && sessionStartedAtMs > 0L) {
-            val elapsed = System.currentTimeMillis() - sessionStartedAtMs
-            parts.add(GameStatsStore.formatDuration(elapsed))
+            parts.add(GameStatsStore.formatDuration(currentSessionDurationMs()))
         }
+
         if (cheatsStore.isHudShowClock() && cheatsStore.isRealWorldClockEnabled()) {
-            val fmt = SimpleDateFormat(if (cheatsStore.isClock24Hour()) "HH:mm:ss" else "h:mm:ss a", Locale.US)
-            parts.add(fmt.format(Date()))
+            val pattern = if (cheatsStore.isClock24Hour()) "HH:mm" else "h:mm a"
+            val formatter = SimpleDateFormat(pattern, Locale.getDefault())
+            parts.add(formatter.format(Date()))
         }
+
         if (cheatsStore.isHudShowSpeed()) {
             parts.add(CheatsStore.formatSpeed(cheatsStore.getGameSpeed()))
         }
-        hudBadge?.text = if (parts.isNotEmpty()) parts.joinToString("  ·  ") else "HUD"
+
+        badge.text = parts.joinToString("  ·  ")
+        badge.visibility = if (parts.isNotEmpty()) View.VISIBLE else View.GONE
     }
 
     override fun onResume() {
         super.onResume()
         hideSystemUI()
+
+        registerClockReceiver()
 
         hudUpdatesActive = true
         hudHandler.removeCallbacks(hudRunnable)
@@ -1314,6 +1538,10 @@ class GameRuntimeActivity : ComponentActivity() {
     override fun onPause() {
         hudUpdatesActive = false
         hudHandler.removeCallbacks(hudRunnable)
+        unregisterClockReceiver()
+
+        // Checkpoint before the Activity becomes inactive.
+        checkpointSessionStats()
 
         virtualGamepad?.releaseAllInputs()
         renderController?.pause()
@@ -1323,6 +1551,10 @@ class GameRuntimeActivity : ComponentActivity() {
     override fun onDestroy() {
         hudUpdatesActive = false
         hudHandler.removeCallbacks(hudRunnable)
+        unregisterClockReceiver()
+
+        stopStatsCheckpoints()
+        checkpointSessionStats()
 
         virtualGamepad?.releaseAllInputs()
         GameRuntimeInput.detach()
@@ -1330,34 +1562,32 @@ class GameRuntimeActivity : ComponentActivity() {
         renderController?.shutdown()
         renderController = null
 
-        // Automatic post-clean-exit save, achievement backup, and real session playtime tracking
         val uriSnapshot = gameUri
         val titleSnapshot = gameTitle
-        val startedSnapshot = sessionStartedAtMs
-        val engineSnapshot = currentEngine
+
         if (uriSnapshot.isNotBlank()) {
             stagingExecutor.execute {
-                if (engineSnapshot == GameEngine.GAMEMAKER && startedSnapshot > 0L) {
-                    val durationMs = (System.currentTimeMillis() - startedSnapshot).coerceAtLeast(1000L)
-                    GameStatsStore.recordSession(
-                        context = applicationContext,
-                        gameUri = uriSnapshot,
-                        gameTitle = titleSnapshot,
-                        startedAtMs = startedSnapshot,
-                        durationMs = durationMs
-                    )
-                }
-                SaveManager.createBackup(applicationContext, uriSnapshot, titleSnapshot, reason = "post-exit", isManual = false)
+                SaveManager.createBackup(
+                    applicationContext,
+                    uriSnapshot,
+                    titleSnapshot,
+                    reason = "post-exit",
+                    isManual = false
+                )
+
                 if (com.cyndyr.crossworlds.data.AchievementsStore.isAutosaveEnabled(applicationContext)) {
-                    com.cyndyr.crossworlds.data.AchievementsStore.createBackupSnapshot(applicationContext, uriSnapshot, titleSnapshot)
+                    com.cyndyr.crossworlds.data.AchievementsStore.createBackupSnapshot(
+                        applicationContext,
+                        uriSnapshot,
+                        titleSnapshot
+                    )
                 }
             }
         }
+
         stagingExecutor.shutdown()
 
-        // Keep stagedResult.stagedDir cached for instant re-launches (never deletes durableSaveDir!).
         stagedResult = null
-
         super.onDestroy()
     }
 
