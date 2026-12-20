@@ -1,6 +1,8 @@
+
 package com.cyndyr.crossworlds.data
 
 import android.content.Context
+import android.util.AtomicFile
 import org.json.JSONArray
 import org.json.JSONObject
 import java.io.File
@@ -33,8 +35,15 @@ internal data class PlatformStatsSnapshot(
 )
 
 /**
- * Platform-level real playtime & launch history tracker stored atomically in
- * filesDir/stats/library_stats.json. Records only genuine runtime sessions.
+ * Platform-level playtime and launch history tracker.
+ *
+ * Data remains in:
+ * filesDir/stats/library_stats.json
+ *
+ * Existing statistics are preserved.
+ *
+ * Session checkpoints use a stable session ID and cumulative duration.
+ * Repeated writes for the same session add only the newly elapsed time.
  */
 internal object GameStatsStore {
 
@@ -42,8 +51,14 @@ internal object GameStatsStore {
     private val lock = Any()
 
     private fun statsFile(context: Context): File {
-        val dir = File(context.filesDir, "stats").apply { mkdirs() }
+        val dir = File(context.filesDir, "stats").apply {
+            mkdirs()
+        }
         return File(dir, "library_stats.json")
+    }
+
+    private fun atomicStatsFile(context: Context): AtomicFile {
+        return AtomicFile(statsFile(context))
     }
 
     private fun safeHash(uri: String): String =
@@ -52,49 +67,153 @@ internal object GameStatsStore {
             .take(8)
             .joinToString("") { "%02x".format(it) }
 
+    /**
+     * Records or updates a gameplay session.
+     *
+     * durationMs must be the cumulative duration for this session,
+     * not the duration since the previous checkpoint.
+     *
+     * Pass the same sessionId for every checkpoint belonging to
+     * one continuous gameplay session.
+     *
+     * Existing callers remain compatible because sessionId has
+     * a default value.
+     */
     fun recordSession(
         context: Context,
         gameUri: String,
         gameTitle: String,
         startedAtMs: Long,
-        durationMs: Long
+        durationMs: Long,
+        sessionId: String = "$gameUri:$startedAtMs"
     ) {
-        if (gameUri.isBlank() || durationMs < 0L) return
-        val safeDur = durationMs.coerceAtLeast(1000L)
+        if (
+            gameUri.isBlank() ||
+            sessionId.isBlank() ||
+            durationMs < 0L
+        ) {
+            return
+        }
+
+        val safeDuration = durationMs.coerceAtLeast(1000L)
+
         synchronized(lock) {
             val root = loadRaw(context)
-            val gamesObj = root.optJSONObject("games") ?: JSONObject().also { root.put("games", it) }
-            val key = safeHash(gameUri)
-            val existing = gamesObj.optJSONObject(key) ?: JSONObject()
+
+            val gamesObject = root.optJSONObject("games")
+                ?: JSONObject().also {
+                    root.put("games", it)
+                }
+
+            val history = root.optJSONArray("history")
+                ?: JSONArray()
+
+            var previousDuration = 0L
+            var alreadyRecorded = false
+
+            // Find an existing checkpoint for this session.
+            for (index in 0 until history.length()) {
+                val item = history.optJSONObject(index) ?: continue
+
+                if (item.optString("sessionId") == sessionId) {
+                    alreadyRecorded = true
+                    previousDuration = item.optLong("durationMs", 0L)
+                    break
+                }
+            }
+
+            // Only add time that has not already been recorded.
+            val additionalDuration =
+                (safeDuration - previousDuration).coerceAtLeast(0L)
+
+            val gameKey = safeHash(gameUri)
+            val existing = gamesObject.optJSONObject(gameKey)
+                ?: JSONObject()
+
             existing.put("uri", gameUri)
             existing.put("title", gameTitle)
-            existing.put("totalPlaytimeMs", existing.optLong("totalPlaytimeMs", 0L) + safeDur)
-            existing.put("launchCount", existing.optInt("launchCount", 0) + 1)
-            existing.put("lastPlayedMs", startedAtMs)
-            existing.put("lastSessionMs", safeDur)
-            gamesObj.put(key, existing)
 
-            val historyArr = root.optJSONArray("history") ?: JSONArray()
-            val newArr = JSONArray()
-            newArr.put(JSONObject().apply {
-                put("uri", gameUri)
-                put("title", gameTitle)
-                put("startedAtMs", startedAtMs)
-                put("durationMs", safeDur)
-            })
-            for (i in 0 until minOf(historyArr.length(), MAX_RECENT_SESSIONS - 1)) {
-                historyArr.optJSONObject(i)?.let { newArr.put(it) }
+            existing.put(
+                "totalPlaytimeMs",
+                existing.optLong("totalPlaytimeMs", 0L) +
+                    additionalDuration
+            )
+
+            // A checkpoint must not count as another launch.
+            if (!alreadyRecorded) {
+                existing.put(
+                    "launchCount",
+                    existing.optInt("launchCount", 0) + 1
+                )
             }
-            root.put("history", newArr)
+
+            existing.put(
+                "lastPlayedMs",
+                maxOf(
+                    existing.optLong("lastPlayedMs", 0L),
+                    startedAtMs
+                )
+            )
+
+            existing.put(
+                "lastSessionMs",
+                maxOf(previousDuration, safeDuration)
+            )
+
+            gamesObject.put(gameKey, existing)
+
+            // Put the updated session at the front of history.
+            val updatedHistory = JSONArray()
+
+            updatedHistory.put(
+                JSONObject().apply {
+                    put("sessionId", sessionId)
+                    put("uri", gameUri)
+                    put("title", gameTitle)
+                    put("startedAtMs", startedAtMs)
+                    put(
+                        "durationMs",
+                        maxOf(previousDuration, safeDuration)
+                    )
+                }
+            )
+
+            // Retain all other recent sessions without duplicating
+            // the session currently being updated.
+            for (index in 0 until history.length()) {
+                val item = history.optJSONObject(index) ?: continue
+
+                if (item.optString("sessionId") == sessionId) {
+                    continue
+                }
+
+                if (updatedHistory.length() >= MAX_RECENT_SESSIONS) {
+                    break
+                }
+
+                updatedHistory.put(item)
+            }
+
+            root.put("history", updatedHistory)
+
             saveRaw(context, root)
         }
     }
 
-    fun getGameStats(context: Context, gameUri: String): GameStats {
+    fun getGameStats(
+        context: Context,
+        gameUri: String
+    ): GameStats {
         synchronized(lock) {
             val root = loadRaw(context)
-            val obj = root.optJSONObject("games")?.optJSONObject(safeHash(gameUri))
-                ?: return GameStats(gameUri = gameUri, gameTitle = "")
+
+            val obj = root.optJSONObject("games")
+                ?.optJSONObject(safeHash(gameUri))
+                ?: return GameStats(
+                    gameUri = gameUri,
+                    gameTitle = ""
+                )
+
             return GameStats(
                 gameUri = obj.optString("uri", gameUri),
                 gameTitle = obj.optString("title", ""),
@@ -109,15 +228,22 @@ internal object GameStatsStore {
     fun snapshot(context: Context): PlatformStatsSnapshot {
         synchronized(lock) {
             val root = loadRaw(context)
-            val gamesObj = root.optJSONObject("games") ?: JSONObject()
+
+            val gamesObject = root.optJSONObject("games")
+                ?: JSONObject()
+
             val perGame = mutableListOf<GameStats>()
+
             var totalMs = 0L
             var totalLaunches = 0
-            val keys = gamesObj.keys()
+
+            val keys = gamesObject.keys()
+
             while (keys.hasNext()) {
-                val k = keys.next()
-                val obj = gamesObj.optJSONObject(k) ?: continue
-                val gs = GameStats(
+                val key = keys.next()
+                val obj = gamesObject.optJSONObject(key) ?: continue
+
+                val stats = GameStats(
                     gameUri = obj.optString("uri"),
                     gameTitle = obj.optString("title", "Game"),
                     totalPlaytimeMs = obj.optLong("totalPlaytimeMs", 0L),
@@ -125,16 +251,22 @@ internal object GameStatsStore {
                     lastPlayedMs = obj.optLong("lastPlayedMs", 0L),
                     lastSessionMs = obj.optLong("lastSessionMs", 0L)
                 )
-                totalMs += gs.totalPlaytimeMs
-                totalLaunches += gs.launchCount
-                perGame.add(gs)
+
+                totalMs += stats.totalPlaytimeMs
+                totalLaunches += stats.launchCount
+                perGame.add(stats)
             }
-            perGame.sortByDescending { it.totalPlaytimeMs }
+
+            perGame.sortByDescending {
+                it.totalPlaytimeMs
+            }
 
             val recent = mutableListOf<SessionRecord>()
-            val historyArr = root.optJSONArray("history") ?: JSONArray()
-            for (i in 0 until historyArr.length()) {
-                val obj = historyArr.optJSONObject(i) ?: continue
+            val history = root.optJSONArray("history") ?: JSONArray()
+
+            for (index in 0 until history.length()) {
+                val obj = history.optJSONObject(index) ?: continue
+
                 recent.add(
                     SessionRecord(
                         gameUri = obj.optString("uri"),
@@ -144,6 +276,7 @@ internal object GameStatsStore {
                     )
                 )
             }
+
             return PlatformStatsSnapshot(
                 totalPlaytimeMs = totalMs,
                 totalLaunches = totalLaunches,
@@ -154,37 +287,66 @@ internal object GameStatsStore {
     }
 
     fun formatDuration(ms: Long): String {
-        val totalSec = (ms / 1000L).coerceAtLeast(0L)
-        val hours = totalSec / 3600L
-        val mins = (totalSec % 3600L) / 60L
-        val secs = totalSec % 60L
+        val totalSeconds = (ms / 1000L).coerceAtLeast(0L)
+
+        val hours = totalSeconds / 3600L
+        val minutes = (totalSeconds % 3600L) / 60L
+        val seconds = totalSeconds % 60L
+
         return when {
-            hours > 0L -> "${hours}h ${mins}m"
-            mins > 0L -> "${mins}m ${secs}s"
-            else -> "${secs}s"
+            hours > 0L -> "${hours}h ${minutes}m"
+            minutes > 0L -> "${minutes}m ${seconds}s"
+            else -> "${seconds}s"
         }
     }
 
     fun formatTimestamp(ms: Long): String {
         if (ms <= 0L) return "Never"
-        return SimpleDateFormat("MMM d, yyyy · h:mm a", Locale.US).format(Date(ms))
+
+        return SimpleDateFormat(
+            "MMM d, yyyy · h:mm a",
+            Locale.US
+        ).format(Date(ms))
     }
 
     private fun loadRaw(context: Context): JSONObject {
-        val f = statsFile(context)
-        if (!f.exists()) return JSONObject()
+        val file = statsFile(context)
+
+        if (!file.exists()) {
+            return JSONObject()
+        }
+
         return try {
-            JSONObject(f.readText(Charsets.UTF_8))
+            JSONObject(file.readText(Charsets.UTF_8))
         } catch (_: Exception) {
             JSONObject()
         }
     }
 
-    private fun saveRaw(context: Context, obj: JSONObject) {
-        val target = statsFile(context)
-        val tmp = File(target.parentFile, "${target.name}.cw_tmp")
-        tmp.writeText(obj.toString(2), Charsets.UTF_8)
-        if (target.exists()) target.delete()
-        tmp.renameTo(target)
+    /**
+     * AtomicFile protects the previous valid statistics file if
+     * writing the replacement is interrupted.
+     */
+    private fun saveRaw(
+        context: Context,
+        obj: JSONObject
+    ) {
+        val atomicFile = atomicStatsFile(context)
+        var output: java.io.FileOutputStream? = null
+
+        try {
+            output = atomicFile.startWrite()
+
+            output.write(
+                obj.toString(2).toByteArray(Charsets.UTF_8)
+            )
+
+            atomicFile.finishWrite(output)
+            output = null
+        } catch (exception: Exception) {
+            if (output != null) {
+                atomicFile.failWrite(output)
+            }
+        }
     }
 }
