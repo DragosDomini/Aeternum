@@ -55,9 +55,8 @@ internal object GameRuntimeStaging {
     fun isDeltaruneTitle(title: String): Boolean =
         title.contains("deltarune", ignoreCase = true)
 
-    fun detectAvailableDeltaruneChapters(context: Context, treeUriString: String): Set<Int> {
+    fun detectAvailableDeltaruneChaptersFromCache(context: Context, treeUriString: String): Set<Int> {
         val found = mutableSetOf<Int>()
-        // Fast path: check cached staged directory first
         val stagedDir = stagedDirForGame(context, treeUriString)
         if (stagedDir.exists() && stagedDir.isDirectory) {
             stagedDir.listFiles()?.forEach { child ->
@@ -68,6 +67,11 @@ internal object GameRuntimeStaging {
                 if (hasData) found.add(chNum)
             }
         }
+        return found
+    }
+
+    fun detectAvailableDeltaruneChapters(context: Context, treeUriString: String): Set<Int> {
+        val found = detectAvailableDeltaruneChaptersFromCache(context, treeUriString).toMutableSet()
         if (found.isNotEmpty()) return found
 
         // Fallback: inspect top-level folder names via SAF tree cursor

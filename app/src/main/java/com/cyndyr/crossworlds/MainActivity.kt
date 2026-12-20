@@ -102,6 +102,7 @@ class MainActivity : ComponentActivity() {
 
     private val importedGames = mutableListOf<GameEntry>()
     private val validationCache = mutableMapOf<String, GameValidationInfo>()
+    private val deltaruneChaptersCache = mutableMapOf<String, Set<Int>>()
     private var pendingGameTitle = "GameMaker Game"
     private var pendingGameEngine = GameEngine.GAMEMAKER
     private var pendingAutoName = false
@@ -373,9 +374,20 @@ class MainActivity : ComponentActivity() {
     private fun inspectGameAsync(game: GameEntry, showRescanToast: Boolean = false) {
         ioExecutor.execute {
             val info = GameDataInspector.inspectEntry(applicationContext, game.uri, game.engine)
+            val chapters = if (
+                info.engine == GameEngine.GAMEMAKER ||
+                game.engine == GameEngine.GAMEMAKER ||
+                com.cyndyr.crossworlds.runtime.GameRuntimeStaging.isDeltaruneTitle(game.title) ||
+                com.cyndyr.crossworlds.runtime.GameRuntimeStaging.isDeltaruneTitle(info.detectedTitle.orEmpty())
+            ) {
+                com.cyndyr.crossworlds.runtime.GameRuntimeStaging.detectAvailableDeltaruneChapters(applicationContext, game.uri)
+            } else {
+                emptySet()
+            }
             runOnUiThread {
                 if (isFinishing || isDestroyed) return@runOnUiThread
                 validationCache[game.uri] = info
+                deltaruneChaptersCache[game.uri] = chapters
                 ButterscotchRuntimeStatus.recordValidation(game.title, info.status.isVerified, info.summary)
                 val idx = importedGames.indexOfFirst { it.uri == game.uri }
                 if (idx >= 0) {
@@ -454,6 +466,7 @@ class MainActivity : ComponentActivity() {
     private fun removeGame(game: GameEntry) {
         importedGames.remove(game)
         validationCache.remove(game.uri)
+        deltaruneChaptersCache.remove(game.uri)
         iconStore.removeGameIcon(game.uri)
         saveLibrary()
         buildInterface(animateIn = false)
@@ -510,11 +523,24 @@ class MainActivity : ComponentActivity() {
     }
 
     private fun buildDeltaruneChapterOptions(game: GameEntry, displayTitle: String): List<com.cyndyr.crossworlds.ui.DeltaruneChapterOption>? {
-        val available = com.cyndyr.crossworlds.runtime.GameRuntimeStaging.detectAvailableDeltaruneChapters(this, game.uri)
+        val cached = deltaruneChaptersCache[game.uri]
+        val available = cached ?: com.cyndyr.crossworlds.runtime.GameRuntimeStaging.detectAvailableDeltaruneChaptersFromCache(this, game.uri)
         val isDeltarune = com.cyndyr.crossworlds.runtime.GameRuntimeStaging.isDeltaruneTitle(displayTitle) ||
             com.cyndyr.crossworlds.runtime.GameRuntimeStaging.isDeltaruneTitle(game.title) ||
             available.isNotEmpty()
         if (!isDeltarune) return null
+        if (cached == null) {
+            ioExecutor.execute {
+                val detected = com.cyndyr.crossworlds.runtime.GameRuntimeStaging.detectAvailableDeltaruneChapters(applicationContext, game.uri)
+                runOnUiThread {
+                    if (isFinishing || isDestroyed) return@runOnUiThread
+                    val prev = deltaruneChaptersCache.put(game.uri, detected)
+                    if (prev == null && detected.isNotEmpty()) {
+                        buildInterface(animateIn = false)
+                    }
+                }
+            }
+        }
         return (1..5).map { ch ->
             com.cyndyr.crossworlds.ui.DeltaruneChapterOption(
                 number = ch,
@@ -880,6 +906,7 @@ class MainActivity : ComponentActivity() {
                         importedGames.clear()
                         importedGames.addAll(outcome.data.restoredGames)
                         validationCache.clear()
+                        deltaruneChaptersCache.clear()
                         saveLibrary()
                         buildInterface(animateIn = false)
                         inspectAllGames()

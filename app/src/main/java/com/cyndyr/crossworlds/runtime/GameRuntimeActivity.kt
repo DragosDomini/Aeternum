@@ -1,7 +1,7 @@
 package com.cyndyr.crossworlds.runtime
 
-import android.app.Activity
 import android.app.AlertDialog
+import android.content.pm.ActivityInfo
 import android.graphics.Color
 import android.graphics.Typeface
 import android.graphics.drawable.GradientDrawable
@@ -18,19 +18,21 @@ import android.widget.ProgressBar
 import android.widget.SeekBar
 import android.widget.TextView
 import android.widget.Toast
-import android.content.pm.ActivityInfo
+import androidx.activity.ComponentActivity
+import androidx.activity.OnBackPressedCallback
 import com.cyndyr.crossworlds.data.GameEngine
 import com.cyndyr.crossworlds.data.GameProfile
 import com.cyndyr.crossworlds.data.GameProfileStore
 import com.cyndyr.crossworlds.data.GameStatsStore
 import com.cyndyr.crossworlds.data.ProfileOrientation
+import com.cyndyr.crossworlds.data.ProfileRuntimeMode
 import com.cyndyr.crossworlds.data.ProfileWidescreen
 import com.cyndyr.crossworlds.data.SaveManager
 import com.cyndyr.crossworlds.ui.AppearanceStore
 import net.perfectdreams.butterscotch.android.ButterscotchRenderController
 import java.util.concurrent.Executors
 
-class GameRuntimeActivity : Activity() {
+class GameRuntimeActivity : ComponentActivity() {
 
     companion object {
         const val EXTRA_GAME_URI = "extra_game_uri"
@@ -58,10 +60,24 @@ class GameRuntimeActivity : Activity() {
     private var sessionStartedAtMs: Long = 0L
     private var lastFps: Int = 0
     private var lastFrameCount: Long = 0L
+    private var surfaceWidth: Int = 0
+    private var surfaceHeight: Int = 0
     private val stagingExecutor = Executors.newSingleThreadExecutor()
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+
+        onBackPressedDispatcher.addCallback(this, object : OnBackPressedCallback(true) {
+            override fun handleOnBackPressed() {
+                if (virtualGamepad?.editMode == true) {
+                    virtualGamepad?.editMode = false
+                    editBanner?.visibility = View.GONE
+                    applyGamepadVisibility()
+                } else {
+                    finish()
+                }
+            }
+        })
 
         window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
         hideSystemUI()
@@ -86,7 +102,10 @@ class GameRuntimeActivity : Activity() {
 
         showStagingProgressView("Preparing $gameTitle…")
 
-        if (engine == GameEngine.UNITY || engine == GameEngine.WINDOWS_EXE) {
+        if (engine == GameEngine.UNITY ||
+            engine == GameEngine.WINDOWS_EXE ||
+            activeGameProfile.runtimeMode == ProfileRuntimeMode.INSPECTOR_ONLY
+        ) {
             stagingExecutor.execute {
                 val adapter = EngineRegistry.forEngine(engine)
                 val info = adapter.validate(applicationContext, gameUri)
@@ -188,7 +207,11 @@ class GameRuntimeActivity : Activity() {
         }
 
         val badge = TextView(this).apply {
-            text = if (engine == GameEngine.UNITY) "UNITY BUILD INSPECTOR" else "WINDOWS PE EXECUTABLE"
+            text = when (engine) {
+                GameEngine.UNITY -> "UNITY BUILD INSPECTOR"
+                GameEngine.WINDOWS_EXE -> "WINDOWS PE EXECUTABLE"
+                else -> "GAMEMAKER BUILD INSPECTOR"
+            }
             setTextColor(accentColor)
             textSize = 11f
             letterSpacing = 0.08f
@@ -266,10 +289,10 @@ class GameRuntimeActivity : Activity() {
         box.addView(card)
 
         val notice = TextView(this).apply {
-            text = if (engine == GameEngine.UNITY) {
-                getString(com.cyndyr.crossworlds.R.string.detail_launch_unity_unavailable)
-            } else {
-                getString(com.cyndyr.crossworlds.R.string.detail_launch_exe_unavailable)
+            text = when (engine) {
+                GameEngine.UNITY -> getString(com.cyndyr.crossworlds.R.string.detail_launch_unity_unavailable)
+                GameEngine.WINDOWS_EXE -> getString(com.cyndyr.crossworlds.R.string.detail_launch_exe_unavailable)
+                else -> getString(com.cyndyr.crossworlds.R.string.detail_launch_gm_unavailable)
             }
             setTextColor(Color.rgb(206, 212, 224))
             textSize = 13f
@@ -359,15 +382,17 @@ class GameRuntimeActivity : Activity() {
         // Apply saved Cheats / per-game profile runtime modifiers immediately
         controller.gameSpeedMultiplier = cheatsStore.getGameSpeed()
         controller.applyFreeCamera(0f, 0f, cheatsStore.getCameraZoom())
-        val dm = resources.displayMetrics
+        val (initW, initH) = currentSurfaceDimensions()
         controller.applyWidescreen(
-            CheatsStore.resolveAspectRatio(effectiveWidescreenMode(), dm.widthPixels, dm.heightPixels)
+            CheatsStore.resolveAspectRatio(effectiveWidescreenMode(), initW, initH)
         )
 
         val surfaceView = GameRuntimeSurfaceView(
             context = this,
             onSurfaceReady = { surface -> controller.surfaceAvailable(surface) },
             onSurfaceChanged = { _, width, height ->
+                surfaceWidth = width
+                surfaceHeight = height
                 controller.surfaceSizeChanged(width, height)
                 controller.applyWidescreen(
                     CheatsStore.resolveAspectRatio(effectiveWidescreenMode(), width, height)
@@ -397,9 +422,11 @@ class GameRuntimeActivity : Activity() {
             onKeyDown = { code -> renderController?.keyDown(code) },
             onKeyUp = { code -> renderController?.keyUp(code) },
             onLayoutEdited = { updated ->
+                val savedId = "custom_${gameUri.hashCode()}"
                 controllerStore.saveCustomProfile(
-                    updated.copy(id = "custom_${gameUri.hashCode()}", name = "$gameTitle Custom")
+                    updated.copy(id = savedId, name = "$gameTitle Custom")
                 )
+                persistActiveControllerProfileId(savedId)
             }
         ).apply {
             profile = activeProfile
@@ -510,6 +537,26 @@ class GameRuntimeActivity : Activity() {
         }
     }
 
+    private fun currentSurfaceDimensions(): Pair<Int, Int> {
+        if (surfaceWidth > 0 && surfaceHeight > 0) return surfaceWidth to surfaceHeight
+        val dm = resources.displayMetrics
+        return dm.widthPixels to dm.heightPixels
+    }
+
+    private fun WidescreenMode.toProfileOverride(): ProfileWidescreen = when (this) {
+        WidescreenMode.OFF -> ProfileWidescreen.OFF
+        WidescreenMode.RATIO_16_9 -> ProfileWidescreen.RATIO_16_9
+        WidescreenMode.MATCH_SCREEN -> ProfileWidescreen.MATCH_SCREEN
+    }
+
+    private fun persistActiveControllerProfileId(profileId: String) {
+        controllerStore.assignProfileToGame(gameUri, profileId)
+        if (activeGameProfile.controllerProfileId != profileId) {
+            activeGameProfile = activeGameProfile.copy(controllerProfileId = profileId)
+            GameProfileStore.save(this, gameUri, activeGameProfile)
+        }
+    }
+
     private fun effectiveWidescreenMode(): WidescreenMode = when (activeGameProfile.widescreenOverride) {
         ProfileWidescreen.GLOBAL -> cheatsStore.getWidescreenMode()
         ProfileWidescreen.OFF -> WidescreenMode.OFF
@@ -561,7 +608,7 @@ class GameRuntimeActivity : Activity() {
                     vg.editMode = false
                     val savedId = "custom_${gameUri.hashCode()}"
                     controllerStore.saveCustomProfile(vg.profile.copy(id = savedId, name = "$gameTitle Custom"))
-                    controllerStore.assignProfileToGame(gameUri, savedId)
+                    persistActiveControllerProfileId(savedId)
                 }
                 editBanner?.visibility = View.GONE
                 applyGamepadVisibility()
@@ -677,6 +724,7 @@ class GameRuntimeActivity : Activity() {
                 vg.profile = vg.profile.copy(elements = updatedList)
                 val savedId = "custom_${gameUri.hashCode()}"
                 controllerStore.saveCustomProfile(vg.profile.copy(id = savedId, name = "$gameTitle Custom"))
+                persistActiveControllerProfileId(savedId)
             }
             .setNegativeButton("Cancel", null)
             .show()
@@ -703,9 +751,18 @@ class GameRuntimeActivity : Activity() {
         )
         actions.add("Choose Controller Preset" to { showPresetPicker() })
         actions.add("Turbo Speed (${vg.turboRateHz} Hz)" to { showTurboSpeedDialog() })
+        val touchHidden = controllerStore.isForceHideTouch() || !activeGameProfile.touchControlsVisible
         actions.add(
-            (if (controllerStore.isForceHideTouch()) "Show Touch Controls" else "Hide Touch Controls") to {
-                controllerStore.setForceHideTouch(!controllerStore.isForceHideTouch())
+            (if (touchHidden) "Show Touch Controls" else "Hide Touch Controls") to {
+                if (touchHidden) {
+                    if (!activeGameProfile.touchControlsVisible) {
+                        activeGameProfile = activeGameProfile.copy(touchControlsVisible = true)
+                        GameProfileStore.save(this, gameUri, activeGameProfile)
+                    }
+                    controllerStore.setForceHideTouch(false)
+                } else {
+                    controllerStore.setForceHideTouch(true)
+                }
                 applyGamepadVisibility()
             }
         )
@@ -805,10 +862,10 @@ class GameRuntimeActivity : Activity() {
     }
 
     private fun showCheatsMenu() {
-        val ws = cheatsStore.getWidescreenMode()
+        val ws = effectiveWidescreenMode()
         val spd = CheatsStore.formatSpeed(cheatsStore.getGameSpeed())
         val zoom = CheatsStore.formatZoom(cheatsStore.getCameraZoom())
-        val hudLabel = if (cheatsStore.isShowHud()) "ON" else "OFF"
+        val hudLabel = if (effectiveShowHud()) "ON" else "OFF"
         val items = arrayOf(
             "Room Warp…",
             "Game Speed ($spd)",
@@ -826,12 +883,21 @@ class GameRuntimeActivity : Activity() {
                     2 -> showWidescreenDialog()
                     3 -> showCameraZoomDialog()
                     4 -> {
-                        val next = !cheatsStore.isShowHud()
-                        cheatsStore.setShowHud(next)
+                        val next = !effectiveShowHud()
+                        if (activeGameProfile.fpsHudOverride != -1) {
+                            activeGameProfile = activeGameProfile.copy(fpsHudOverride = if (next) 1 else 0)
+                            GameProfileStore.save(this, gameUri, activeGameProfile)
+                        } else {
+                            cheatsStore.setShowHud(next)
+                        }
                         hudBadge?.visibility = if (next) View.VISIBLE else View.GONE
                     }
                     5 -> {
                         cheatsStore.resetGameplayModifiers()
+                        if (activeGameProfile.widescreenOverride != ProfileWidescreen.GLOBAL) {
+                            activeGameProfile = activeGameProfile.copy(widescreenOverride = ProfileWidescreen.GLOBAL)
+                            GameProfileStore.save(this, gameUri, activeGameProfile)
+                        }
                         renderController?.gameSpeedMultiplier = 1.0f
                         renderController?.applyFreeCamera(0f, 0f, 1.0f)
                         renderController?.applyWidescreen(0f)
@@ -955,15 +1021,20 @@ class GameRuntimeActivity : Activity() {
     private fun showWidescreenDialog() {
         val modes = WidescreenMode.entries
         val labels = modes.map { it.label }.toTypedArray()
-        val currentIdx = modes.indexOf(cheatsStore.getWidescreenMode()).coerceAtLeast(0)
+        val currentIdx = modes.indexOf(effectiveWidescreenMode()).coerceAtLeast(0)
         AlertDialog.Builder(this)
             .setTitle("Widescreen Hack")
             .setSingleChoiceItems(labels, currentIdx) { dialog, idx ->
                 val chosen = modes[idx]
-                cheatsStore.setWidescreenMode(chosen)
-                val dm = resources.displayMetrics
+                if (activeGameProfile.widescreenOverride != ProfileWidescreen.GLOBAL) {
+                    activeGameProfile = activeGameProfile.copy(widescreenOverride = chosen.toProfileOverride())
+                    GameProfileStore.save(this, gameUri, activeGameProfile)
+                } else {
+                    cheatsStore.setWidescreenMode(chosen)
+                }
+                val (w, h) = currentSurfaceDimensions()
                 renderController?.applyWidescreen(
-                    CheatsStore.resolveAspectRatio(chosen, dm.widthPixels, dm.heightPixels)
+                    CheatsStore.resolveAspectRatio(chosen, w, h)
                 )
                 dialog.dismiss()
             }
@@ -1018,7 +1089,7 @@ class GameRuntimeActivity : Activity() {
             .setTitle("Controller Layout Preset")
             .setItems(names) { _, idx ->
                 val chosen = profiles[idx]
-                controllerStore.assignProfileToGame(gameUri, chosen.id)
+                persistActiveControllerProfileId(chosen.id)
                 virtualGamepad?.profile = chosen
                 Toast.makeText(this, "Applied: ${chosen.name}", Toast.LENGTH_SHORT).show()
             }
@@ -1120,16 +1191,6 @@ class GameRuntimeActivity : Activity() {
     }
 
     override fun onKeyDown(keyCode: Int, event: KeyEvent): Boolean {
-        if (keyCode == KeyEvent.KEYCODE_BACK) {
-            if (virtualGamepad?.editMode == true) {
-                virtualGamepad?.editMode = false
-                editBanner?.visibility = View.GONE
-                applyGamepadVisibility()
-                return true
-            }
-            finish()
-            return true
-        }
         return GameRuntimeInput.handleKeyEvent(event) || super.onKeyDown(keyCode, event)
     }
 

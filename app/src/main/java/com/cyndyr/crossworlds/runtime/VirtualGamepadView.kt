@@ -309,6 +309,7 @@ internal class VirtualGamepadView(
                     }
                     setPointerKeys(pointerId, emptySet())
                     invalidate()
+                    if (action == MotionEvent.ACTION_UP) performClick()
                     return true
                 }
                 return false
@@ -316,6 +317,8 @@ internal class VirtualGamepadView(
         }
         return false
     }
+
+    override fun performClick(): Boolean = super.performClick()
 
     private fun handleEditTouch(event: MotionEvent, w: Float, h: Float): Boolean {
         val x = event.x

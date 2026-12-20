@@ -544,7 +544,7 @@ internal class SteamGridDbDialog(
                 typeface = fonts.bodyMedium
                 setTextSize(TypedValue.COMPLEX_UNIT_SP, 12.5f)
                 gravity = Gravity.CENTER
-                minHeight = 40.dp(activity)
+                minHeight = 48.dp(activity)
                 setPadding(12.dp(activity), 6.dp(activity), 12.dp(activity), 6.dp(activity))
                 isClickable = true
                 isFocusable = true

@@ -33,6 +33,7 @@ static char* gCurrentDataWinPath = nullptr;
 static char* gSavesPath = nullptr;
 static char gLastError[512] = "";
 static bool gAudioInitialized = false;
+static bool gAudioMuted = false;
 static bool gGraphicsInitialized = false;
 static YoYoOperatingSystem gReportedOs = OS_WINDOWS;
 
@@ -523,6 +524,9 @@ static bool startRunnerFromPath(const char* dataWinPath, const char* savesPath, 
     gReportedOs = jOsType;
 
     gRunner = runner;
+    if (gAudioMuted && runner->audioSystem != nullptr) {
+        runner->audioSystem->vtable->suspend(runner->audioSystem);
+    }
     LOGI("Runner started OK");
     return true;
 }
@@ -553,6 +557,7 @@ JNIEXPORT jboolean JNICALL JNI_FN(startRunner)(JNIEnv* env, MAYBE_UNUSED jclass 
     setLastError(nullptr);
     gGraphicsInitialized = false;
     gAudioInitialized = false;
+    gAudioMuted = false;
     const char* dataWinPath = (*env)->GetStringUTFChars(env, jDataWinPath, nullptr);
     const char* savesPath   = (*env)->GetStringUTFChars(env, jSavesPath,   nullptr);
     char** gameArgs = nullptr;
@@ -994,17 +999,19 @@ JNIEXPORT jint JNICALL JNI_FN(stepAndDraw)(MAYBE_UNUSED JNIEnv* env, MAYBE_UNUSE
     return shouldSwap ? BUTTERSCOTCH_DROID_CONTINUE : BUTTERSCOTCH_DROID_CONTINUE_NO_SWAP;
 }
 
-// Suspend the audio backend without tearing the runner down (the app was backgrounded).
+// Suspend the audio backend without tearing the runner down (the app was backgrounded or muted).
 // The miniaudio device mixes on its own thread, so just parking the render loop wouldn't silence it; we have to stop the device
 JNIEXPORT void JNICALL JNI_FN(suspendAudio)(MAYBE_UNUSED JNIEnv* env, MAYBE_UNUSED jclass cls) {
+    gAudioMuted = true;
     if (gRunner == nullptr || gRunner->audioSystem == nullptr)
         return;
 
     gRunner->audioSystem->vtable->suspend(gRunner->audioSystem);
 }
 
-// Resume the audio backend after a suspendAudio (the app came back to the foreground)
+// Resume the audio backend after a suspendAudio (the app came back to the foreground or was unmuted)
 JNIEXPORT void JNICALL JNI_FN(resumeAudio)(MAYBE_UNUSED JNIEnv* env, MAYBE_UNUSED jclass cls) {
+    gAudioMuted = false;
     if (gRunner == nullptr || gRunner->audioSystem == nullptr)
         return;
 
@@ -1020,6 +1027,7 @@ JNIEXPORT void JNICALL JNI_FN(stopRunner)(MAYBE_UNUSED JNIEnv* env, MAYBE_UNUSED
     teardownRunner();
     gGraphicsInitialized = false;
     gAudioInitialized = false;
+    gAudioMuted = false;
 
     free(gRootGameDir);
     gRootGameDir = nullptr;

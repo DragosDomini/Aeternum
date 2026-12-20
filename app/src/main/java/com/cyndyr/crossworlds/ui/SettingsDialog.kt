@@ -6,6 +6,8 @@ import android.content.res.ColorStateList
 import android.graphics.Canvas
 import android.graphics.Color
 import android.graphics.Paint
+import android.graphics.PorterDuff
+import android.graphics.PorterDuffColorFilter
 import android.graphics.drawable.ColorDrawable
 import android.graphics.drawable.GradientDrawable
 import android.text.SpannableStringBuilder
@@ -604,21 +606,26 @@ internal class SettingsDialog(
             }
         )
 
-        // --- Dropdown 3: SteamGridDB ---
+        // --- Dropdown 3: SteamGridDB & GitHub Projects API ---
+        val ghStore = ApiKeyStore(context)
+        var hasGhToken = ghStore.hasGitHubToken()
         val apiSummary = TextView(context).apply {
-            text = context.getString(
-                if (hasApiKey) R.string.settings_summary_key_saved else R.string.settings_summary_key_missing
-            )
             typeface = fonts.bodyRegular
             setTextSize(TypedValue.COMPLEX_UNIT_SP, 11.5f)
-            setTextColor(
-                ContextCompat.getColor(
-                    context,
-                    if (hasApiKey) R.color.cw_emerald else R.color.cw_ink_secondary
-                )
-            )
             setPadding(0, 2.dp(context), 0, 0)
         }
+        fun refreshDefaultApiSummary() {
+            val sgdbText = if (hasApiKey) "SGDB key saved" else "SGDB no key"
+            val ghText = if (hasGhToken) "GitHub token" else "GitHub public"
+            apiSummary.text = "$sgdbText · $ghText"
+            apiSummary.setTextColor(
+                ContextCompat.getColor(
+                    context,
+                    if (hasApiKey || hasGhToken) R.color.cw_emerald else R.color.cw_ink_secondary
+                )
+            )
+        }
+        refreshDefaultApiSummary()
         val apiBody = LinearLayout(context).apply {
             orientation = LinearLayout.VERTICAL
             setPadding(12.dp(context), 10.dp(context), 12.dp(context), 12.dp(context))
@@ -764,9 +771,6 @@ internal class SettingsDialog(
                 bottomMargin = 12.dp(context)
             }
         )
-
-        val ghStore = ApiKeyStore(context)
-        val hasGhToken = ghStore.hasGitHubToken()
         apiBody.addView(
             TextView(context).apply {
                 text = "GitHub Projects API"
@@ -870,11 +874,15 @@ internal class SettingsDialog(
             val raw = ghTokenInput.text?.toString().orEmpty().trim()
             if (raw.isEmpty()) {
                 ghStore.clearGitHubToken()
+                hasGhToken = false
                 ghTokenHint.text = "Token cleared · Public REST checks remain available."
                 ghTokenHint.setTextColor(inkSecondary)
+                refreshDefaultApiSummary()
             } else if (ghStore.saveGitHubToken(raw)) {
+                hasGhToken = true
                 ghTokenHint.text = "Token saved (encrypted) · Tests REST, repo & Projects v2 GraphQL."
                 ghTokenHint.setTextColor(ContextCompat.getColor(context, R.color.cw_emerald))
+                refreshDefaultApiSummary()
             } else {
                 ghTokenHint.text = "Could not encrypt token on this device."
                 ghTokenHint.setTextColor(ContextCompat.getColor(context, R.color.cw_danger))
@@ -882,11 +890,13 @@ internal class SettingsDialog(
         }
         ghClearBtn.setOnClickListener {
             ghStore.clearGitHubToken()
+            hasGhToken = false
             ghTokenInput.setText("")
             ghTokenHint.text = "Token cleared · Public REST checks remain available."
             ghTokenHint.setTextColor(inkSecondary)
             ghCheckStatus.text = "Ready to check api.github.com (unauthenticated)."
             ghCheckStatus.setTextColor(inkMuted)
+            refreshDefaultApiSummary()
         }
         checkGhBtn.setOnClickListener {
             val tokenToUse = ghTokenInput.text?.toString()?.trim().orEmpty().ifEmpty { ghStore.getGitHubToken() }
@@ -930,20 +940,29 @@ internal class SettingsDialog(
                             }
                             ghCheckStatus.text = lines.joinToString("\n")
                             val allGood = res.repoReachable && (tokenToUse.isEmpty() || res.projectsV2Ready)
-                            ghCheckStatus.setTextColor(
-                                ContextCompat.getColor(
-                                    context,
-                                    if (allGood) R.color.cw_emerald else R.color.cw_amber
-                                )
+                            val statusColor = ContextCompat.getColor(
+                                context,
+                                if (allGood) R.color.cw_emerald else R.color.cw_amber
                             )
+                            ghCheckStatus.setTextColor(statusColor)
+                            apiSummary.text = if (allGood) {
+                                "GitHub online (${res.elapsedMs} ms)"
+                            } else {
+                                "GitHub partial (${res.elapsedMs} ms)"
+                            }
+                            apiSummary.setTextColor(statusColor)
                         }
                         is GitHubCheckResult.HttpError -> {
                             ghCheckStatus.text = "HTTP ${res.code} (${res.elapsedMs} ms) · ${res.message}"
                             ghCheckStatus.setTextColor(ContextCompat.getColor(context, R.color.cw_danger))
+                            apiSummary.text = "GitHub HTTP ${res.code}"
+                            apiSummary.setTextColor(ContextCompat.getColor(context, R.color.cw_danger))
                         }
                         is GitHubCheckResult.NetworkError -> {
                             ghCheckStatus.text = "Network error (${res.elapsedMs} ms) · ${res.message}"
                             ghCheckStatus.setTextColor(ContextCompat.getColor(context, R.color.cw_danger))
+                            apiSummary.text = "GitHub offline"
+                            apiSummary.setTextColor(ContextCompat.getColor(context, R.color.cw_danger))
                         }
                     }
                 }
@@ -2118,7 +2137,10 @@ internal class SettingsDialog(
             setPadding(8.dp(context), 12.dp(context), 8.dp(context), 4.dp(context))
             alpha = 0.85f
         }
-        val girView = GirEasterEggView(context).apply {
+        val girView = ImageView(context).apply {
+            setImageResource(R.drawable.gir_dog_easter_egg)
+            scaleType = ImageView.ScaleType.FIT_CENTER
+            adjustViewBounds = true
             contentDescription = "Tiny G.I.R. robot easter egg. Tap to toggle duty mode."
             isClickable = true
             isFocusable = true
@@ -2131,10 +2153,11 @@ internal class SettingsDialog(
             setPadding(10.dp(context), 6.dp(context), 10.dp(context), 6.dp(context))
             background = SurfaceStyle.rounded(context, bg, border, 1f, radiusDp = 10f)
         }
+        val dutyTint = PorterDuffColorFilter(Color.argb(95, 255, 42, 64), PorterDuff.Mode.SRC_ATOP)
         girView.setOnClickListener {
             girTapCount++
             val enteringDuty = (girTapCount % 3 == 0)
-            girView.dutyMode = enteringDuty
+            girView.colorFilter = if (enteringDuty) dutyTint else null
             girView.animate()
                 .scaleX(1.18f).scaleY(0.88f)
                 .setDuration(90L)
@@ -2153,7 +2176,7 @@ internal class SettingsDialog(
             )
             girRow.alpha = 1f
         }
-        girRow.addView(girView, LinearLayout.LayoutParams(56.dp(context), 56.dp(context)))
+        girRow.addView(girView, LinearLayout.LayoutParams(52.dp(context), 70.dp(context)))
         girRow.addView(
             girQuoteText,
             LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply {

@@ -102,7 +102,7 @@
     <string name="settings_dim_label">Overlay dim</string>
     <string name="settings_section_accent">Accent text color</string>
     <string name="settings_accent_help">Colors the “WORLDS” logo text and menu highlights.</string>
-    <string name="settings_section_api">SteamGridDB</string>
+    <string name="settings_section_api">APIs &amp; artwork keys</string>
     <string name="settings_api_saved">API key saved on device</string>
     <string name="settings_api_missing">No API key set</string>
     <string name="settings_api_manage">Manage</string>
