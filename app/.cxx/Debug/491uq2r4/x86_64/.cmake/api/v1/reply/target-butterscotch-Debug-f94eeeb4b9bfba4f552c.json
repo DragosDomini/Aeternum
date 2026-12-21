@@ -379,12 +379,12 @@
 	"dependencies" : 
 	[
 		{
-			"backtrace" : 2,
-			"id" : "bzip2::@6890427a1f51a3e7e1df"
-		},
-		{
 			"backtrace" : 3,
 			"id" : "sha1::@6890427a1f51a3e7e1df"
+		},
+		{
+			"backtrace" : 2,
+			"id" : "bzip2::@6890427a1f51a3e7e1df"
 		}
 	],
 	"id" : "butterscotch::@6890427a1f51a3e7e1df",

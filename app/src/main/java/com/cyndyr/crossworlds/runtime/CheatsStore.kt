@@ -85,6 +85,11 @@ class CheatsStore(context: Context) {
         prefs.edit().putBoolean(KEY_HUD_FPS, show).apply()
     }
 
+    fun isHudShowFrameCount(): Boolean = prefs.getBoolean(KEY_HUD_FRAME_COUNT, true)
+    fun setHudShowFrameCount(show: Boolean) {
+        prefs.edit().putBoolean(KEY_HUD_FRAME_COUNT, show).apply()
+    }
+
     fun isHudShowSpeed(): Boolean = prefs.getBoolean(KEY_HUD_SPEED, true)
     fun setHudShowSpeed(show: Boolean) {
         prefs.edit().putBoolean(KEY_HUD_SPEED, show).apply()
@@ -111,6 +116,7 @@ class CheatsStore(context: Context) {
         private const val KEY_HUD_PLAYTIME = "cheats_hud_playtime"
         private const val KEY_HUD_CLOCK = "cheats_hud_clock"
         private const val KEY_HUD_FPS = "cheats_hud_fps"
+        private const val KEY_HUD_FRAME_COUNT = "cheats_hud_frame_count"
         private const val KEY_HUD_SPEED = "cheats_hud_speed"
 
         const val MIN_SPEED = 0.25f

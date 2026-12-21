@@ -307,19 +307,22 @@ JNIEXPORT void JNICALL JNI_FN(getViewport)(JNIEnv* env, MAYBE_UNUSED jclass cls,
 
 JNIEXPORT jint JNICALL JNI_FN(getRoomCount)(MAYBE_UNUSED JNIEnv* env, MAYBE_UNUSED jclass cls) {
     Runner* runner = gRunner;
-    if (runner == nullptr || runner->currentRoom == nullptr) return 0;
-    return runner->dataWin->room.count;
+    if (runner == nullptr || runner->currentRoom == nullptr || runner->dataWin == nullptr) return 0;
+    return (jint) runner->dataWin->room.count;
 }
 
 JNIEXPORT jstring JNICALL JNI_FN(getRoomName)(MAYBE_UNUSED JNIEnv* env, MAYBE_UNUSED jclass cls, jint roomIndex) {
     Runner* runner = gRunner;
-    if (runner == nullptr || runner->currentRoom == nullptr) return 0;
-    return (*env)->NewStringUTF(env, runner->dataWin->room.rooms[roomIndex].name);
+    if (runner == nullptr || runner->currentRoom == nullptr || runner->dataWin == nullptr) return nullptr;
+    if (roomIndex < 0 || (uint32_t) roomIndex >= runner->dataWin->room.count) return nullptr;
+    const char* name = runner->dataWin->room.rooms[roomIndex].name;
+    return name != nullptr ? (*env)->NewStringUTF(env, name) : nullptr;
 }
 
 JNIEXPORT void JNICALL JNI_FN(gotoRoom)(MAYBE_UNUSED JNIEnv* env, MAYBE_UNUSED jclass cls, jint roomIndex) {
     Runner* runner = gRunner;
-    if (runner == nullptr || runner->currentRoom == nullptr) return;
+    if (runner == nullptr || runner->currentRoom == nullptr || runner->dataWin == nullptr) return;
+    if (roomIndex < 0 || (uint32_t) roomIndex >= runner->dataWin->room.count) return;
     runner->pendingRoom = roomIndex;
 }
 
@@ -524,10 +527,36 @@ static bool startRunnerFromPath(const char* dataWinPath, const char* savesPath, 
     }
 
     VMContext* vm = VM_create(dataWin);
+    if (vm == nullptr) {
+        free(bundleDir);
+        DataWin_free(dataWin);
+        setLastError("Failed to initialize the Butterscotch GML virtual machine.");
+        return false;
+    }
+
     Renderer* renderer = GLRenderer_create();
     gGraphicsInitialized = (renderer != nullptr);
+    if (renderer == nullptr) {
+        free(bundleDir);
+        VM_free(vm);
+        DataWin_free(dataWin);
+        setLastError("Failed to create the OpenGL ES renderer.");
+        return false;
+    }
     ((GLRenderer*) renderer)->hostFramebuffer = gHostFramebuffer;
+
     OverlayFileSystem* overlayFs = OverlayFileSystem_create(bundleDir, savesPath);
+    if (overlayFs == nullptr) {
+        free(bundleDir);
+        if (renderer->vtable != nullptr && renderer->vtable->destroy != nullptr) {
+            renderer->vtable->destroy(renderer);
+        }
+        gGraphicsInitialized = false;
+        VM_free(vm);
+        DataWin_free(dataWin);
+        setLastError("Failed to initialize the game overlay filesystem.");
+        return false;
+    }
     if (gRootGameDir != nullptr && !pathsReferToSameDir(bundleDir, gRootGameDir)) {
         // Chapter bundles (e.g. Deltarune chapterN_windows/) resolve local chapter files first
         // and fall back to the parent install root (e.g. shared mus/ or root assets) when absent locally.
@@ -544,6 +573,20 @@ static bool startRunnerFromPath(const char* dataWinPath, const char* savesPath, 
     }
 
     Runner* runner = Runner_create(dataWin, vm, renderer, (FileSystem*) overlayFs, audioSystem);
+    if (runner == nullptr) {
+        if (audioSystem != nullptr && audioSystem->vtable != nullptr && audioSystem->vtable->destroy != nullptr) {
+            audioSystem->vtable->destroy(audioSystem);
+        }
+        if (renderer->vtable != nullptr && renderer->vtable->destroy != nullptr) {
+            renderer->vtable->destroy(renderer);
+        }
+        gGraphicsInitialized = false;
+        OverlayFileSystem_destroy(overlayFs);
+        VM_free(vm);
+        DataWin_free(dataWin);
+        setLastError("Failed to initialize the GameMaker runner.");
+        return false;
+    }
     runner->osType = jOsType;
     runner->setWindowTitle = setWindowTitle;
     runner->windowHasFocus = nullptr;
@@ -604,9 +647,14 @@ static void teardownRunner() {
     if (runner == nullptr) return;
     gRunner = nullptr;
 
-    runner->audioSystem->vtable->destroy(runner->audioSystem);
+    if (runner->audioSystem != nullptr && runner->audioSystem->vtable != nullptr && runner->audioSystem->vtable->destroy != nullptr) {
+        runner->audioSystem->vtable->destroy(runner->audioSystem);
+    }
     runner->audioSystem = nullptr;
-    runner->renderer->vtable->destroy(runner->renderer);
+    if (runner->renderer != nullptr && runner->renderer->vtable != nullptr && runner->renderer->vtable->destroy != nullptr) {
+        runner->renderer->vtable->destroy(runner->renderer);
+    }
+    runner->renderer = nullptr;
 
     FileSystem* fs = runner->fileSystem;
     DataWin* dataWin = runner->dataWin;
@@ -615,8 +663,12 @@ static void teardownRunner() {
     if (fs != nullptr) {
         OverlayFileSystem_destroy((OverlayFileSystem*) fs);
     }
-    VM_free(vm);
-    DataWin_free(dataWin);
+    if (vm != nullptr) {
+        VM_free(vm);
+    }
+    if (dataWin != nullptr) {
+        DataWin_free(dataWin);
+    }
 }
 
 JNIEXPORT jboolean JNICALL JNI_FN(startRunner)(JNIEnv* env, MAYBE_UNUSED jclass cls, jstring jDataWinPath, jstring jSavesPath, jint jOsType, jint jHostFramebuffer) {

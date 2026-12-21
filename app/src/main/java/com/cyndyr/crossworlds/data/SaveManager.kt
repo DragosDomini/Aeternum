@@ -388,15 +388,21 @@ internal object SaveManager {
         gameTitle: String,
         record: SaveBackupRecord
     ): SaveResult<Int> {
-        val archive = File(record.archivePath)
-        if (!archive.exists()) return SaveResult.Err("Backup archive is missing.")
-        if (!verifyZipIntegrity(archive)) return SaveResult.Err("Backup archive failed integrity check.")
+        val lock = lockGame(gameUri)
+        lock.lock()
+        try {
+            val archive = File(record.archivePath)
+            if (!archive.exists()) return SaveResult.Err("Backup archive is missing.")
+            if (!verifyZipIntegrity(archive)) return SaveResult.Err("Backup archive failed integrity check.")
 
-        // Always take a safety snapshot before replacing live saves
-        createBackup(context, gameUri, gameTitle, reason = "pre-restore", isManual = false)
+            // Always take a safety snapshot before replacing live saves (reentrant lock on same thread)
+            createBackup(context, gameUri, gameTitle, reason = "pre-restore", isManual = false)
 
-        return archive.inputStream().use { stream ->
-            extractSavesAtomically(context, gameUri, stream)
+            return archive.inputStream().use { stream ->
+                extractSavesAtomically(context, gameUri, stream)
+            }
+        } finally {
+            lock.unlock()
         }
     }
 
@@ -406,35 +412,41 @@ internal object SaveManager {
         gameTitle: String,
         destinationUri: Uri
     ): SaveResult<Int> {
-        val saveDir = GameRuntimeStaging.saveDirForGame(context, gameUri)
-        val files = saveDir.walkTopDown()
-            .filter { it.isFile && !it.name.endsWith(".cw_tmp") }
-            .toList()
-        if (files.isEmpty()) return SaveResult.Err("No save files to export for $gameTitle.")
-        return try {
-            val out = context.contentResolver.openOutputStream(destinationUri)
-                ?: return SaveResult.Err("Could not open export destination.")
-            out.use { raw ->
-                ZipOutputStream(raw).use { zip ->
-                    val manifest = JSONObject().apply {
-                        put("format", "crossworlds-game-save")
-                        put("version", 1)
-                        put("gameTitle", gameTitle)
-                        put("gameKey", gameKey(gameUri))
-                        put("createdAtMs", System.currentTimeMillis())
-                    }
-                    writeJsonEntry(zip, ".cw_save_manifest.json", manifest)
-                    files.forEach { f ->
-                        val rel = f.relativeTo(saveDir).invariantSeparatorsPath
-                        zip.putNextEntry(ZipEntry(rel))
-                        f.inputStream().use { it.copyTo(zip) }
-                        zip.closeEntry()
+        val lock = lockGame(gameUri)
+        lock.lock()
+        try {
+            val saveDir = GameRuntimeStaging.saveDirForGame(context, gameUri)
+            val files = saveDir.walkTopDown()
+                .filter { it.isFile && !it.name.endsWith(".cw_tmp") }
+                .toList()
+            if (files.isEmpty()) return SaveResult.Err("No save files to export for $gameTitle.")
+            return try {
+                val out = context.contentResolver.openOutputStream(destinationUri)
+                    ?: return SaveResult.Err("Could not open export destination.")
+                out.use { raw ->
+                    ZipOutputStream(raw).use { zip ->
+                        val manifest = JSONObject().apply {
+                            put("format", "crossworlds-game-save")
+                            put("version", 1)
+                            put("gameTitle", gameTitle)
+                            put("gameKey", gameKey(gameUri))
+                            put("createdAtMs", System.currentTimeMillis())
+                        }
+                        writeJsonEntry(zip, ".cw_save_manifest.json", manifest)
+                        files.forEach { f ->
+                            val rel = f.relativeTo(saveDir).invariantSeparatorsPath
+                            zip.putNextEntry(ZipEntry(rel))
+                            f.inputStream().use { it.copyTo(zip) }
+                            zip.closeEntry()
+                        }
                     }
                 }
+                SaveResult.Ok(files.size)
+            } catch (e: Exception) {
+                SaveResult.Err(e.message ?: "Export failed.")
             }
-            SaveResult.Ok(files.size)
-        } catch (e: Exception) {
-            SaveResult.Err(e.message ?: "Export failed.")
+        } finally {
+            lock.unlock()
         }
     }
 
@@ -452,23 +464,29 @@ internal object SaveManager {
                 ZipOutputStream(raw).use { zip ->
                     val gamesArr = JSONArray()
                     games.forEach { (title, uri) ->
-                        val dir = GameRuntimeStaging.saveDirForGame(context, uri)
-                        val files = dir.walkTopDown().filter { it.isFile && !it.name.endsWith(".cw_tmp") }.toList()
-                        if (files.isNotEmpty()) {
-                            val key = gameKey(uri)
-                            gamesArr.put(JSONObject().apply {
-                                put("title", title)
-                                put("gameKey", key)
-                                put("fileCount", files.size)
-                            })
-                            files.forEach { f ->
-                                val rel = f.relativeTo(dir).invariantSeparatorsPath
-                                zip.putNextEntry(ZipEntry("games/$key/$rel"))
-                                f.inputStream().use { it.copyTo(zip) }
-                                zip.closeEntry()
-                                exportedFiles++
+                        val gameLock = lockGame(uri)
+                        gameLock.lock()
+                        try {
+                            val dir = GameRuntimeStaging.saveDirForGame(context, uri)
+                            val files = dir.walkTopDown().filter { it.isFile && !it.name.endsWith(".cw_tmp") }.toList()
+                            if (files.isNotEmpty()) {
+                                val key = gameKey(uri)
+                                gamesArr.put(JSONObject().apply {
+                                    put("title", title)
+                                    put("gameKey", key)
+                                    put("fileCount", files.size)
+                                })
+                                files.forEach { f ->
+                                    val rel = f.relativeTo(dir).invariantSeparatorsPath
+                                    zip.putNextEntry(ZipEntry("games/$key/$rel"))
+                                    f.inputStream().use { it.copyTo(zip) }
+                                    zip.closeEntry()
+                                    exportedFiles++
+                                }
+                                exportedGames++
                             }
-                            exportedGames++
+                        } finally {
+                            gameLock.unlock()
                         }
                     }
                     val manifest = JSONObject().apply {
@@ -501,32 +519,40 @@ internal object SaveManager {
         sourceUri: Uri,
         fallbackFileName: String
     ): SaveResult<Int> {
-        createBackup(context, gameUri, gameTitle, reason = "pre-import", isManual = false)
-        val isZip = fallbackFileName.lowercase().endsWith(".zip") ||
-            (context.contentResolver.getType(sourceUri)?.contains("zip") == true)
-        return try {
-            val stream = context.contentResolver.openInputStream(sourceUri)
-                ?: return SaveResult.Err("Could not read selected file.")
-            stream.use { input ->
-                if (isZip) {
-                    extractSavesAtomically(context, gameUri, input)
-                } else {
-                    val safeName = File(fallbackFileName).name.takeIf { it.isNotBlank() && !it.contains("..") }
-                        ?: return SaveResult.Err("Invalid save filename.")
-                    val saveDir = GameRuntimeStaging.saveDirForGame(context, gameUri)
-                    val tmp = File(saveDir, "$safeName.cw_tmp")
-                    val dest = File(saveDir, safeName)
-                    FileOutputStream(tmp).use { out -> input.copyTo(out) }
-                    if (dest.exists()) dest.delete()
-                    if (!tmp.renameTo(dest)) {
-                        tmp.delete()
-                        return SaveResult.Err("Could not write imported save file.")
+        val lock = lockGame(gameUri)
+        lock.lock()
+        try {
+            createBackup(context, gameUri, gameTitle, reason = "pre-import", isManual = false)
+            val isZip = fallbackFileName.lowercase().endsWith(".zip") ||
+                (context.contentResolver.getType(sourceUri)?.contains("zip") == true)
+            return try {
+                val stream = context.contentResolver.openInputStream(sourceUri)
+                    ?: return SaveResult.Err("Could not read selected file.")
+                stream.use { input ->
+                    if (isZip) {
+                        extractSavesAtomically(context, gameUri, input)
+                    } else {
+                        val safeName = File(fallbackFileName).name.takeIf { it.isNotBlank() && !it.contains("..") }
+                            ?: return SaveResult.Err("Invalid save filename.")
+                        val saveDir = GameRuntimeStaging.saveDirForGame(context, gameUri)
+                        val tmp = File(saveDir, "$safeName.cw_tmp")
+                        val dest = File(saveDir, safeName)
+                        FileOutputStream(tmp).use { out ->
+                            input.copyTo(out)
+                            out.fd.sync()
+                        }
+                        if (!replaceAtomically(tmp, dest)) {
+                            tmp.delete()
+                            return SaveResult.Err("Could not write imported save file.")
+                        }
+                        SaveResult.Ok(1)
                     }
-                    SaveResult.Ok(1)
                 }
+            } catch (e: Exception) {
+                SaveResult.Err(e.message ?: "Import failed.")
             }
-        } catch (e: Exception) {
-            SaveResult.Err(e.message ?: "Import failed.")
+        } finally {
+            lock.unlock()
         }
     }
 
@@ -585,15 +611,39 @@ internal object SaveManager {
                 val dest = File(targetDir, rel)
                 dest.parentFile?.mkdirs()
                 val tmp = File(dest.parentFile, "${dest.name}.cw_tmp")
-                src.inputStream().use { i -> FileOutputStream(tmp).use { o -> i.copyTo(o) } }
-                if (dest.exists()) dest.delete()
-                tmp.renameTo(dest)
+                src.inputStream().use { i ->
+                    FileOutputStream(tmp).use { o ->
+                        i.copyTo(o)
+                        o.fd.sync()
+                    }
+                }
+                if (!replaceAtomically(tmp, dest)) {
+                    tmp.delete()
+                    return SaveResult.Err("Could not replace save file: ${dest.name}")
+                }
             }
             SaveResult.Ok(extracted.size)
         } catch (e: Exception) {
             SaveResult.Err(e.message ?: "Failed to extract save archive.")
         } finally {
             stageDir.deleteRecursively()
+        }
+    }
+
+    private fun replaceAtomically(tmp: File, dest: File): Boolean {
+        if (tmp.renameTo(dest)) return true
+        val backup = File(dest.parentFile, "${dest.name}.cw_bak")
+        val hadDest = dest.exists()
+        if (hadDest) {
+            if (backup.exists()) backup.delete()
+            if (!dest.renameTo(backup)) return false
+        }
+        return if (tmp.renameTo(dest)) {
+            backup.delete()
+            true
+        } else {
+            if (hadDest) backup.renameTo(dest)
+            false
         }
     }
 

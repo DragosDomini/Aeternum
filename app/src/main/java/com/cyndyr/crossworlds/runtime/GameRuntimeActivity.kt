@@ -82,6 +82,8 @@ class GameRuntimeActivity : ComponentActivity() {
 
     private var lastFps: Int = 0
     private var lastFrameCount: Long = 0L
+    private var cameraPanX: Float = 0f
+    private var cameraPanY: Float = 0f
     private var surfaceWidth: Int = 0
     private var surfaceHeight: Int = 0
     private val stagingExecutor = Executors.newSingleThreadExecutor()
@@ -110,6 +112,7 @@ class GameRuntimeActivity : ComponentActivity() {
     }
 
     private val CLOCK_CHANGE_ACTIONS = setOf(
+        Intent.ACTION_TIME_TICK,
         Intent.ACTION_TIME_CHANGED,
         Intent.ACTION_TIMEZONE_CHANGED,
         Intent.ACTION_DATE_CHANGED
@@ -469,7 +472,7 @@ class GameRuntimeActivity : ComponentActivity() {
             initialMuted = activeGameProfile.muteOnLaunch,
             onRuntimeError = { message ->
                 if (!isFinishing && !isDestroyed) {
-                    Toast.makeText(this, message, Toast.LENGTH_LONG).show()
+                    handleFatalRuntimeError(message)
                 }
             }
         )
@@ -988,16 +991,48 @@ class GameRuntimeActivity : ComponentActivity() {
                         applyOrientation(next)
                         Toast.makeText(this, "Orientation: ${next.label}", Toast.LENGTH_SHORT).show()
                     }
-                    2 -> {
+                    2 -> showHudConfigDialog()
+                }
+            }
+            .setNegativeButton("Close", null)
+            .show()
+    }
+
+    private fun showHudConfigDialog() {
+        val labels = arrayOf(
+            "Show HUD overlay: ${if (effectiveShowHud()) "ON" else "OFF"}",
+            "Show FPS: ${if (cheatsStore.isHudShowFps()) "ON" else "OFF"}",
+            "Show frame count: ${if (cheatsStore.isHudShowFrameCount()) "ON" else "OFF"}",
+            "Show session playtime: ${if (cheatsStore.isHudShowPlaytime()) "ON" else "OFF"}",
+            "Show real-world clock: ${if (cheatsStore.isHudShowClock() && cheatsStore.isRealWorldClockEnabled()) "ON" else "OFF"}",
+            "Clock format: ${if (cheatsStore.isClock24Hour()) "24-Hour" else "12-Hour"}",
+            "Show game speed: ${if (cheatsStore.isHudShowSpeed()) "ON" else "OFF"}"
+        )
+        AlertDialog.Builder(this)
+            .setTitle("In-Game HUD & Clock")
+            .setItems(labels) { _, which ->
+                when (which) {
+                    0 -> {
                         val nextOn = !effectiveShowHud()
                         activeGameProfile = activeGameProfile.copy(fpsHudOverride = if (nextOn) 1 else 0)
                         GameProfileStore.save(this, gameUri, activeGameProfile)
                         hudBadge?.visibility = if (nextOn) View.VISIBLE else View.GONE
-                        updateHudText()
                     }
+                    1 -> cheatsStore.setHudShowFps(!cheatsStore.isHudShowFps())
+                    2 -> cheatsStore.setHudShowFrameCount(!cheatsStore.isHudShowFrameCount())
+                    3 -> cheatsStore.setHudShowPlaytime(!cheatsStore.isHudShowPlaytime())
+                    4 -> {
+                        val nextClock = !(cheatsStore.isHudShowClock() && cheatsStore.isRealWorldClockEnabled())
+                        cheatsStore.setRealWorldClockEnabled(nextClock)
+                        cheatsStore.setHudShowClock(nextClock)
+                    }
+                    5 -> cheatsStore.setClock24Hour(!cheatsStore.isClock24Hour())
+                    6 -> cheatsStore.setHudShowSpeed(!cheatsStore.isHudShowSpeed())
                 }
+                updateHudText()
+                showHudConfigDialog()
             }
-            .setNegativeButton("Close", null)
+            .setNegativeButton("Done", null)
             .show()
     }
 
@@ -1099,23 +1134,15 @@ class GameRuntimeActivity : ComponentActivity() {
                     1 -> showGameSpeedDialog()
                     2 -> showWidescreenDialog()
                     3 -> showCameraZoomDialog()
-                    4 -> {
-                        val next = !effectiveShowHud()
-                        if (activeGameProfile.fpsHudOverride != -1) {
-                            activeGameProfile = activeGameProfile.copy(fpsHudOverride = if (next) 1 else 0)
-                            GameProfileStore.save(this, gameUri, activeGameProfile)
-                        } else {
-                            cheatsStore.setShowHud(next)
-                        }
-                        hudBadge?.visibility = if (next) View.VISIBLE else View.GONE
-                        updateHudText()
-                    }
+                    4 -> showHudConfigDialog()
                     5 -> {
                         cheatsStore.resetGameplayModifiers()
                         if (activeGameProfile.widescreenOverride != ProfileWidescreen.GLOBAL) {
                             activeGameProfile = activeGameProfile.copy(widescreenOverride = ProfileWidescreen.GLOBAL)
                             GameProfileStore.save(this, gameUri, activeGameProfile)
                         }
+                        cameraPanX = 0f
+                        cameraPanY = 0f
                         renderController?.gameSpeedMultiplier = 1.0f
                         renderController?.applyFreeCamera(0f, 0f, 1.0f)
                         renderController?.applyWidescreen(0f)
@@ -1128,6 +1155,14 @@ class GameRuntimeActivity : ComponentActivity() {
     }
 
     private fun showRoomWarpDialog() {
+        if (currentEngine != GameEngine.GAMEMAKER) {
+            AlertDialog.Builder(this)
+                .setTitle("Room Warp Unavailable")
+                .setMessage("Live Room Warp is only supported for running GameMaker games on the Butterscotch runtime.")
+                .setPositiveButton("OK", null)
+                .show()
+            return
+        }
         val controller = renderController ?: return
         controller.getRoomsAsync { rooms ->
             if (isFinishing || isDestroyed) return@getRoomsAsync
@@ -1307,16 +1342,16 @@ class GameRuntimeActivity : ComponentActivity() {
             setPadding(dp(20), dp(16), dp(20), dp(8))
         }
         val label = TextView(this).apply {
-            text = CheatsStore.formatZoom(current)
-            textSize = 16f
-            setPadding(0, 0, 0, dp(8))
+            text = "Zoom: ${CheatsStore.formatZoom(current)}"
+            textSize = 15f
+            setPadding(0, 0, 0, dp(6))
         }
         val bar = SeekBar(this).apply {
             max = 15
             progress = ((current - 0.5f) / 0.1f).toInt().coerceIn(0, 15)
             setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
                 override fun onProgressChanged(seekBar: SeekBar?, progress: Int, fromUser: Boolean) {
-                    label.text = CheatsStore.formatZoom(0.5f + progress * 0.1f)
+                    label.text = "Zoom: ${CheatsStore.formatZoom(0.5f + progress * 0.1f)}"
                 }
                 override fun onStartTrackingTouch(seekBar: SeekBar?) {}
                 override fun onStopTrackingTouch(seekBar: SeekBar?) {}
@@ -1324,15 +1359,58 @@ class GameRuntimeActivity : ComponentActivity() {
         }
         container.addView(label)
         container.addView(bar)
+
+        val panXLabel = TextView(this).apply {
+            text = String.format(Locale.US, "Pan X: %.2f", cameraPanX)
+            textSize = 14f
+            setPadding(0, dp(10), 0, dp(4))
+        }
+        val panXBar = SeekBar(this).apply {
+            max = 200
+            progress = ((cameraPanX + 1.0f) * 100f).toInt().coerceIn(0, 200)
+            setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
+                override fun onProgressChanged(seekBar: SeekBar?, progress: Int, fromUser: Boolean) {
+                    panXLabel.text = String.format(Locale.US, "Pan X: %.2f", (progress - 100) / 100f)
+                }
+                override fun onStartTrackingTouch(seekBar: SeekBar?) {}
+                override fun onStopTrackingTouch(seekBar: SeekBar?) {}
+            })
+        }
+        container.addView(panXLabel)
+        container.addView(panXBar)
+
+        val panYLabel = TextView(this).apply {
+            text = String.format(Locale.US, "Pan Y: %.2f", cameraPanY)
+            textSize = 14f
+            setPadding(0, dp(10), 0, dp(4))
+        }
+        val panYBar = SeekBar(this).apply {
+            max = 200
+            progress = ((cameraPanY + 1.0f) * 100f).toInt().coerceIn(0, 200)
+            setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
+                override fun onProgressChanged(seekBar: SeekBar?, progress: Int, fromUser: Boolean) {
+                    panYLabel.text = String.format(Locale.US, "Pan Y: %.2f", (progress - 100) / 100f)
+                }
+                override fun onStartTrackingTouch(seekBar: SeekBar?) {}
+                override fun onStopTrackingTouch(seekBar: SeekBar?) {}
+            })
+        }
+        container.addView(panYLabel)
+        container.addView(panYBar)
+
         AlertDialog.Builder(this)
-            .setTitle("Free Camera Zoom")
+            .setTitle("Free Camera Pan & Zoom")
             .setView(container)
             .setPositiveButton("Apply") { _, _ ->
                 val zoom = 0.5f + bar.progress * 0.1f
+                cameraPanX = ((panXBar.progress - 100) / 100f).coerceIn(-1f, 1f)
+                cameraPanY = ((panYBar.progress - 100) / 100f).coerceIn(-1f, 1f)
                 cheatsStore.setCameraZoom(zoom)
-                renderController?.applyFreeCamera(0f, 0f, zoom)
+                renderController?.applyFreeCamera(cameraPanX, cameraPanY, zoom)
             }
-            .setNeutralButton("Reset 1.00×") { _, _ ->
+            .setNeutralButton("Reset") { _, _ ->
+                cameraPanX = 0f
+                cameraPanY = 0f
                 cheatsStore.setCameraZoom(1.0f)
                 renderController?.applyFreeCamera(0f, 0f, 1.0f)
             }
@@ -1498,7 +1576,7 @@ class GameRuntimeActivity : ComponentActivity() {
             parts.add("$lastFps FPS")
         }
 
-        if (cheatsStore.isHudShowFps() && lastFrameCount > 0L) {
+        if (cheatsStore.isHudShowFrameCount() && lastFrameCount > 0L) {
             parts.add("#$lastFrameCount")
         }
 
@@ -1565,7 +1643,7 @@ class GameRuntimeActivity : ComponentActivity() {
         val uriSnapshot = gameUri
         val titleSnapshot = gameTitle
 
-        if (uriSnapshot.isNotBlank()) {
+        if (uriSnapshot.isNotBlank() && !isChangingConfigurations) {
             stagingExecutor.execute {
                 SaveManager.createBackup(
                     applicationContext,
@@ -1607,21 +1685,67 @@ class GameRuntimeActivity : ComponentActivity() {
         return GameRuntimeInput.handleGenericMotionEvent(event) || super.onGenericMotionEvent(event)
     }
 
+    private fun handleFatalRuntimeError(message: String) {
+        hudUpdatesActive = false
+        hudHandler.removeCallbacks(hudRunnable)
+        unregisterClockReceiver()
+        stopStatsCheckpoints()
+        checkpointSessionStats()
+        virtualGamepad?.releaseAllInputs()
+        GameRuntimeInput.detach()
+        renderController?.shutdown()
+        renderController = null
+        showRuntimeMessage(message)
+    }
+
     private fun showRuntimeMessage(message: String) {
-        setContentView(
-            FrameLayout(this).apply {
-                setBackgroundColor(Color.rgb(14, 16, 21))
-                addView(
-                    TextView(this@GameRuntimeActivity).apply {
-                        text = message
-                        setTextColor(Color.WHITE)
-                        textSize = 15f
-                        gravity = Gravity.CENTER
-                        setPadding(dp(28), dp(28), dp(28), dp(28))
-                    }
-                )
+        val box = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            gravity = Gravity.CENTER
+            setBackgroundColor(Color.rgb(14, 16, 21))
+            setPadding(dp(28), dp(28), dp(28), dp(28))
+        }
+        box.addView(
+            TextView(this).apply {
+                text = "Runtime Unavailable"
+                setTextColor(accentColor)
+                textSize = 18f
+                typeface = Typeface.DEFAULT_BOLD
+                gravity = Gravity.CENTER
+                setPadding(0, 0, 0, dp(10))
             }
         )
+        box.addView(
+            TextView(this).apply {
+                text = message
+                setTextColor(Color.WHITE)
+                textSize = 14.5f
+                gravity = Gravity.CENTER
+                setLineSpacing(dp(3).toFloat(), 1.15f)
+                setPadding(0, 0, 0, dp(22))
+            }
+        )
+        box.addView(
+            TextView(this).apply {
+                text = "Back to Library"
+                setTextColor(com.cyndyr.crossworlds.ui.CrossworldsComponents.contrastTextOn(accentColor))
+                textSize = 14f
+                gravity = Gravity.CENTER
+                minHeight = dp(48)
+                isClickable = true
+                isFocusable = true
+                background = GradientDrawable().apply {
+                    setColor(accentColor)
+                    cornerRadius = dp(12).toFloat()
+                }
+                setOnClickListener { finish() }
+            },
+            LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT,
+                dp(48)
+            )
+        )
+        setContentView(box)
     }
 
     private fun hideSystemUI() {

@@ -95,12 +95,16 @@ internal object AchievementToast {
                     .setDuration(220L)
                     .withEndAction {
                         mainHandler.postDelayed({
+                            if (activity.isFinishing || activity.isDestroyed) {
+                                if (banner.parent === decor) decor.removeView(banner)
+                                return@postDelayed
+                            }
                             banner.animate()
                                 .alpha(0f)
                                 .translationY(-dp(20).toFloat())
                                 .setDuration(200L)
                                 .withEndAction {
-                                    decor.removeView(banner)
+                                    if (banner.parent === decor) decor.removeView(banner)
                                 }
                                 .start()
                         }, durationMs)

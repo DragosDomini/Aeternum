@@ -32,8 +32,14 @@ import android.widget.Toast
 import androidx.core.content.ContextCompat
 import com.cyndyr.crossworlds.R
 import com.cyndyr.crossworlds.data.AchievementsStore
+import com.cyndyr.crossworlds.data.CrossworldsStorage
+import com.cyndyr.crossworlds.data.CrossworldsStorageStatus
+import com.cyndyr.crossworlds.data.ExternalAchievementsService
 import com.cyndyr.crossworlds.data.GameStatsStore
+import com.cyndyr.crossworlds.data.IntegrationStatus
 import com.cyndyr.crossworlds.data.SaveManager
+import com.cyndyr.crossworlds.data.SteamAchievementsService
+import com.cyndyr.crossworlds.data.StorageAccessState
 import com.cyndyr.crossworlds.runtime.ButterscotchRuntimeStatus
 import com.cyndyr.crossworlds.runtime.CheatsStore
 import com.cyndyr.crossworlds.runtime.ControllerStore
@@ -108,6 +114,9 @@ internal class SettingsDialog(
     private val onExportBackup: (draftSettings: AppearanceSettings) -> Unit,
     private val onRestoreBackup: () -> Unit,
     private val onExportAllSaves: () -> Unit = {},
+    private val initialStorageStatus: CrossworldsStorageStatus? = null,
+    private val onAuthorizeStorage: () -> Unit = {},
+    private val onRecheckStorage: () -> Unit = {},
     private val onSave: (AppearanceSettings) -> Unit,
     private val onReset: () -> Unit,
     private val onDismissUnapplied: (draftMediaPath: String?) -> Unit
@@ -144,13 +153,17 @@ internal class SettingsDialog(
     private lateinit var bgSectionController: DropdownSection
     private lateinit var accentSectionController: DropdownSection
     private lateinit var apiSectionController: DropdownSection
+    private val topLevelSections = mutableListOf<DropdownSection>()
+    private val runtimeNestedSections = mutableListOf<DropdownSection>()
+    private var storagePanelRefresher: ((CrossworldsStorageStatus) -> Unit)? = null
 
     private class DropdownSection(
         val card: LinearLayout,
         val body: LinearLayout,
         val divider: View,
         val chevron: ImageView,
-        var expanded: Boolean
+        var expanded: Boolean,
+        val group: MutableList<DropdownSection>
     )
 
     fun show() {
@@ -411,14 +424,15 @@ internal class SettingsDialog(
             setPadding(0, 0, 0, 6.dp(context))
         })
 
-        accentPreviewText = TextView(context).apply {
+        accentPreviewText = AutoFitWordmarkTextView(context, maxSp = 18f, minSp = 10f).apply {
             typeface = fonts.orbitronBold
-            setTextSize(TypedValue.COMPLEX_UNIT_SP, 18f)
             letterSpacing = 0.06f
             gravity = Gravity.CENTER
-            setPadding(0, 2.dp(context), 0, 10.dp(context))
+            maxLines = 1
+            includeFontPadding = true
+            setPadding(4.dp(context), 2.dp(context), 4.dp(context), 10.dp(context))
         }
-        accentBody.addView(accentPreviewText)
+        accentBody.addView(accentPreviewText, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT))
 
         accentRgbaControls = buildRgbaControls(
             initialColor = draft.accentColor,
@@ -614,16 +628,29 @@ internal class SettingsDialog(
             setTextSize(TypedValue.COMPLEX_UNIT_SP, 11.5f)
             setPadding(0, 2.dp(context), 0, 0)
         }
+        val apiCheckStates = linkedMapOf<String, Pair<String, Int>>()
         fun refreshDefaultApiSummary() {
-            val sgdbText = if (hasApiKey) "SGDB key saved" else "SGDB no key"
-            val ghText = if (hasGhToken) "GitHub token" else "GitHub public"
-            apiSummary.text = "$sgdbText · $ghText"
-            apiSummary.setTextColor(
-                ContextCompat.getColor(
-                    context,
-                    if (hasApiKey || hasGhToken) R.color.cw_emerald else R.color.cw_ink_secondary
-                )
-            )
+            val sgdbText = apiCheckStates["SGDB"]?.first ?: if (hasApiKey) "SGDB key" else "SGDB no key"
+            val ghText = apiCheckStates["GitHub"]?.first ?: if (hasGhToken) "GH token" else "GH public"
+            val extra = listOfNotNull(apiCheckStates["Steam"]?.first, apiCheckStates["Ext"]?.first)
+            val allParts = buildList {
+                add(sgdbText)
+                add(ghText)
+                addAll(extra)
+            }
+            apiSummary.text = allParts.joinToString(" · ")
+            val anyErr = apiCheckStates.values.any { it.second == R.color.cw_danger }
+            val anyOk = apiCheckStates.values.any { it.second == R.color.cw_emerald } || hasApiKey || hasGhToken
+            val colRes = when {
+                anyErr -> R.color.cw_danger
+                anyOk -> R.color.cw_emerald
+                else -> R.color.cw_ink_secondary
+            }
+            apiSummary.setTextColor(ContextCompat.getColor(context, colRes))
+        }
+        fun updateApiSummaryEntry(key: String, label: String, colorRes: Int) {
+            apiCheckStates[key] = label to colorRes
+            refreshDefaultApiSummary()
         }
         refreshDefaultApiSummary()
         val apiBody = LinearLayout(context).apply {
@@ -693,10 +720,9 @@ internal class SettingsDialog(
         checkApiBtn.setOnClickListener {
             val savedKey = ApiKeyStore(context).getSteamGridDbKey()
             if (savedKey.isBlank()) {
-                apiCheckStatus.text = "No key saved · Add your SteamGridDB key under Manage."
+                apiCheckStatus.text = "Not configured · Add your SteamGridDB key under Manage."
                 apiCheckStatus.setTextColor(ContextCompat.getColor(context, R.color.cw_amber))
-                apiSummary.text = "API key missing"
-                apiSummary.setTextColor(ContextCompat.getColor(context, R.color.cw_amber))
+                updateApiSummaryEntry("SGDB", "SGDB unset", R.color.cw_amber)
                 return@setOnClickListener
             }
             checkApiBtn.isEnabled = false
@@ -715,18 +741,21 @@ internal class SettingsDialog(
                     when (res) {
                         is SgdbResult.Success -> {
                             val count = res.data.size
-                            apiCheckStatus.text = "Online · HTTP 200 (${elapsedMs} ms) · Key accepted · $count matches"
+                            apiCheckStatus.text = "${IntegrationStatus.CONNECTED.label} · HTTP 200 (${elapsedMs} ms) · Key accepted · $count matches"
                             apiCheckStatus.setTextColor(ContextCompat.getColor(context, R.color.cw_emerald))
-                            apiSummary.text = "Online (${elapsedMs} ms)"
-                            apiSummary.setTextColor(ContextCompat.getColor(context, R.color.cw_emerald))
+                            updateApiSummaryEntry("SGDB", "SGDB OK", R.color.cw_emerald)
                         }
                         is SgdbResult.MissingApiKey -> {
-                            apiCheckStatus.text = "No key saved · Add a SteamGridDB API key."
+                            apiCheckStatus.text = "${IntegrationStatus.NOT_CONFIGURED.label} · Add a SteamGridDB API key."
                             apiCheckStatus.setTextColor(ContextCompat.getColor(context, R.color.cw_amber))
-                            apiSummary.text = "API key missing"
-                            apiSummary.setTextColor(ContextCompat.getColor(context, R.color.cw_amber))
+                            updateApiSummaryEntry("SGDB", "SGDB unset", R.color.cw_amber)
                         }
                         is SgdbResult.HttpError -> {
+                            val status = if (res.code == 401 || res.code == 403) {
+                                IntegrationStatus.AUTH_FAILED
+                            } else {
+                                IntegrationStatus.UNAVAILABLE
+                            }
                             val hint = when (res.code) {
                                 401 -> "Invalid or revoked API key"
                                 403 -> "Access forbidden (check key permissions)"
@@ -734,16 +763,14 @@ internal class SettingsDialog(
                                 in 500..599 -> "SteamGridDB server issue"
                                 else -> "Unexpected HTTP response"
                             }
-                            apiCheckStatus.text = "HTTP ${res.code} (${elapsedMs} ms) · $hint"
+                            apiCheckStatus.text = "${status.label} · HTTP ${res.code} (${elapsedMs} ms) · $hint"
                             apiCheckStatus.setTextColor(ContextCompat.getColor(context, R.color.cw_danger))
-                            apiSummary.text = "Error · HTTP ${res.code}"
-                            apiSummary.setTextColor(ContextCompat.getColor(context, R.color.cw_danger))
+                            updateApiSummaryEntry("SGDB", "SGDB ${res.code}", R.color.cw_danger)
                         }
                         is SgdbResult.NetworkError -> {
-                            apiCheckStatus.text = "Network error (${elapsedMs} ms) · ${res.message}"
+                            apiCheckStatus.text = "${IntegrationStatus.UNAVAILABLE.label} (${elapsedMs} ms) · ${res.message}"
                             apiCheckStatus.setTextColor(ContextCompat.getColor(context, R.color.cw_danger))
-                            apiSummary.text = "Offline / unreachable"
-                            apiSummary.setTextColor(ContextCompat.getColor(context, R.color.cw_danger))
+                            updateApiSummaryEntry("SGDB", "SGDB err", R.color.cw_danger)
                         }
                     }
                 }
@@ -773,7 +800,7 @@ internal class SettingsDialog(
         )
         apiBody.addView(
             TextView(context).apply {
-                text = "GitHub Projects API"
+                text = "GitHub Repository Check (DragosDomini/Crossworlds)"
                 typeface = fonts.bodyBold
                 setTextSize(TypedValue.COMPLEX_UNIT_SP, 13f)
                 setTextColor(ink)
@@ -781,9 +808,9 @@ internal class SettingsDialog(
         )
         val ghTokenHint = TextView(context).apply {
             text = if (hasGhToken) {
-                "Token saved (encrypted) · Tests REST, repo & Projects v2 GraphQL."
+                "Optional token saved (encrypted) · Public repo check works without a token. Read-only check (no importer)."
             } else {
-                "Optional PAT for Projects v2 GraphQL (public REST check works without a token)."
+                "Public repository reachability check works without a token. Optional PAT adds rate limit / Projects v2 read check."
             }
             typeface = fonts.bodyRegular
             setTextSize(TypedValue.COMPLEX_UNIT_SP, 11.5f)
@@ -858,7 +885,7 @@ internal class SettingsDialog(
             setPadding(10.dp(context), 8.dp(context), 10.dp(context), 8.dp(context))
         }
         val checkGhBtn = TextView(context).apply {
-            text = "Test GitHub Projects API"
+            text = "Check Crossworlds Repository"
             typeface = fonts.bodyBold
             setTextSize(TypedValue.COMPLEX_UNIT_SP, 12.5f)
             setTextColor(CrossworldsComponents.contrastTextOn(draft.accentColor))
@@ -875,12 +902,12 @@ internal class SettingsDialog(
             if (raw.isEmpty()) {
                 ghStore.clearGitHubToken()
                 hasGhToken = false
-                ghTokenHint.text = "Token cleared · Public REST checks remain available."
+                ghTokenHint.text = "Token cleared · Public repo check remains available without a token."
                 ghTokenHint.setTextColor(inkSecondary)
                 refreshDefaultApiSummary()
             } else if (ghStore.saveGitHubToken(raw)) {
                 hasGhToken = true
-                ghTokenHint.text = "Token saved (encrypted) · Tests REST, repo & Projects v2 GraphQL."
+                ghTokenHint.text = "Optional token saved (encrypted) · Read-only check (no importer)."
                 ghTokenHint.setTextColor(ContextCompat.getColor(context, R.color.cw_emerald))
                 refreshDefaultApiSummary()
             } else {
@@ -892,20 +919,20 @@ internal class SettingsDialog(
             ghStore.clearGitHubToken()
             hasGhToken = false
             ghTokenInput.setText("")
-            ghTokenHint.text = "Token cleared · Public REST checks remain available."
+            ghTokenHint.text = "Token cleared · Public repo check remains available without a token."
             ghTokenHint.setTextColor(inkSecondary)
-            ghCheckStatus.text = "Ready to check api.github.com (unauthenticated)."
+            ghCheckStatus.text = "Ready to check public repo DragosDomini/Crossworlds."
             ghCheckStatus.setTextColor(inkMuted)
             refreshDefaultApiSummary()
         }
         checkGhBtn.setOnClickListener {
             val tokenToUse = ghTokenInput.text?.toString()?.trim().orEmpty().ifEmpty { ghStore.getGitHubToken() }
             checkGhBtn.isEnabled = false
-            checkGhBtn.text = "Checking GitHub Projects API…"
+            checkGhBtn.text = "Checking Repository…"
             ghCheckStatus.text = if (tokenToUse.isNotEmpty()) {
-                "Contacting api.github.com (REST + Projects v2 GraphQL)…"
+                "Checking DragosDomini/Crossworlds (authenticated read-only)…"
             } else {
-                "Contacting api.github.com (REST rate_limit + repo)…"
+                "Checking public repository DragosDomini/Crossworlds (no token needed)…"
             }
             ghCheckStatus.setTextColor(inkSecondary)
             val mainHandler = android.os.Handler(android.os.Looper.getMainLooper())
@@ -914,20 +941,25 @@ internal class SettingsDialog(
                 mainHandler.post {
                     if (dialog?.isShowing != true) return@post
                     checkGhBtn.isEnabled = true
-                    checkGhBtn.text = "Test GitHub Projects API"
+                    checkGhBtn.text = "Check Crossworlds Repository"
                     when (res) {
                         is GitHubCheckResult.Success -> {
+                            val status = when {
+                                !res.repoReachable -> IntegrationStatus.UNAVAILABLE
+                                tokenToUse.isNotEmpty() && res.authenticatedUser != null -> IntegrationStatus.CONNECTED
+                                else -> IntegrationStatus.AVAILABLE
+                            }
                             val lines = buildList {
-                                add("Online · HTTP ${res.httpCode} (${res.elapsedMs} ms)")
+                                add("${status.label} · HTTP ${res.httpCode} (${res.elapsedMs} ms)")
                                 if (res.rateLimit > 0) {
                                     add("Rate limit: ${res.rateRemaining}/${res.rateLimit} core")
                                 }
                                 if (res.repoReachable) {
                                     val branch = res.defaultBranch ?: "unknown"
-                                    val issues = res.openIssuesCount?.let { "$it open issues" } ?: "reachable"
+                                    val issues = res.openIssuesCount?.let { "$it open issues" } ?: "readable"
                                     add("Repo ${res.repoFullName} ($branch · $issues)")
                                 } else {
-                                    add("Repo ${res.repoFullName}: unreachable")
+                                    add("Repo ${res.repoFullName}: unavailable")
                                 }
                                 if (tokenToUse.isNotEmpty()) {
                                     val user = res.authenticatedUser ?: "unknown user"
@@ -935,34 +967,35 @@ internal class SettingsDialog(
                                     add("Auth: @$user · $proj")
                                     res.scopesHeader?.let { add("Scopes: $it") }
                                 } else {
-                                    add("Projects v2 GraphQL: add a token with read:project to verify")
+                                    add("Token: Not configured (not required for public repo check)")
                                 }
                             }
                             ghCheckStatus.text = lines.joinToString("\n")
-                            val allGood = res.repoReachable && (tokenToUse.isEmpty() || res.projectsV2Ready)
-                            val statusColor = ContextCompat.getColor(
-                                context,
-                                if (allGood) R.color.cw_emerald else R.color.cw_amber
-                            )
-                            ghCheckStatus.setTextColor(statusColor)
-                            apiSummary.text = if (allGood) {
-                                "GitHub online (${res.elapsedMs} ms)"
-                            } else {
-                                "GitHub partial (${res.elapsedMs} ms)"
+                            val statusColorRes = when (status) {
+                                IntegrationStatus.CONNECTED, IntegrationStatus.AVAILABLE -> R.color.cw_emerald
+                                else -> R.color.cw_danger
                             }
-                            apiSummary.setTextColor(statusColor)
+                            ghCheckStatus.setTextColor(ContextCompat.getColor(context, statusColorRes))
+                            updateApiSummaryEntry(
+                                "GitHub",
+                                "GH ${if (status == IntegrationStatus.CONNECTED || status == IntegrationStatus.AVAILABLE) "OK" else "err"}",
+                                statusColorRes
+                            )
                         }
                         is GitHubCheckResult.HttpError -> {
-                            ghCheckStatus.text = "HTTP ${res.code} (${res.elapsedMs} ms) · ${res.message}"
+                            val status = if (res.code == 401 || res.code == 403) {
+                                IntegrationStatus.AUTH_FAILED
+                            } else {
+                                IntegrationStatus.UNAVAILABLE
+                            }
+                            ghCheckStatus.text = "${status.label} · HTTP ${res.code} (${res.elapsedMs} ms) · ${res.message}"
                             ghCheckStatus.setTextColor(ContextCompat.getColor(context, R.color.cw_danger))
-                            apiSummary.text = "GitHub HTTP ${res.code}"
-                            apiSummary.setTextColor(ContextCompat.getColor(context, R.color.cw_danger))
+                            updateApiSummaryEntry("GitHub", "GH ${res.code}", R.color.cw_danger)
                         }
                         is GitHubCheckResult.NetworkError -> {
-                            ghCheckStatus.text = "Network error (${res.elapsedMs} ms) · ${res.message}"
+                            ghCheckStatus.text = "${IntegrationStatus.UNAVAILABLE.label} (${res.elapsedMs} ms) · ${res.message}"
                             ghCheckStatus.setTextColor(ContextCompat.getColor(context, R.color.cw_danger))
-                            apiSummary.text = "GitHub offline"
-                            apiSummary.setTextColor(ContextCompat.getColor(context, R.color.cw_danger))
+                            updateApiSummaryEntry("GitHub", "GH err", R.color.cw_danger)
                         }
                     }
                 }
@@ -980,6 +1013,291 @@ internal class SettingsDialog(
                 topMargin = 8.dp(context)
             }
         )
+
+        // Divider + Steam API Check
+        apiBody.addView(
+            View(context).apply { setBackgroundColor(border) },
+            LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, 1.dp(context)).apply {
+                topMargin = 14.dp(context)
+                bottomMargin = 12.dp(context)
+            }
+        )
+        apiBody.addView(TextView(context).apply {
+            text = "Steam API"
+            typeface = fonts.bodyBold
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 13f)
+            setTextColor(ink)
+        })
+        apiBody.addView(TextView(context).apply {
+            text = "Tests public Steam Store search (no key required) and your optional Steam Web API key / SteamID64 from Steam & Achievements."
+            typeface = fonts.bodyRegular
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 11.5f)
+            setTextColor(inkSecondary)
+            setPadding(0, 2.dp(context), 0, 8.dp(context))
+        })
+        val steamApiCheckStatus = TextView(context).apply {
+            text = if (ghStore.hasSteamApiKey()) "Key saved · Tap Test to verify connection." else "Web API key not configured (Store lookup works without a key)."
+            typeface = fonts.monoRegular
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 11f)
+            setTextColor(inkMuted)
+            background = SurfaceStyle.rounded(context, surface, border, 1f, radiusDp = 8f)
+            setPadding(10.dp(context), 8.dp(context), 10.dp(context), 8.dp(context))
+        }
+        val checkSteamApiBtn = TextView(context).apply {
+            text = "Test Steam API"
+            typeface = fonts.bodyBold
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 12.5f)
+            setTextColor(CrossworldsComponents.contrastTextOn(draft.accentColor))
+            gravity = Gravity.CENTER
+            minHeight = 48.dp(context)
+            isClickable = true
+            isFocusable = true
+            background = SurfaceStyle.ripple(context, draft.accentColor, pressed, Color.TRANSPARENT, radiusDp = 10f)
+            setOnClickListener {
+                val key = ghStore.getSteamApiKey()
+                val sid = ghStore.getSteamId64()
+                isEnabled = false
+                text = "Checking Steam…"
+                steamApiCheckStatus.text = "Contacting store.steampowered.com / api.steampowered.com…"
+                steamApiCheckStatus.setTextColor(inkSecondary)
+                val mainHandler = android.os.Handler(android.os.Looper.getMainLooper())
+                Thread {
+                    val res = SteamAchievementsService.checkSteamApi(key, sid)
+                    mainHandler.post {
+                        if (dialog?.isShowing != true) return@post
+                        isEnabled = true
+                        text = "Test Steam API"
+                        steamApiCheckStatus.text = "${res.status.label} (${res.elapsedMs} ms)\n${res.details}"
+                        val col = when (res.status) {
+                            IntegrationStatus.CONNECTED, IntegrationStatus.AVAILABLE -> R.color.cw_emerald
+                            IntegrationStatus.NOT_CONFIGURED -> R.color.cw_amber
+                            else -> R.color.cw_danger
+                        }
+                        steamApiCheckStatus.setTextColor(ContextCompat.getColor(context, col))
+                        updateApiSummaryEntry("Steam", "Steam ${res.status.label}", col)
+                    }
+                }.start()
+            }
+        }
+        accentFillButtons.add(checkSteamApiBtn)
+        apiBody.addView(checkSteamApiBtn, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, 48.dp(context)))
+        apiBody.addView(
+            steamApiCheckStatus,
+            LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply {
+                topMargin = 8.dp(context)
+            }
+        )
+
+        // Divider + External Achievements Service API Check
+        apiBody.addView(
+            View(context).apply { setBackgroundColor(border) },
+            LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, 1.dp(context)).apply {
+                topMargin = 14.dp(context)
+                bottomMargin = 12.dp(context)
+            }
+        )
+        apiBody.addView(TextView(context).apply {
+            text = "External Achievements Service API"
+            typeface = fonts.bodyBold
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 13f)
+            setTextColor(ink)
+        })
+        apiBody.addView(TextView(context).apply {
+            text = "Optional HTTPS endpoint for an external achievements backend. Not linked to Google's GitHub importer. Offline manual achievements work with no external service."
+            typeface = fonts.bodyRegular
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 11.5f)
+            setTextColor(inkSecondary)
+            setPadding(0, 2.dp(context), 0, 6.dp(context))
+        })
+        val extAchUrlInput = android.widget.EditText(context).apply {
+            hint = "https://your-achievements-service.example/health"
+            setText(ghStore.getExternalAchievementsUrl())
+            inputType = android.text.InputType.TYPE_CLASS_TEXT or android.text.InputType.TYPE_TEXT_VARIATION_URI
+            typeface = fonts.monoRegular
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 11.5f)
+            setTextColor(ink)
+            setHintTextColor(inkMuted)
+            isSingleLine = true
+            minHeight = 48.dp(context)
+            setPadding(12.dp(context), 10.dp(context), 12.dp(context), 10.dp(context))
+            background = SurfaceStyle.rounded(context, surface, border, 1f, radiusDp = 10f)
+        }
+        val extAchKeyInput = android.widget.EditText(context).apply {
+            hint = "Optional API key (encrypted)"
+            setText(ghStore.getExternalAchievementsApiKey())
+            inputType = android.text.InputType.TYPE_CLASS_TEXT or android.text.InputType.TYPE_TEXT_VARIATION_PASSWORD
+            typeface = fonts.monoRegular
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 11.5f)
+            setTextColor(ink)
+            setHintTextColor(inkMuted)
+            isSingleLine = true
+            minHeight = 48.dp(context)
+            setPadding(12.dp(context), 10.dp(context), 12.dp(context), 10.dp(context))
+            background = SurfaceStyle.rounded(context, surface, border, 1f, radiusDp = 10f)
+        }
+        apiBody.addView(extAchUrlInput, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT))
+        apiBody.addView(
+            extAchKeyInput,
+            LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply {
+                topMargin = 6.dp(context)
+            }
+        )
+        val extAchStatus = TextView(context).apply {
+            val existingUrl = ghStore.getExternalAchievementsUrl()
+            text = if (existingUrl.isBlank()) {
+                "${IntegrationStatus.NOT_CONFIGURED.label} · Offline manual achievements remain active."
+            } else {
+                "Configured ($existingUrl) · Tap Test to verify connectivity."
+            }
+            typeface = fonts.monoRegular
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 11f)
+            setTextColor(if (existingUrl.isBlank()) ContextCompat.getColor(context, R.color.cw_amber) else inkMuted)
+            background = SurfaceStyle.rounded(context, surface, border, 1f, radiusDp = 8f)
+            setPadding(10.dp(context), 8.dp(context), 10.dp(context), 8.dp(context))
+        }
+        val extAchBtnRow = LinearLayout(context).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+        }
+        val extAchSaveBtn = TextView(context).apply {
+            text = "Save Endpoint"
+            typeface = fonts.bodyMedium
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 12.5f)
+            setTextColor(draft.accentColor)
+            gravity = Gravity.CENTER
+            minHeight = 48.dp(context)
+            isClickable = true
+            isFocusable = true
+            background = SurfaceStyle.ripple(context, surfaceRaised, pressed, border, radiusDp = 10f)
+            setOnClickListener {
+                ghStore.saveExternalAchievementsUrl(extAchUrlInput.text?.toString().orEmpty())
+                ghStore.saveExternalAchievementsApiKey(extAchKeyInput.text?.toString().orEmpty())
+                val u = ghStore.getExternalAchievementsUrl()
+                extAchStatus.text = if (u.isBlank()) {
+                    "${IntegrationStatus.NOT_CONFIGURED.label} · Offline manual achievements remain active."
+                } else {
+                    "Saved endpoint · Tap Test to check actual reachability."
+                }
+                extAchStatus.setTextColor(ContextCompat.getColor(context, if (u.isBlank()) R.color.cw_amber else R.color.cw_ink_secondary))
+                if (u.isBlank()) {
+                    apiCheckStates.remove("Ext")
+                } else {
+                    apiCheckStates["Ext"] = "Ext saved" to R.color.cw_ink_secondary
+                }
+                refreshDefaultApiSummary()
+            }
+        }
+        accentOutlineButtons.add(extAchSaveBtn)
+        val extAchClearBtn = TextView(context).apply {
+            text = "Clear"
+            typeface = fonts.bodyMedium
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f)
+            setTextColor(inkSecondary)
+            gravity = Gravity.CENTER
+            minHeight = 48.dp(context)
+            isClickable = true
+            isFocusable = true
+            background = SurfaceStyle.ripple(context, surfaceRaised, pressed, border, radiusDp = 10f)
+            setOnClickListener {
+                ghStore.clearExternalAchievementsConfig()
+                extAchUrlInput.setText("")
+                extAchKeyInput.setText("")
+                extAchStatus.text = "${IntegrationStatus.NOT_CONFIGURED.label} · Offline manual achievements remain active."
+                extAchStatus.setTextColor(ContextCompat.getColor(context, R.color.cw_amber))
+                apiCheckStates.remove("Ext")
+                refreshDefaultApiSummary()
+            }
+        }
+        extAchBtnRow.addView(extAchSaveBtn, LinearLayout.LayoutParams(0, 48.dp(context), 1f))
+        extAchBtnRow.addView(
+            extAchClearBtn,
+            LinearLayout.LayoutParams(88.dp(context), 48.dp(context)).apply { marginStart = 8.dp(context) }
+        )
+        apiBody.addView(
+            extAchBtnRow,
+            LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply {
+                topMargin = 8.dp(context)
+            }
+        )
+        val checkExtAchBtn = TextView(context).apply {
+            text = "Test External Achievements API"
+            typeface = fonts.bodyBold
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 12.5f)
+            setTextColor(CrossworldsComponents.contrastTextOn(draft.accentColor))
+            gravity = Gravity.CENTER
+            minHeight = 48.dp(context)
+            isClickable = true
+            isFocusable = true
+            background = SurfaceStyle.ripple(context, draft.accentColor, pressed, Color.TRANSPARENT, radiusDp = 10f)
+            setOnClickListener {
+                val url = extAchUrlInput.text?.toString().orEmpty().trim()
+                val key = extAchKeyInput.text?.toString().orEmpty().trim()
+                isEnabled = false
+                text = "Checking External Service…"
+                extAchStatus.text = "Testing configured endpoint…"
+                extAchStatus.setTextColor(inkSecondary)
+                val mainHandler = android.os.Handler(android.os.Looper.getMainLooper())
+                Thread {
+                    val res = ExternalAchievementsService.checkConnectivity(url, key)
+                    mainHandler.post {
+                        if (dialog?.isShowing != true) return@post
+                        isEnabled = true
+                        text = "Test External Achievements API"
+                        extAchStatus.text = "${res.status.label} · ${res.details}"
+                        val col = when (res.status) {
+                            IntegrationStatus.CONNECTED, IntegrationStatus.AVAILABLE -> R.color.cw_emerald
+                            IntegrationStatus.NOT_CONFIGURED -> R.color.cw_amber
+                            else -> R.color.cw_danger
+                        }
+                        extAchStatus.setTextColor(ContextCompat.getColor(context, col))
+                        updateApiSummaryEntry("Ext", "Ext ${res.status.label}", col)
+                    }
+                }.start()
+            }
+        }
+        accentFillButtons.add(checkExtAchBtn)
+        apiBody.addView(
+            checkExtAchBtn,
+            LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, 48.dp(context)).apply {
+                topMargin = 8.dp(context)
+            }
+        )
+        apiBody.addView(
+            extAchStatus,
+            LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply {
+                topMargin = 8.dp(context)
+            }
+        )
+
+        // Divider + Local Butterscotch Runtime summary pointer
+        apiBody.addView(
+            View(context).apply { setBackgroundColor(border) },
+            LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, 1.dp(context)).apply {
+                topMargin = 14.dp(context)
+                bottomMargin = 12.dp(context)
+            }
+        )
+        apiBody.addView(TextView(context).apply {
+            text = "Butterscotch Native Runtime (Local)"
+            typeface = fonts.bodyBold
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 13f)
+            setTextColor(ink)
+        })
+        val bsQuickSnap = ButterscotchRuntimeStatus.snapshot(context, attemptLoad = false)
+        val bsQuickState = when {
+            bsQuickSnap.runtimeLaunched -> IntegrationStatus.CONNECTED.label
+            bsQuickSnap.libraryLoaded && bsQuickSnap.runtimeInitialized -> IntegrationStatus.AVAILABLE.label
+            bsQuickSnap.libraryLoaded && !bsQuickSnap.runtimeInitialized -> IntegrationStatus.INIT_FAILED.label
+            !bsQuickSnap.libraryInstalled -> IntegrationStatus.UNAVAILABLE.label
+            else -> IntegrationStatus.AVAILABLE.label + " (not loaded yet)"
+        }
+        apiBody.addView(TextView(context).apply {
+            text = "Local runtime status: $bsQuickState. Full Butterscotch controls and diagnostics are in the API Runtimes dropdown below."
+            typeface = fonts.bodyRegular
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 11.5f)
+            setTextColor(inkSecondary)
+            setPadding(0, 2.dp(context), 0, 0)
+        })
 
         apiSectionController = createDropdownSection(
             title = context.getString(R.string.settings_section_api),
@@ -1158,6 +1476,184 @@ internal class SettingsDialog(
         )
         scrollContent.addView(
             backupSection.card,
+            LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply {
+                topMargin = 10.dp(context)
+            }
+        )
+
+        // --- Dropdown 4b: Storage & Directories ---
+        val storageSummary = TextView(context).apply {
+            typeface = fonts.bodyRegular
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 11.5f)
+            setPadding(0, 2.dp(context), 0, 0)
+        }
+        val storageBody = LinearLayout(context).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(12.dp(context), 10.dp(context), 12.dp(context), 12.dp(context))
+        }
+        val storageDetailsContainer = LinearLayout(context).apply {
+            orientation = LinearLayout.VERTICAL
+        }
+        fun renderStoragePanel(status: CrossworldsStorageStatus?) {
+            val okColor = ContextCompat.getColor(context, R.color.cw_emerald)
+            val warnColor = ContextCompat.getColor(context, R.color.cw_amber)
+            val errColor = ContextCompat.getColor(context, R.color.cw_danger)
+            storageDetailsContainer.removeAllViews()
+            if (status == null) {
+                storageSummary.text = "Checking primary shared storage…"
+                storageSummary.setTextColor(inkSecondary)
+                storageDetailsContainer.addView(TextView(context).apply {
+                    text = "Storage verification has not completed yet. Tap Verify & Create Missing to check now."
+                    typeface = fonts.bodyRegular
+                    setTextSize(TypedValue.COMPLEX_UNIT_SP, 11.5f)
+                    setTextColor(inkSecondary)
+                })
+                return
+            }
+            val stateColor = when (status.state) {
+                StorageAccessState.READY -> okColor
+                StorageAccessState.PARTIAL, StorageAccessState.NEEDS_AUTHORIZATION -> warnColor
+                StorageAccessState.UNAVAILABLE -> errColor
+            }
+            storageSummary.text = "${status.state.label} · ${status.accessMode.label}"
+            storageSummary.setTextColor(stateColor)
+
+            storageDetailsContainer.addView(TextView(context).apply {
+                text = status.message
+                typeface = fonts.bodyRegular
+                setTextSize(TypedValue.COMPLEX_UNIT_SP, 11.5f)
+                setTextColor(stateColor)
+                setLineSpacing(2f.dpF(context), 1.15f)
+                setPadding(0, 0, 0, 8.dp(context))
+            })
+
+            fun addFolderRow(label: String, dir: com.cyndyr.crossworlds.data.ResolvedDirectoryStatus) {
+                val box = LinearLayout(context).apply {
+                    orientation = LinearLayout.VERTICAL
+                    background = SurfaceStyle.rounded(context, surface, border, 1f, radiusDp = 8f)
+                    setPadding(10.dp(context), 7.dp(context), 10.dp(context), 7.dp(context))
+                }
+                val top = LinearLayout(context).apply {
+                    orientation = LinearLayout.HORIZONTAL
+                    gravity = Gravity.CENTER_VERTICAL
+                }
+                top.addView(TextView(context).apply {
+                    text = label
+                    typeface = fonts.bodyBold
+                    setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f)
+                    setTextColor(ink)
+                }, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
+                val badgeText = when {
+                    dir.exists && dir.accessible -> "${dir.itemCount} item(s)" + if (dir.createdNow) " · new" else ""
+                    dir.exists -> "Inaccessible"
+                    else -> "Missing"
+                }
+                top.addView(TextView(context).apply {
+                    text = badgeText
+                    typeface = fonts.monoBold
+                    setTextSize(TypedValue.COMPLEX_UNIT_SP, 10.5f)
+                    setTextColor(if (dir.exists && dir.accessible) okColor else warnColor)
+                })
+                box.addView(top)
+                box.addView(TextView(context).apply {
+                    text = dir.displayPath
+                    typeface = fonts.monoRegular
+                    setTextSize(TypedValue.COMPLEX_UNIT_SP, 10f)
+                    setTextColor(inkMuted)
+                    setPadding(0, 2.dp(context), 0, 0)
+                })
+                storageDetailsContainer.addView(box, LinearLayout.LayoutParams(
+                    LinearLayout.LayoutParams.MATCH_PARENT,
+                    LinearLayout.LayoutParams.WRAP_CONTENT
+                ).apply { topMargin = 6.dp(context) })
+            }
+
+            addFolderRow("Games", status.gamesDir)
+            addFolderRow("Game Archives", status.gameArchivesDir)
+            addFolderRow("Backups", status.appBackupsDir)
+
+            storageDetailsContainer.addView(TextView(context).apply {
+                text = "Game Archives/ and Backups/ are always kept separate. App backups route to Crossworlds Backups/Backups/."
+                typeface = fonts.bodyRegular
+                setTextSize(TypedValue.COMPLEX_UNIT_SP, 11f)
+                setTextColor(inkMuted)
+                setPadding(2.dp(context), 8.dp(context), 2.dp(context), 0)
+            })
+
+            if (status.legacyLocations.isNotEmpty()) {
+                val legacyLines = status.legacyLocations.joinToString("\n") {
+                    "• ${it.label}: ${it.fileCount} file(s) (${SaveManager.formatBytes(it.totalBytes)})"
+                }
+                storageDetailsContainer.addView(TextView(context).apply {
+                    text = "Existing app-private data (preserved untouched):\n$legacyLines"
+                    typeface = fonts.monoRegular
+                    setTextSize(TypedValue.COMPLEX_UNIT_SP, 10.5f)
+                    setTextColor(inkSecondary)
+                    background = SurfaceStyle.rounded(context, surfaceRaised, border, 1f, radiusDp = 8f)
+                    setPadding(10.dp(context), 8.dp(context), 10.dp(context), 8.dp(context))
+                }, LinearLayout.LayoutParams(
+                    LinearLayout.LayoutParams.MATCH_PARENT,
+                    LinearLayout.LayoutParams.WRAP_CONTENT
+                ).apply { topMargin = 8.dp(context) })
+            }
+        }
+        storagePanelRefresher = { updated -> renderStoragePanel(updated) }
+        renderStoragePanel(initialStorageStatus ?: CrossworldsStorage.lastKnownStatus())
+        storageBody.addView(storageDetailsContainer)
+
+        val storageBtnRow = LinearLayout(context).apply {
+            orientation = LinearLayout.HORIZONTAL
+            setPadding(0, 10.dp(context), 0, 0)
+        }
+        val authStorageBtn = TextView(context).apply {
+            text = "Authorize / Select"
+            typeface = fonts.bodyBold
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 12.5f)
+            setTextColor(CrossworldsComponents.contrastTextOn(draft.accentColor))
+            gravity = Gravity.CENTER
+            minHeight = 48.dp(context)
+            setPadding(12.dp(context), 0, 12.dp(context), 0)
+            isClickable = true
+            isFocusable = true
+            background = SurfaceStyle.ripple(context, draft.accentColor, pressed, Color.TRANSPARENT, radiusDp = 10f)
+            setOnClickListener { onAuthorizeStorage() }
+        }
+        accentFillButtons.add(authStorageBtn)
+        val recheckStorageBtn = TextView(context).apply {
+            text = "Verify & Create"
+            typeface = fonts.bodyMedium
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 12.5f)
+            setTextColor(draft.accentColor)
+            gravity = Gravity.CENTER
+            minHeight = 48.dp(context)
+            setPadding(12.dp(context), 0, 12.dp(context), 0)
+            isClickable = true
+            isFocusable = true
+            background = SurfaceStyle.ripple(context, surfaceRaised, pressed, border, radiusDp = 10f)
+            setOnClickListener { onRecheckStorage() }
+        }
+        accentOutlineButtons.add(recheckStorageBtn)
+        storageBtnRow.addView(authStorageBtn, LinearLayout.LayoutParams(0, 48.dp(context), 1f))
+        storageBtnRow.addView(
+            recheckStorageBtn,
+            LinearLayout.LayoutParams(0, 48.dp(context), 1f).apply { marginStart = 8.dp(context) }
+        )
+        storageBody.addView(storageBtnRow)
+
+        val storageSection = createDropdownSection(
+            title = "Storage & Directories",
+            summaryView = storageSummary,
+            trailingSwatch = null,
+            bodyContent = storageBody,
+            bgColor = bg,
+            borderColor = border,
+            rippleColor = pressed,
+            inkColor = ink,
+            chevronColor = inkSecondary,
+            initiallyExpanded = false
+        )
+        scrollContent.addView(
+            storageSection.card,
             LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply {
                 topMargin = 10.dp(context)
             }
@@ -1394,7 +1890,7 @@ internal class SettingsDialog(
             }
         )
 
-        // Show FPS HUD toggle
+        // Show HUD toggle
         val cheatHudBtn = TextView(context).apply {
             typeface = fonts.bodyMedium
             setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f)
@@ -1406,7 +1902,7 @@ internal class SettingsDialog(
         }
         fun refreshCheatHud() {
             val on = cheatsStore.isShowHud()
-            cheatHudBtn.text = if (on) "Performance HUD (FPS): ON" else "Performance HUD (FPS): OFF"
+            cheatHudBtn.text = if (on) "In-Game HUD Overlay: ON" else "In-Game HUD Overlay: OFF"
             styleToggle(cheatHudBtn, on)
         }
         refreshCheatHud()
@@ -1420,6 +1916,69 @@ internal class SettingsDialog(
             LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, 48.dp(context)).apply {
                 topMargin = 8.dp(context)
             }
+        )
+
+        // HUD element toggles + Real-World Clock
+        fun addHudToggleBtn(labelProvider: () -> String, isOn: () -> Boolean, onToggle: () -> Unit) {
+            val btn = TextView(context).apply {
+                typeface = fonts.bodyMedium
+                setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f)
+                gravity = Gravity.CENTER
+                minHeight = 48.dp(context)
+                setPadding(10.dp(context), 0, 10.dp(context), 0)
+                isClickable = true
+                isFocusable = true
+            }
+            fun refresh() {
+                btn.text = labelProvider()
+                styleToggle(btn, isOn())
+            }
+            refresh()
+            accentRefreshers.add(::refresh)
+            btn.setOnClickListener {
+                onToggle()
+                refresh()
+            }
+            cheatsBody.addView(
+                btn,
+                LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, 48.dp(context)).apply {
+                    topMargin = 6.dp(context)
+                }
+            )
+        }
+        addHudToggleBtn(
+            labelProvider = { if (cheatsStore.isHudShowFps()) "HUD: FPS: ON" else "HUD: FPS: OFF" },
+            isOn = { cheatsStore.isHudShowFps() },
+            onToggle = { cheatsStore.setHudShowFps(!cheatsStore.isHudShowFps()) }
+        )
+        addHudToggleBtn(
+            labelProvider = { if (cheatsStore.isHudShowFrameCount()) "HUD: Frame Count: ON" else "HUD: Frame Count: OFF" },
+            isOn = { cheatsStore.isHudShowFrameCount() },
+            onToggle = { cheatsStore.setHudShowFrameCount(!cheatsStore.isHudShowFrameCount()) }
+        )
+        addHudToggleBtn(
+            labelProvider = { if (cheatsStore.isHudShowPlaytime()) "HUD: Session Playtime: ON" else "HUD: Session Playtime: OFF" },
+            isOn = { cheatsStore.isHudShowPlaytime() },
+            onToggle = { cheatsStore.setHudShowPlaytime(!cheatsStore.isHudShowPlaytime()) }
+        )
+        addHudToggleBtn(
+            labelProvider = { if (cheatsStore.isRealWorldClockEnabled() && cheatsStore.isHudShowClock()) "HUD: Real-World Clock: ON" else "HUD: Real-World Clock: OFF" },
+            isOn = { cheatsStore.isRealWorldClockEnabled() && cheatsStore.isHudShowClock() },
+            onToggle = {
+                val next = !(cheatsStore.isRealWorldClockEnabled() && cheatsStore.isHudShowClock())
+                cheatsStore.setRealWorldClockEnabled(next)
+                cheatsStore.setHudShowClock(next)
+            }
+        )
+        addHudToggleBtn(
+            labelProvider = { if (cheatsStore.isClock24Hour()) "Clock Format: 24-Hour (14:30)" else "Clock Format: 12-Hour (2:30 PM)" },
+            isOn = { cheatsStore.isClock24Hour() },
+            onToggle = { cheatsStore.setClock24Hour(!cheatsStore.isClock24Hour()) }
+        )
+        addHudToggleBtn(
+            labelProvider = { if (cheatsStore.isHudShowSpeed()) "HUD: Game Speed: ON" else "HUD: Game Speed: OFF" },
+            isOn = { cheatsStore.isHudShowSpeed() },
+            onToggle = { cheatsStore.setHudShowSpeed(!cheatsStore.isHudShowSpeed()) }
         )
 
         // Game Speed slider (0.25x .. 4.00x in 0.25 steps -> progress 0..15)
@@ -1561,7 +2120,7 @@ internal class SettingsDialog(
         )
 
         cheatsBody.addView(TextView(context).apply {
-            text = "All modifiers above connect directly to Butterscotch's native renderer. Room Warp (live room list for the running game) is inside the in-game ≡ → Cheats menu."
+            text = "Widescreen and Free Camera connect directly to Butterscotch's native renderer. Game Speed scales frame pacing frequency (1–240 Hz) in the Android render controller rather than delta-time simulation scaling. Room Warp is inside the in-game ≡ → Cheats menu."
             typeface = fonts.bodyRegular
             setTextSize(TypedValue.COMPLEX_UNIT_SP, 11f)
             setTextColor(inkMuted)
@@ -1762,7 +2321,7 @@ internal class SettingsDialog(
 
         // --- Dropdown 8: API Runtimes -> Butterscotch Runtime ---
         val runtimeSummary = TextView(context).apply {
-            val snap = ButterscotchRuntimeStatus.snapshot(context, attemptLoad = true)
+            val snap = ButterscotchRuntimeStatus.snapshot(context, attemptLoad = false)
             text = when {
                 !snap.libraryInstalled -> "Butterscotch library missing"
                 snap.runtimeLaunched -> "Butterscotch · Running"
@@ -1842,11 +2401,11 @@ internal class SettingsDialog(
             }
 
             runtimeSummary.text = when {
-                s.runtimeLaunched -> "Butterscotch · Running"
-                s.libraryLoaded && s.runtimeInitialized -> "Butterscotch · Online & Loaded"
-                s.libraryLoaded -> "Butterscotch · Loaded"
-                !s.libraryInstalled -> "Butterscotch library missing"
-                else -> "Butterscotch · Load error"
+                s.runtimeLaunched -> "Butterscotch · ${IntegrationStatus.CONNECTED.label} (Running)"
+                s.libraryLoaded && s.runtimeInitialized -> "Butterscotch · ${IntegrationStatus.AVAILABLE.label} (Initialized)"
+                s.libraryLoaded && !s.runtimeInitialized -> "Butterscotch · ${IntegrationStatus.INIT_FAILED.label}"
+                !s.libraryInstalled -> "Butterscotch · ${IntegrationStatus.UNAVAILABLE.label} (library missing)"
+                else -> "Butterscotch · ${IntegrationStatus.INIT_FAILED.label}"
             }
             runtimeSummary.setTextColor(
                 when {
@@ -1959,7 +2518,8 @@ internal class SettingsDialog(
             rippleColor = pressed,
             inkColor = ink,
             chevronColor = inkSecondary,
-            initiallyExpanded = true
+            initiallyExpanded = true,
+            exclusiveGroup = runtimeNestedSections
         )
         apiRuntimesBody.addView(bsNested.card)
         refreshButterscotchPanel(attemptLoad = true)
@@ -2270,6 +2830,10 @@ internal class SettingsDialog(
 
     fun isShowing(): Boolean = dialog?.isShowing == true
 
+    fun updateStorageStatus(status: CrossworldsStorageStatus) {
+        storagePanelRefresher?.invoke(status)
+    }
+
     private fun createDropdownSection(
         title: String,
         summaryView: TextView,
@@ -2280,7 +2844,8 @@ internal class SettingsDialog(
         rippleColor: Int,
         inkColor: Int,
         chevronColor: Int,
-        initiallyExpanded: Boolean
+        initiallyExpanded: Boolean,
+        exclusiveGroup: MutableList<DropdownSection> = topLevelSections
     ): DropdownSection {
         val card = LinearLayout(context).apply {
             orientation = LinearLayout.VERTICAL
@@ -2346,21 +2911,41 @@ internal class SettingsDialog(
         card.addView(divider, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, 1.dp(context)))
         card.addView(bodyContent, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT))
 
-        section = DropdownSection(card, bodyContent, divider, chevron, initiallyExpanded)
+        section = DropdownSection(card, bodyContent, divider, chevron, initiallyExpanded, exclusiveGroup)
+        exclusiveGroup.add(section)
         return section
     }
 
     private fun setSectionExpanded(section: DropdownSection, expand: Boolean) {
-        if (section.expanded == expand) return
-        section.expanded = expand
+        val othersToCollapse = if (expand) {
+            section.group.filter { it !== section && it.expanded }
+        } else {
+            emptyList()
+        }
+        if (section.expanded == expand && othersToCollapse.isEmpty()) return
+
         val transition = AutoTransition().apply { duration = 180L }
         TransitionManager.beginDelayedTransition(scrollContent, transition)
-        section.divider.visibility = if (expand) View.VISIBLE else View.GONE
-        section.body.visibility = if (expand) View.VISIBLE else View.GONE
-        section.chevron.animate()
-            .rotation(if (expand) 180f else 0f)
-            .setDuration(180L)
-            .start()
+
+        othersToCollapse.forEach { other ->
+            other.expanded = false
+            other.divider.visibility = View.GONE
+            other.body.visibility = View.GONE
+            other.chevron.animate()
+                .rotation(0f)
+                .setDuration(180L)
+                .start()
+        }
+
+        if (section.expanded != expand) {
+            section.expanded = expand
+            section.divider.visibility = if (expand) View.VISIBLE else View.GONE
+            section.body.visibility = if (expand) View.VISIBLE else View.GONE
+            section.chevron.animate()
+                .rotation(if (expand) 180f else 0f)
+                .setDuration(180L)
+                .start()
+        }
     }
 
     private fun createSwatchDot(color: Int, borderColor: Int): View = View(context).apply {

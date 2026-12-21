@@ -29,6 +29,9 @@ internal class ApiKeyStore(context: Context) {
         private const val PREF_STEAM_ID = "steam_id_64"
         private const val PREF_GITHUB_CT = "github_token_ct"
         private const val PREF_GITHUB_IV = "github_token_iv"
+        private const val PREF_EXT_ACH_URL = "ext_achievements_url"
+        private const val PREF_EXT_ACH_KEY_CT = "ext_achievements_key_ct"
+        private const val PREF_EXT_ACH_KEY_IV = "ext_achievements_key_iv"
         private const val GCM_TAG_BITS = 128
     }
 
@@ -108,6 +111,28 @@ internal class ApiKeyStore(context: Context) {
         prefs.edit()
             .remove(PREF_GITHUB_CT)
             .remove(PREF_GITHUB_IV)
+            .apply()
+    }
+
+    fun getExternalAchievementsUrl(): String =
+        prefs.getString(PREF_EXT_ACH_URL, "").orEmpty().trim()
+
+    fun saveExternalAchievementsUrl(rawUrl: String) {
+        prefs.edit().putString(PREF_EXT_ACH_URL, rawUrl.trim()).apply()
+    }
+
+    fun hasExternalAchievementsApiKey(): Boolean = getExternalAchievementsApiKey().isNotBlank()
+
+    fun getExternalAchievementsApiKey(): String = decryptPref(PREF_EXT_ACH_KEY_CT, PREF_EXT_ACH_KEY_IV)
+
+    fun saveExternalAchievementsApiKey(rawKey: String): Boolean =
+        encryptPref(rawKey, PREF_EXT_ACH_KEY_CT, PREF_EXT_ACH_KEY_IV)
+
+    fun clearExternalAchievementsConfig() {
+        prefs.edit()
+            .remove(PREF_EXT_ACH_URL)
+            .remove(PREF_EXT_ACH_KEY_CT)
+            .remove(PREF_EXT_ACH_KEY_IV)
             .apply()
     }
 

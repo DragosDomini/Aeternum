@@ -225,11 +225,15 @@ internal object GameRuntimeInput {
         val device = event.device ?: return false
         val slot = getOrCreateGamepad(device.id, device.name, target)
 
-        // Left and right analog sticks.
+        // Left and right analog sticks (support both Z/RZ and RX/RY right-stick conventions).
+        val rx = event.getAxisValue(MotionEvent.AXIS_Z).takeIf { kotlin.math.abs(it) > 0.01f }
+            ?: event.getAxisValue(MotionEvent.AXIS_RX)
+        val ry = event.getAxisValue(MotionEvent.AXIS_RZ).takeIf { kotlin.math.abs(it) > 0.01f }
+            ?: event.getAxisValue(MotionEvent.AXIS_RY)
         target.gamepadAxis(slot, 0, event.getAxisValue(MotionEvent.AXIS_X))
         target.gamepadAxis(slot, 1, event.getAxisValue(MotionEvent.AXIS_Y))
-        target.gamepadAxis(slot, 2, event.getAxisValue(MotionEvent.AXIS_Z))
-        target.gamepadAxis(slot, 3, event.getAxisValue(MotionEvent.AXIS_RZ))
+        target.gamepadAxis(slot, 2, rx)
+        target.gamepadAxis(slot, 3, ry)
 
         // D-pad hat axes are buttons, not native analog axes.
         val hatX = event.getAxisValue(MotionEvent.AXIS_HAT_X)
@@ -271,6 +275,7 @@ internal object GameRuntimeInput {
 
         when (event.action) {
             KeyEvent.ACTION_DOWN -> {
+                if (event.repeatCount > 0) return true
                 if (turboEnabled && (button == 0 || button == 1 || button == 2 || button == 3)) {
                     startPhysicalTurbo(slot, button, target)
                 } else {

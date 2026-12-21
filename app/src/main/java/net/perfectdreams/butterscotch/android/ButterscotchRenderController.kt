@@ -105,10 +105,19 @@ internal class ButterscotchRenderController(
             }
 
             if (!runnerStarted) {
+                if (!ButterscotchNative.ensureLoaded()) {
+                    val loadErr = ButterscotchNative.loadError?.takeIf { it.isNotBlank() }
+                        ?: "Failed to load the Butterscotch native runtime library (libbutterscotch.so)."
+                    currentEgl.unbindWindow()
+                    ButterscotchRuntimeStatus.recordError(loadErr)
+                    reportError(loadErr)
+                    return@post
+                }
                 runCatching {
                     ButterscotchNative.setAudioVolume(audioVolume)
                     ButterscotchNative.setAudioMuted(audioMuted)
                 }
+                var startupThrowable: Throwable? = null
                 val started = try {
                     ButterscotchNative.startRunner(
                         dataWinPath,
@@ -116,14 +125,16 @@ internal class ButterscotchRenderController(
                         osType,
                         0
                     )
-                } catch (error: Exception) {
+                } catch (error: Throwable) {
                     Log.e(TAG, "Native runner startup failed", error)
+                    startupThrowable = error
                     false
                 }
 
                 if (!started) {
                     val nativeErr = runCatching { ButterscotchNative.getLastError() }.getOrNull()
                     val msg = nativeErr?.takeIf { it.isNotBlank() }
+                        ?: startupThrowable?.message?.takeIf { it.isNotBlank() }
                         ?: "Butterscotch could not start this game. Check the game files and native runtime logs."
                     currentEgl.unbindWindow()
                     ButterscotchRuntimeStatus.recordError(msg)
@@ -174,11 +185,16 @@ internal class ButterscotchRenderController(
     }
 
     /**
-     * Surface size changes are handled by EGL when a new window surface
-     * is attached. This callback is intentionally lightweight.
+     * Propagates Android SurfaceView resize dimensions (orientation / multi-window)
+     * to the EGL-owning thread so subsequent stepAndDraw calls receive current dimensions.
      */
     fun surfaceSizeChanged(width: Int, height: Int) {
+        if (closed) return
         Log.d(TAG, "Surface size changed: ${width}x${height}")
+        handler.post {
+            if (closed) return@post
+            egl?.updateSize(width, height)
+        }
     }
 
     fun pause() {
@@ -480,16 +496,16 @@ internal class ButterscotchRenderController(
 
             scheduleNextFrame(now)
 
-        } catch (error: Exception) {
+        } catch (error: Throwable) {
             Log.e(TAG, "Native rendering failed", error)
 
             rendering = false
             stopNativeRunner()
             currentEgl.unbindWindow()
 
-            reportError(
-                "The game encountered a rendering error: ${error.message ?: "Unknown error"}"
-            )
+            val msg = "The game encountered a rendering error: ${error.message ?: error.javaClass.simpleName}"
+            ButterscotchRuntimeStatus.recordError(msg)
+            reportError(msg)
         }
     }
 

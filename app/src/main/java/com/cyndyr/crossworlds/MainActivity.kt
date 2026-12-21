@@ -40,8 +40,15 @@ import java.util.Date
 import java.util.Locale
 import java.io.File
 import android.provider.OpenableColumns
+import android.content.Context
+import android.provider.DocumentsContract
+import androidx.activity.result.contract.ActivityResultContract
+import com.cyndyr.crossworlds.data.CrossworldsStorage
+import com.cyndyr.crossworlds.data.CrossworldsStorageStatus
 import com.cyndyr.crossworlds.data.SaveManager
 import com.cyndyr.crossworlds.data.SaveResult
+import com.cyndyr.crossworlds.data.StorageAccessState
+import com.cyndyr.crossworlds.data.StorageFolderRole
 import com.cyndyr.crossworlds.runtime.ButterscotchRuntimeStatus
 import com.cyndyr.crossworlds.runtime.GameRuntimeActivity
 import com.cyndyr.crossworlds.ui.AchievementsDialog
@@ -99,6 +106,35 @@ private enum class StatusFilter(val key: String, val label: String) {
     }
 }
 
+private data class CreateDocRequest(val fileName: String, val mimeType: String, val initialUri: Uri?)
+private data class OpenDocRequest(val mimeTypes: Array<String>, val initialUri: Uri?)
+
+private class CreateDocumentWithInitialUri : ActivityResultContract<CreateDocRequest, Uri?>() {
+    override fun createIntent(context: Context, input: CreateDocRequest): Intent =
+        Intent(Intent.ACTION_CREATE_DOCUMENT).apply {
+            addCategory(Intent.CATEGORY_OPENABLE)
+            type = input.mimeType
+            putExtra(Intent.EXTRA_TITLE, input.fileName)
+            input.initialUri?.let { putExtra(DocumentsContract.EXTRA_INITIAL_URI, it) }
+        }
+
+    override fun parseResult(resultCode: Int, intent: Intent?): Uri? =
+        if (resultCode == android.app.Activity.RESULT_OK) intent?.data else null
+}
+
+private class OpenDocumentWithInitialUri : ActivityResultContract<OpenDocRequest, Uri?>() {
+    override fun createIntent(context: Context, input: OpenDocRequest): Intent =
+        Intent(Intent.ACTION_OPEN_DOCUMENT).apply {
+            addCategory(Intent.CATEGORY_OPENABLE)
+            type = "*/*"
+            putExtra(Intent.EXTRA_MIME_TYPES, input.mimeTypes)
+            input.initialUri?.let { putExtra(DocumentsContract.EXTRA_INITIAL_URI, it) }
+        }
+
+    override fun parseResult(resultCode: Int, intent: Intent?): Uri? =
+        if (resultCode == android.app.Activity.RESULT_OK) intent?.data else null
+}
+
 class MainActivity : ComponentActivity() {
 
     private val importedGames = mutableListOf<GameEntry>()
@@ -126,6 +162,8 @@ class MainActivity : ComponentActivity() {
     private var statusFilter: StatusFilter = StatusFilter.ALL
     private var searchQuery: String = ""
     private var searchBarExpanded: Boolean = false
+    private var currentStorageStatus: CrossworldsStorageStatus? = null
+    private var storageNoticeDismissed: Boolean = false
 
     private val preferences by lazy {
         getSharedPreferences("crossworlds_library", MODE_PRIVATE)
@@ -218,10 +256,30 @@ class MainActivity : ComponentActivity() {
             }
         }
 
+    // SAF folder picker for one-time authoritative Crossworlds storage authorization
+    private val storageTreeLauncher =
+        registerForActivityResult(
+            ActivityResultContracts.OpenDocumentTree()
+        ) { uri ->
+            if (uri != null) {
+                ioExecutor.execute {
+                    val status = CrossworldsStorage.saveAuthorizedTreeAndInitialize(applicationContext, uri)
+                    runOnUiThread {
+                        if (isFinishing || isDestroyed) return@runOnUiThread
+                        currentStorageStatus = status
+                        storageNoticeDismissed = status.isReady
+                        activeSettingsDialog?.updateStorageStatus(status)
+                        buildInterface(animateIn = false)
+                        Toast.makeText(this, status.message, Toast.LENGTH_LONG).show()
+                    }
+                }
+            }
+        }
+
     // SAF document creator for exporting backup archives
     private val backupExportLauncher =
         registerForActivityResult(
-            ActivityResultContracts.CreateDocument("application/zip")
+            CreateDocumentWithInitialUri()
         ) { uri ->
             val snapshot = pendingExportAppearance ?: appearanceStore.load()
             pendingExportAppearance = null
@@ -233,7 +291,7 @@ class MainActivity : ComponentActivity() {
     // SAF document picker for restoring backup archives
     private val backupImportLauncher =
         registerForActivityResult(
-            ActivityResultContracts.OpenDocument()
+            OpenDocumentWithInitialUri()
         ) { uri ->
             uri?.let { source ->
                 performBackupRestore(source)
@@ -347,9 +405,18 @@ class MainActivity : ComponentActivity() {
         loadLibrary()
         buildInterface(animateIn = savedInstanceState == null)
         inspectAllGames()
-        // Pre-load the real Butterscotch native library off the main thread so API Runtimes shows live status immediately.
+        // Pre-load Butterscotch status and run non-destructive authoritative storage verification off the main thread.
         ioExecutor.execute {
             ButterscotchRuntimeStatus.snapshot(applicationContext, attemptLoad = true)
+            val status = CrossworldsStorage.initialize(applicationContext)
+            runOnUiThread {
+                if (isFinishing || isDestroyed) return@runOnUiThread
+                currentStorageStatus = status
+                activeSettingsDialog?.updateStorageStatus(status)
+                if (!status.isReady && !storageNoticeDismissed) {
+                    buildInterface(animateIn = false)
+                }
+            }
         }
     }
 
@@ -544,7 +611,8 @@ class MainActivity : ComponentActivity() {
                 "*/*"
             ))
         } else {
-            folderPicker.launch(null)
+            val gamesHint = CrossworldsStorage.lastKnownStatus()?.gamesDir?.resolvedUri
+            folderPicker.launch(gamesHint)
         }
     }
 
@@ -866,15 +934,24 @@ class MainActivity : ComponentActivity() {
             onExportBackup = { snapshot ->
                 pendingExportAppearance = snapshot
                 val stamp = SimpleDateFormat("yyyy-MM-dd", Locale.US).format(Date())
-                backupExportLauncher.launch("crossworlds-backup-$stamp.zip")
+                val backupsHint = CrossworldsStorage.lastKnownStatus()?.appBackupsDir?.resolvedUri
+                backupExportLauncher.launch(
+                    CreateDocRequest("crossworlds-backup-$stamp.zip", "application/zip", backupsHint)
+                )
             },
             onRestoreBackup = {
-                backupImportLauncher.launch(arrayOf("application/zip", "application/octet-stream"))
+                val backupsHint = CrossworldsStorage.lastKnownStatus()?.appBackupsDir?.resolvedUri
+                backupImportLauncher.launch(
+                    OpenDocRequest(arrayOf("application/zip", "application/octet-stream"), backupsHint)
+                )
             },
             onExportAllSaves = {
                 val stamp = SimpleDateFormat("yyyy-MM-dd", Locale.US).format(Date())
                 collectionSaveExportLauncher.launch("crossworlds-saves-$stamp.zip")
             },
+            initialStorageStatus = currentStorageStatus,
+            onAuthorizeStorage = { promptStorageAuthorization() },
+            onRecheckStorage = { recheckStorageAsync(showToast = true) },
             onSave = { updated ->
                 appearanceStore.save(updated)
                 buildInterface(animateIn = false)
@@ -893,6 +970,32 @@ class MainActivity : ComponentActivity() {
         dlg.show()
     }
 
+    private fun promptStorageAuthorization() {
+        val hint = CrossworldsStorage.buildPrimaryRootPickerHint(this)
+        Toast.makeText(
+            this,
+            "Select Main Storage or your Crossworlds folder to grant directory access.",
+            Toast.LENGTH_LONG
+        ).show()
+        storageTreeLauncher.launch(hint)
+    }
+
+    private fun recheckStorageAsync(showToast: Boolean) {
+        ioExecutor.execute {
+            val status = CrossworldsStorage.initialize(applicationContext)
+            runOnUiThread {
+                if (isFinishing || isDestroyed) return@runOnUiThread
+                currentStorageStatus = status
+                if (status.isReady) storageNoticeDismissed = true
+                activeSettingsDialog?.updateStorageStatus(status)
+                buildInterface(animateIn = false)
+                if (showToast) {
+                    Toast.makeText(this, status.message, Toast.LENGTH_LONG).show()
+                }
+            }
+        }
+    }
+
     private fun performBackupExport(destinationUri: Uri, snapshot: AppearanceSettings) {
         val gamesCopy = importedGames.toList()
         ioExecutor.execute {
@@ -904,8 +1007,11 @@ class MainActivity : ComponentActivity() {
                 iconStore = iconStore,
                 apiKeyStore = apiKeyStore
             )
+            val refreshedStorage = CrossworldsStorage.initialize(applicationContext)
             runOnUiThread {
                 if (isFinishing || isDestroyed) return@runOnUiThread
+                currentStorageStatus = refreshedStorage
+                activeSettingsDialog?.updateStorageStatus(refreshedStorage)
                 when (outcome) {
                     is BackupOutcome.Success -> Toast.makeText(
                         this,
@@ -1080,6 +1186,78 @@ class MainActivity : ComponentActivity() {
 
         val cardGap = appearance.density.cardGapDp
         val sectionGap = appearance.density.sectionGapDp
+
+        // Non-blocking storage setup notice when Android scoped storage requires folder access
+        val stStatus = currentStorageStatus
+        if (stStatus != null && !stStatus.isReady && !storageNoticeDismissed) {
+            val stSurface = ContextCompat.getColor(this, R.color.cw_surface)
+            val stRaised = ContextCompat.getColor(this, R.color.cw_surface_raised)
+            val stPressed = ContextCompat.getColor(this, R.color.cw_surface_pressed)
+            val stBorder = ContextCompat.getColor(this, R.color.cw_border)
+            val stInk = ContextCompat.getColor(this, R.color.cw_ink)
+            val stSec = ContextCompat.getColor(this, R.color.cw_ink_secondary)
+            val stWarn = ContextCompat.getColor(
+                this,
+                if (stStatus.state == StorageAccessState.UNAVAILABLE) R.color.cw_danger else R.color.cw_amber
+            )
+            val noticeCard = LinearLayout(this).apply {
+                orientation = LinearLayout.VERTICAL
+                background = SurfaceStyle.rounded(this@MainActivity, stSurface, stWarn, 1f, radiusDp = 14f)
+                setPadding(14.dp(this@MainActivity), 12.dp(this@MainActivity), 14.dp(this@MainActivity), 10.dp(this@MainActivity))
+                addView(TextView(this@MainActivity).apply {
+                    text = "Shared Storage Setup · ${stStatus.state.label}"
+                    typeface = fonts.bodyBold
+                    setTextSize(TypedValue.COMPLEX_UNIT_SP, 13f)
+                    setTextColor(stInk)
+                })
+                addView(TextView(this@MainActivity).apply {
+                    text = "${stStatus.message}\nLayout: Crossworlds/Games/ · Crossworlds Backups/Game Archives/ · Crossworlds Backups/Backups/"
+                    typeface = fonts.bodyRegular
+                    setTextSize(TypedValue.COMPLEX_UNIT_SP, 11.5f)
+                    setTextColor(stSec)
+                    setLineSpacing(2f.dpF(this@MainActivity), 1.15f)
+                    setPadding(0, 4.dp(this@MainActivity), 0, 10.dp(this@MainActivity))
+                })
+                val btnRow = LinearLayout(this@MainActivity).apply { orientation = LinearLayout.HORIZONTAL }
+                btnRow.addView(TextView(this@MainActivity).apply {
+                    text = "Grant Folder Access"
+                    typeface = fonts.bodyBold
+                    setTextSize(TypedValue.COMPLEX_UNIT_SP, 12.5f)
+                    setTextColor(CrossworldsComponents.contrastTextOn(appearance.accentColor))
+                    gravity = Gravity.CENTER
+                    minHeight = 48.dp(this@MainActivity)
+                    setPadding(12.dp(this@MainActivity), 0, 12.dp(this@MainActivity), 0)
+                    isClickable = true
+                    isFocusable = true
+                    background = SurfaceStyle.ripple(this@MainActivity, appearance.accentColor, stPressed, Color.TRANSPARENT, radiusDp = 10f)
+                    setOnClickListener { promptStorageAuthorization() }
+                }, LinearLayout.LayoutParams(0, 48.dp(this@MainActivity), 1f))
+                btnRow.addView(TextView(this@MainActivity).apply {
+                    text = "Later"
+                    typeface = fonts.bodyMedium
+                    setTextSize(TypedValue.COMPLEX_UNIT_SP, 12.5f)
+                    setTextColor(stSec)
+                    gravity = Gravity.CENTER
+                    minHeight = 48.dp(this@MainActivity)
+                    setPadding(14.dp(this@MainActivity), 0, 14.dp(this@MainActivity), 0)
+                    isClickable = true
+                    isFocusable = true
+                    background = SurfaceStyle.ripple(this@MainActivity, stRaised, stPressed, stBorder, radiusDp = 10f)
+                    setOnClickListener {
+                        storageNoticeDismissed = true
+                        buildInterface(animateIn = false)
+                    }
+                }, LinearLayout.LayoutParams(
+                    LinearLayout.LayoutParams.WRAP_CONTENT,
+                    48.dp(this@MainActivity)
+                ).apply { marginStart = 8.dp(this@MainActivity) })
+                addView(btnRow)
+            }
+            body.addView(noticeCard, LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT,
+                LinearLayout.LayoutParams.WRAP_CONTENT
+            ).apply { bottomMargin = cardGap.dp(this@MainActivity) })
+        }
 
         // Section 01: Import Targets (user-togglable in Appearance settings)
         if (appearance.showAddGameSection) {

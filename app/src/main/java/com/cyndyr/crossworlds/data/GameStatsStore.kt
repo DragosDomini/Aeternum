@@ -95,7 +95,7 @@ internal object GameStatsStore {
             return
         }
 
-        val safeDuration = durationMs.coerceAtLeast(1000L)
+        val safeDuration = durationMs.coerceAtLeast(0L)
 
         synchronized(lock) {
             val root = loadRaw(context)
@@ -310,14 +310,16 @@ internal object GameStatsStore {
     }
 
     private fun loadRaw(context: Context): JSONObject {
-        val file = statsFile(context)
+        val atomicFile = atomicStatsFile(context)
+        val backupFile = File("${atomicFile.baseFile.path}.bak")
 
-        if (!file.exists()) {
+        if (!atomicFile.baseFile.exists() && !backupFile.exists()) {
             return JSONObject()
         }
 
         return try {
-            JSONObject(file.readText(Charsets.UTF_8))
+            val raw = atomicFile.readFully().toString(Charsets.UTF_8)
+            JSONObject(raw)
         } catch (_: Exception) {
             JSONObject()
         }
@@ -347,6 +349,7 @@ internal object GameStatsStore {
             if (output != null) {
                 atomicFile.failWrite(output)
             }
+            android.util.Log.e("GameStatsStore", "Failed to save library statistics", exception)
         }
     }
 }

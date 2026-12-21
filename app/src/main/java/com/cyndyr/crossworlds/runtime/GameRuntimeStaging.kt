@@ -197,7 +197,6 @@ internal object GameRuntimeStaging {
                         )
                     )
                     .firstOrNull()?.absolutePath
-                    ?: stagedDir.listFiles()?.firstOrNull { it.isFile }?.absolutePath
             }
 
             if (targetChapterNumber != null) {
@@ -357,10 +356,30 @@ internal object GameRuntimeStaging {
             stream.use { input ->
                 FileOutputStream(tempFile).use { output ->
                     input.copyTo(output, bufferSize = 32 * 1024)
+                    output.flush()
+                    output.fd.sync()
                 }
             }
-            if (destFile.exists()) destFile.delete()
-            tempFile.renameTo(destFile)
+            if (tempFile.renameTo(destFile)) {
+                true
+            } else {
+                // Fallback for filesystems that refuse overwrite-by-rename
+                val backupFile = File(destFile.parentFile, "${destFile.name}.bak")
+                if (backupFile.exists()) backupFile.delete()
+                val hadDest = destFile.exists()
+                if (hadDest && !destFile.renameTo(backupFile)) {
+                    tempFile.delete()
+                    return false
+                }
+                val moved = tempFile.renameTo(destFile)
+                if (moved) {
+                    backupFile.delete()
+                } else {
+                    if (hadDest) backupFile.renameTo(destFile)
+                    tempFile.delete()
+                }
+                moved
+            }
         } catch (_: Exception) {
             tempFile.delete()
             false

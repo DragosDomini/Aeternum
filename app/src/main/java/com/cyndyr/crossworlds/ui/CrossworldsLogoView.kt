@@ -79,10 +79,13 @@ internal object CrossworldsHeroBuilder {
             )
         }
 
+        val isPortrait = context.resources.configuration.orientation == android.content.res.Configuration.ORIENTATION_PORTRAIT
         val content = LinearLayout(context).apply {
             orientation = LinearLayout.VERTICAL
             val topPad = if (heroBitmap != null) 44.dp(context) else 28.dp(context)
-            setPadding(20.dp(context), topPad, 12.dp(context), 20.dp(context))
+            val startPad = if (isPortrait) 16.dp(context) else 20.dp(context)
+            val endPad = if (isPortrait) 8.dp(context) else 12.dp(context)
+            setPadding(startPad, topPad, endPad, 20.dp(context))
         }
 
         // Row: Emblem + Orbitron wordmark + quiet artwork & settings buttons
@@ -108,14 +111,16 @@ internal object CrossworldsHeroBuilder {
             val img = ImageView(context).apply {
                 importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
             }
-            heroIconSpec.applyTo(img, padPx = 10.dp(context), accentColor = accentColor)
+            heroIconSpec.applyTo(img, padPx = if (isPortrait) 9.dp(context) else 10.dp(context), accentColor = accentColor)
             addView(img, FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT))
         }
-        topRow.addView(emblemTile, LinearLayout.LayoutParams(52.dp(context), 52.dp(context)))
+        val emblemSize = if (isPortrait) 48.dp(context) else 52.dp(context)
+        topRow.addView(emblemTile, LinearLayout.LayoutParams(emblemSize, emblemSize))
 
         val titleCol = LinearLayout(context).apply {
             orientation = LinearLayout.VERTICAL
-            setPadding(14.dp(context), 0, 4.dp(context), 0)
+            val titleStartPad = if (isPortrait) 10.dp(context) else 14.dp(context)
+            setPadding(titleStartPad, 0, 4.dp(context), 0)
         }
 
         val p1 = context.getString(R.string.logo_word_primary)
@@ -129,19 +134,13 @@ internal object CrossworldsHeroBuilder {
         }
 
         titleCol.addView(
-            TextView(context).apply {
+            AutoFitWordmarkTextView(context, maxSp = 21f, minSp = 9f).apply {
                 text = lockup
                 typeface = fonts.orbitronBold
-                setTextSize(TypedValue.COMPLEX_UNIT_SP, 20f)
                 letterSpacing = 0.03f
                 maxLines = 1
-                includeFontPadding = false
-                setAutoSizeTextTypeUniformWithConfiguration(
-                    11,
-                    22,
-                    1,
-                    TypedValue.COMPLEX_UNIT_SP
-                )
+                includeFontPadding = true
+                ellipsize = null
             },
             LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.MATCH_PARENT,
@@ -152,9 +151,10 @@ internal object CrossworldsHeroBuilder {
         titleCol.addView(TextView(context).apply {
             text = context.getString(R.string.logo_tagline)
             typeface = fonts.bodyRegular
-            setTextSize(TypedValue.COMPLEX_UNIT_SP, 13f)
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, if (isPortrait) 12f else 13f)
             setTextColor(inkSecondary)
-            setPadding(0, 3.dp(context), 0, 0)
+            maxLines = 2
+            setPadding(0, 2.dp(context), 0, 0)
         })
 
         topRow.addView(titleCol, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
@@ -211,3 +211,73 @@ internal object CrossworldsHeroBuilder {
         return wrapper
     }
 }
+
+/**
+ * Custom TextView that measures the rendered width of Orbitron display text (including
+ * letterSpacing) and scales textSize smoothly down so the full wordmark never clips
+ * in portrait, split-screen, or narrow foldable widths.
+ */
+internal class AutoFitWordmarkTextView(
+    context: Context,
+    private val maxSp: Float = 21f,
+    private val minSp: Float = 9f
+) : TextView(context) {
+
+    init {
+        setTextSize(TypedValue.COMPLEX_UNIT_SP, maxSp)
+    }
+
+    override fun onMeasure(widthMeasureSpec: Int, heightMeasureSpec: Int) {
+        val availWidth = MeasureSpec.getSize(widthMeasureSpec) - paddingLeft - paddingRight - (4f * resources.displayMetrics.density).toInt()
+        if (availWidth > 0 && MeasureSpec.getMode(widthMeasureSpec) != MeasureSpec.UNSPECIFIED) {
+            fitToWidth(availWidth)
+        }
+        super.onMeasure(widthMeasureSpec, heightMeasureSpec)
+    }
+
+    override fun onSizeChanged(w: Int, h: Int, oldw: Int, oldh: Int) {
+        super.onSizeChanged(w, h, oldw, oldh)
+        if (w != oldw && w > 0) {
+            val availWidth = w - paddingLeft - paddingRight - (4f * resources.displayMetrics.density).toInt()
+            if (availWidth > 0) {
+                fitToWidth(availWidth)
+            }
+        }
+    }
+
+    private fun fitToWidth(targetWidthPx: Int) {
+        val raw = text?.toString().orEmpty()
+        if (raw.isEmpty()) return
+        val scaledDensity = resources.displayMetrics.scaledDensity
+        val maxPx = maxSp * scaledDensity
+        val minPx = minSp * scaledDensity
+
+        var low = minPx
+        var high = maxPx
+        val testPaint = paint
+        val savedSize = testPaint.textSize
+
+        testPaint.textSize = high
+        var best = if (testPaint.measureText(raw) <= targetWidthPx) {
+            high
+        } else {
+            var candidate = minPx
+            repeat(12) {
+                val mid = (low + high) * 0.5f
+                testPaint.textSize = mid
+                if (testPaint.measureText(raw) <= targetWidthPx) {
+                    candidate = mid
+                    low = mid
+                } else {
+                    high = mid
+                }
+            }
+            candidate
+        }
+        testPaint.textSize = savedSize
+        if (kotlin.math.abs(textSize - best) > 0.5f) {
+            setTextSize(TypedValue.COMPLEX_UNIT_PX, best)
+        }
+    }
+}
+
