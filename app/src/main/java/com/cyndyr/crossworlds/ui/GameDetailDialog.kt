@@ -40,6 +40,8 @@ internal class GameDetailDialog(
     private val accentColor: Int,
     private val chapterOptions: List<DeltaruneChapterOption>? = null,
     private val onLaunchChapter: ((Int) -> String?)? = null,
+    private val onSelectChapterFolder: ((Int) -> Unit)? = null,
+    private val onClearChapterFolder: ((Int) -> Unit)? = null,
     private val onLaunch: () -> String?,
     private val onOpenProfile: () -> Unit = {},
     private val onManageSaves: () -> Unit = {},
@@ -323,6 +325,18 @@ internal class GameDetailDialog(
                             launchNotice.visibility = View.VISIBLE
                         } else {
                             dlg.dismiss()
+                        }
+                    },
+                    onSelectChapterFolder = onSelectChapterFolder?.let { cb ->
+                        { chNum ->
+                            dlg.dismiss()
+                            cb(chNum)
+                        }
+                    },
+                    onClearChapterFolder = onClearChapterFolder?.let { cb ->
+                        { chNum ->
+                            dlg.dismiss()
+                            cb(chNum)
                         }
                     }
                 ),

@@ -39,7 +39,9 @@ internal data class GameEntry(
 internal data class DeltaruneChapterOption(
     val number: Int,
     val label: String,
-    val available: Boolean
+    val available: Boolean,
+    val customFolderUri: String? = null,
+    val customFolderName: String? = null
 )
 
 internal object CrossworldsComponents {
@@ -210,6 +212,8 @@ internal object CrossworldsComponents {
         detectedEngine: GameEngine = game.engine,
         chapterOptions: List<DeltaruneChapterOption>? = null,
         onLaunchChapter: ((Int) -> Unit)? = null,
+        onSelectChapterFolder: ((Int) -> Unit)? = null,
+        onClearChapterFolder: ((Int) -> Unit)? = null,
         onPlay: () -> Unit,
         onOpenDetails: () -> Unit,
         onCustomizeIcon: () -> Unit,
@@ -403,7 +407,16 @@ internal object CrossworldsComponents {
 
         if (!chapterOptions.isNullOrEmpty() && onLaunchChapter != null) {
             container.addView(
-                buildChapterDropdown(context, fonts, chapterOptions, accentColor, pressed, onLaunchChapter),
+                buildChapterDropdown(
+                    context = context,
+                    fonts = fonts,
+                    chapters = chapterOptions,
+                    accentColor = accentColor,
+                    pressedColor = pressed,
+                    onLaunchChapter = onLaunchChapter,
+                    onSelectChapterFolder = onSelectChapterFolder,
+                    onClearChapterFolder = onClearChapterFolder
+                ),
                 LinearLayout.LayoutParams(
                     LinearLayout.LayoutParams.MATCH_PARENT,
                     LinearLayout.LayoutParams.WRAP_CONTENT
@@ -432,7 +445,9 @@ internal object CrossworldsComponents {
         chapters: List<DeltaruneChapterOption>,
         accentColor: Int,
         pressedColor: Int,
-        onLaunchChapter: (Int) -> Unit
+        onLaunchChapter: (Int) -> Unit,
+        onSelectChapterFolder: ((Int) -> Unit)? = null,
+        onClearChapterFolder: ((Int) -> Unit)? = null
     ): View {
         val surfaceRaised = ContextCompat.getColor(context, R.color.cw_surface_raised)
         val border = ContextCompat.getColor(context, R.color.cw_border)
@@ -486,7 +501,7 @@ internal object CrossworldsComponents {
         )
         headerRow.addView(
             TextView(context).apply {
-                text = if (readyCount > 0) "$readyCount/${chapters.size} found" else "Select chapter"
+                text = if (readyCount > 0) "$readyCount/${chapters.size} ready" else "Select folders"
                 typeface = fonts.bodyRegular
                 setTextSize(TypedValue.COMPLEX_UNIT_SP, 11.5f)
                 setTextColor(if (readyCount > 0) emerald else inkMuted)
@@ -501,41 +516,112 @@ internal object CrossworldsComponents {
                 orientation = LinearLayout.HORIZONTAL
                 gravity = Gravity.CENTER_VERTICAL
                 minimumHeight = 48.dp(context)
-                setPadding(10.dp(context), 0, 10.dp(context), 0)
-                isClickable = true
-                isFocusable = true
-                contentDescription = "Launch ${ch.label}"
-                background = SurfaceStyle.ripple(
+                setPadding(10.dp(context), 0, if (onSelectChapterFolder != null) 4.dp(context) else 10.dp(context), 0)
+                background = SurfaceStyle.rounded(
                     context,
                     if (ch.available) accentTint(accentColor, 26) else Color.TRANSPARENT,
-                    pressedColor,
                     border,
+                    1f,
                     radiusDp = 8f
                 )
-                setOnClickListener { onLaunchChapter(ch.number) }
             }
-            row.addView(
+
+            val mainArea = LinearLayout(context).apply {
+                orientation = LinearLayout.HORIZONTAL
+                gravity = Gravity.CENTER_VERTICAL
+                minimumHeight = 48.dp(context)
+                isClickable = true
+                isFocusable = true
+                contentDescription = if (ch.available) "Launch ${ch.label}" else "Select folder for ${ch.label}"
+                background = SurfaceStyle.ripple(context, Color.TRANSPARENT, pressedColor, Color.TRANSPARENT, radiusDp = 8f)
+                setOnClickListener {
+                    if (ch.available) {
+                        onLaunchChapter(ch.number)
+                    } else if (onSelectChapterFolder != null) {
+                        onSelectChapterFolder(ch.number)
+                    } else {
+                        onLaunchChapter(ch.number)
+                    }
+                }
+            }
+
+            val textCol = LinearLayout(context).apply {
+                orientation = LinearLayout.VERTICAL
+                gravity = Gravity.CENTER_VERTICAL
+            }
+            textCol.addView(
                 TextView(context).apply {
                     text = ch.label
                     typeface = fonts.bodyMedium
                     setTextSize(TypedValue.COMPLEX_UNIT_SP, 12.5f)
                     setTextColor(if (ch.available) ink else inkMuted)
-                },
-                LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
+                }
             )
-            row.addView(
+            if (!ch.customFolderName.isNullOrBlank()) {
+                textCol.addView(
+                    TextView(context).apply {
+                        text = ch.customFolderName
+                        typeface = fonts.bodyRegular
+                        setTextSize(TypedValue.COMPLEX_UNIT_SP, 10.5f)
+                        setTextColor(emerald)
+                        maxLines = 1
+                        ellipsize = TextUtils.TruncateAt.MIDDLE
+                    }
+                )
+            }
+            mainArea.addView(textCol, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
+            mainArea.addView(
                 TextView(context).apply {
-                    text = if (ch.available) "▶ Play" else "Missing"
+                    text = if (ch.available) "▶ Play" else "Select Folder"
                     typeface = fonts.bodyBold
                     setTextSize(TypedValue.COMPLEX_UNIT_SP, 11.5f)
                     setTextColor(if (ch.available) accentColor else inkMuted)
+                    setPadding(8.dp(context), 0, 8.dp(context), 0)
                 }
             )
+            row.addView(mainArea, LinearLayout.LayoutParams(0, 48.dp(context), 1f))
+
+            if (onSelectChapterFolder != null) {
+                val folderBtn = TextView(context).apply {
+                    text = if (ch.customFolderUri != null) "⋯" else "📁"
+                    textSize = if (ch.customFolderUri != null) 16f else 14f
+                    typeface = fonts.bodyBold
+                    setTextColor(if (ch.customFolderUri != null) emerald else inkMuted)
+                    gravity = Gravity.CENTER
+                    minWidth = 48.dp(context)
+                    minHeight = 48.dp(context)
+                    isClickable = true
+                    isFocusable = true
+                    contentDescription = if (ch.customFolderUri != null) {
+                        "Change or clear folder for ${ch.label}"
+                    } else {
+                        "Select folder for ${ch.label}"
+                    }
+                    background = SurfaceStyle.ripple(context, Color.TRANSPARENT, pressedColor, Color.TRANSPARENT, radiusDp = 8f)
+                    setOnClickListener {
+                        if (ch.customFolderUri != null && onClearChapterFolder != null) {
+                            val opts = arrayOf("Change ${ch.label} Folder", "Reset to Auto-Detect")
+                            android.app.AlertDialog.Builder(context)
+                                .setTitle(ch.label)
+                                .setItems(opts) { _, which ->
+                                    if (which == 0) onSelectChapterFolder(ch.number)
+                                    else onClearChapterFolder(ch.number)
+                                }
+                                .setNegativeButton("Cancel", null)
+                                .show()
+                        } else {
+                            onSelectChapterFolder(ch.number)
+                        }
+                    }
+                }
+                row.addView(folderBtn, LinearLayout.LayoutParams(48.dp(context), 48.dp(context)))
+            }
+
             listContainer.addView(
                 row,
                 LinearLayout.LayoutParams(
                     LinearLayout.LayoutParams.MATCH_PARENT,
-                    48.dp(context)
+                    LinearLayout.LayoutParams.WRAP_CONTENT
                 ).apply {
                     if (idx > 0) topMargin = 6.dp(context)
                 }

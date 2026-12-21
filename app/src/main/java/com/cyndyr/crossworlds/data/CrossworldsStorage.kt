@@ -113,6 +113,7 @@ object CrossworldsStorage {
 
     const val ROOT_DIR_NAME = "Crossworlds"
     const val GAMES_DIR_NAME = "Games"
+    const val DELTARUNE_DIR_NAME = "DELTARUNE"
     const val BACKUPS_ROOT_NAME = "Crossworlds Backups"
     const val GAME_ARCHIVES_DIR_NAME = "Game Archives"
     const val APP_BACKUPS_DIR_NAME = "Backups"
@@ -314,6 +315,79 @@ object CrossworldsStorage {
             StorageFolderRole.GAME_ARCHIVES -> status.gameArchivesDir.resolvedUri
             StorageFolderRole.APP_BACKUPS -> status.appBackupsDir.resolvedUri
         }
+    }
+
+    /**
+     * Resolves a subfolder inside Main Storage/Crossworlds/Games/ (for example, "DELTARUNE")
+     * using the authorized SAF tree. Matches exact capitalization first, then falls back
+     * to a case-insensitive match. Returns a document URI suitable for EXTRA_INITIAL_URI,
+     * or null if the folder does not exist or storage is not authorized.
+     */
+    fun resolveGameSubdirUri(context: Context, subfolderName: String): Uri? {
+        val status = initialize(context)
+        val gamesDir = status.gamesDir
+        if (!gamesDir.exists || !gamesDir.accessible) return null
+        val treeUri = getAuthorizedTreeUri(context) ?: return null
+        val gamesSafUri = gamesDir.resolvedUri ?: return null
+        val gamesDocId = try {
+            DocumentsContract.getDocumentId(gamesSafUri)
+        } catch (_: Exception) {
+            return null
+        }
+        val children = queryChildDocs(context.contentResolver, treeUri, gamesDocId)
+        val match = children.firstOrNull { it.isDirectory && it.name == subfolderName }
+            ?: children.firstOrNull { it.isDirectory && it.name.equals(subfolderName, ignoreCase = true) }
+            ?: return null
+        return DocumentsContract.buildDocumentUriUsingTree(treeUri, match.id)
+    }
+
+    /**
+     * Returns an initial SAF picker URI targeting Main Storage/Crossworlds/Games/DELTARUNE/
+     * when present, otherwise falling back to Main Storage/Crossworlds/Games/.
+     */
+    fun buildDeltarunePickerHint(context: Context): Uri? {
+        return resolveGameSubdirUri(context, DELTARUNE_DIR_NAME)
+            ?: lastKnownStatus()?.gamesDir?.resolvedUri
+            ?: buildInitialUriForPicker(context, StorageFolderRole.GAMES)
+    }
+
+    /**
+     * Scans immediate child folders of Main Storage/Crossworlds/Games/DELTARUNE/ (via the
+     * authorized SAF tree) and returns their display names. Returns empty list if not
+     * authorized or if the folder is absent.
+     */
+    fun listDeltaruneSubfolders(context: Context): List<Pair<String, Uri>> {
+        val deltaruneUri = resolveGameSubdirUri(context, DELTARUNE_DIR_NAME) ?: return emptyList()
+        val treeUri = getAuthorizedTreeUri(context) ?: return emptyList()
+        val docId = try {
+            DocumentsContract.getDocumentId(deltaruneUri)
+        } catch (_: Exception) {
+            return emptyList()
+        }
+        return queryChildDocs(context.contentResolver, treeUri, docId)
+            .filter { it.isDirectory }
+            .map { it.name to DocumentsContract.buildDocumentUriUsingTree(treeUri, it.id) }
+    }
+
+    /**
+     * Resolves (authorizedTreeUri, chapterFolderDocId) for a Deltarune chapter folder
+     * inside Main Storage/Crossworlds/Games/DELTARUNE/ (e.g. chapter1_windows/).
+     */
+    fun resolveDeltaruneChapterTreeAndDocId(context: Context, chapterNumber: Int): Pair<Uri, String>? {
+        val deltaruneUri = resolveGameSubdirUri(context, DELTARUNE_DIR_NAME) ?: return null
+        val treeUri = getAuthorizedTreeUri(context) ?: return null
+        val deltaruneDocId = try {
+            DocumentsContract.getDocumentId(deltaruneUri)
+        } catch (_: Exception) {
+            return null
+        }
+        val chapterRegex = Regex("""^(?:chapter|ch)[\s_-]?([1-9])\b""", RegexOption.IGNORE_CASE)
+        val match = queryChildDocs(context.contentResolver, treeUri, deltaruneDocId)
+            .firstOrNull { entry ->
+                entry.isDirectory &&
+                    chapterRegex.find(entry.name)?.groupValues?.getOrNull(1)?.toIntOrNull() == chapterNumber
+            } ?: return null
+        return treeUri to match.id
     }
 
     /**

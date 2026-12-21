@@ -6,8 +6,6 @@ import android.content.res.ColorStateList
 import android.graphics.Canvas
 import android.graphics.Color
 import android.graphics.Paint
-import android.graphics.PorterDuff
-import android.graphics.PorterDuffColorFilter
 import android.graphics.drawable.ColorDrawable
 import android.graphics.drawable.GradientDrawable
 import android.text.SpannableStringBuilder
@@ -620,9 +618,8 @@ internal class SettingsDialog(
             }
         )
 
-        // --- Dropdown 3: SteamGridDB & GitHub Projects API ---
+        // --- Dropdown 3: SteamGridDB & GitHub Repository Check ---
         val ghStore = ApiKeyStore(context)
-        var hasGhToken = ghStore.hasGitHubToken()
         val apiSummary = TextView(context).apply {
             typeface = fonts.bodyRegular
             setTextSize(TypedValue.COMPLEX_UNIT_SP, 11.5f)
@@ -631,7 +628,7 @@ internal class SettingsDialog(
         val apiCheckStates = linkedMapOf<String, Pair<String, Int>>()
         fun refreshDefaultApiSummary() {
             val sgdbText = apiCheckStates["SGDB"]?.first ?: if (hasApiKey) "SGDB key" else "SGDB no key"
-            val ghText = apiCheckStates["GitHub"]?.first ?: if (hasGhToken) "GH token" else "GH public"
+            val ghText = apiCheckStates["GitHub"]?.first ?: "GH repo"
             val extra = listOfNotNull(apiCheckStates["Steam"]?.first, apiCheckStates["Ext"]?.first)
             val allParts = buildList {
                 add(sgdbText)
@@ -640,7 +637,7 @@ internal class SettingsDialog(
             }
             apiSummary.text = allParts.joinToString(" · ")
             val anyErr = apiCheckStates.values.any { it.second == R.color.cw_danger }
-            val anyOk = apiCheckStates.values.any { it.second == R.color.cw_emerald } || hasApiKey || hasGhToken
+            val anyOk = apiCheckStates.values.any { it.second == R.color.cw_emerald } || hasApiKey
             val colRes = when {
                 anyErr -> R.color.cw_danger
                 anyOk -> R.color.cw_emerald
@@ -790,7 +787,7 @@ internal class SettingsDialog(
             }
         )
 
-        // Divider + GitHub Projects API checker
+        // Divider + GitHub Repository Check (public, read-only)
         apiBody.addView(
             View(context).apply { setBackgroundColor(border) },
             LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, 1.dp(context)).apply {
@@ -806,78 +803,18 @@ internal class SettingsDialog(
                 setTextColor(ink)
             }
         )
-        val ghTokenHint = TextView(context).apply {
-            text = if (hasGhToken) {
-                "Optional token saved (encrypted) · Public repo check works without a token. Read-only check (no importer)."
-            } else {
-                "Public repository reachability check works without a token. Optional PAT adds rate limit / Projects v2 read check."
-            }
-            typeface = fonts.bodyRegular
-            setTextSize(TypedValue.COMPLEX_UNIT_SP, 11.5f)
-            setTextColor(if (hasGhToken) ContextCompat.getColor(context, R.color.cw_emerald) else inkSecondary)
-            setPadding(0, 2.dp(context), 0, 6.dp(context))
-        }
-        apiBody.addView(ghTokenHint)
-
-        val ghTokenInput = android.widget.EditText(context).apply {
-            hint = "Optional GitHub token (ghp_... / github_pat_...)"
-            setText(ghStore.getGitHubToken())
-            inputType = android.text.InputType.TYPE_CLASS_TEXT or android.text.InputType.TYPE_TEXT_VARIATION_PASSWORD
-            typeface = fonts.monoRegular
-            setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f)
-            setTextColor(ink)
-            setHintTextColor(inkMuted)
-            isSingleLine = true
-            minHeight = 48.dp(context)
-            setPadding(12.dp(context), 10.dp(context), 12.dp(context), 10.dp(context))
-            background = SurfaceStyle.rounded(context, surface, border, 1f, radiusDp = 10f)
-        }
         apiBody.addView(
-            ghTokenInput,
-            LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT)
-        )
-
-        val ghBtnRow = LinearLayout(context).apply {
-            orientation = LinearLayout.HORIZONTAL
-            gravity = Gravity.CENTER_VERTICAL
-        }
-        val ghSaveBtn = TextView(context).apply {
-            text = "Save Token"
-            typeface = fonts.bodyMedium
-            setTextSize(TypedValue.COMPLEX_UNIT_SP, 12.5f)
-            setTextColor(draft.accentColor)
-            gravity = Gravity.CENTER
-            minHeight = 48.dp(context)
-            isClickable = true
-            isFocusable = true
-            background = SurfaceStyle.ripple(context, surfaceRaised, pressed, border, radiusDp = 10f)
-        }
-        val ghClearBtn = TextView(context).apply {
-            text = "Clear"
-            typeface = fonts.bodyMedium
-            setTextSize(TypedValue.COMPLEX_UNIT_SP, 12.5f)
-            setTextColor(inkSecondary)
-            gravity = Gravity.CENTER
-            minHeight = 48.dp(context)
-            isClickable = true
-            isFocusable = true
-            background = SurfaceStyle.ripple(context, surfaceRaised, pressed, border, radiusDp = 10f)
-        }
-        accentOutlineButtons.add(ghSaveBtn)
-        ghBtnRow.addView(ghSaveBtn, LinearLayout.LayoutParams(0, 48.dp(context), 1f))
-        ghBtnRow.addView(
-            ghClearBtn,
-            LinearLayout.LayoutParams(88.dp(context), 48.dp(context)).apply { marginStart = 8.dp(context) }
-        )
-        apiBody.addView(
-            ghBtnRow,
-            LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply {
-                topMargin = 8.dp(context)
+            TextView(context).apply {
+                text = "Read-only reachability check for the public Crossworlds repository on GitHub (no token required)."
+                typeface = fonts.bodyRegular
+                setTextSize(TypedValue.COMPLEX_UNIT_SP, 11.5f)
+                setTextColor(inkSecondary)
+                setPadding(0, 2.dp(context), 0, 2.dp(context))
             }
         )
 
         val ghCheckStatus = TextView(context).apply {
-            text = "Ready to check api.github.com (REST + Projects v2)."
+            text = "Ready to check DragosDomini/Crossworlds on api.github.com."
             typeface = fonts.monoRegular
             setTextSize(TypedValue.COMPLEX_UNIT_SP, 11f)
             setTextColor(inkMuted)
@@ -897,57 +834,24 @@ internal class SettingsDialog(
         }
         accentFillButtons.add(checkGhBtn)
 
-        ghSaveBtn.setOnClickListener {
-            val raw = ghTokenInput.text?.toString().orEmpty().trim()
-            if (raw.isEmpty()) {
-                ghStore.clearGitHubToken()
-                hasGhToken = false
-                ghTokenHint.text = "Token cleared · Public repo check remains available without a token."
-                ghTokenHint.setTextColor(inkSecondary)
-                refreshDefaultApiSummary()
-            } else if (ghStore.saveGitHubToken(raw)) {
-                hasGhToken = true
-                ghTokenHint.text = "Optional token saved (encrypted) · Read-only check (no importer)."
-                ghTokenHint.setTextColor(ContextCompat.getColor(context, R.color.cw_emerald))
-                refreshDefaultApiSummary()
-            } else {
-                ghTokenHint.text = "Could not encrypt token on this device."
-                ghTokenHint.setTextColor(ContextCompat.getColor(context, R.color.cw_danger))
-            }
-        }
-        ghClearBtn.setOnClickListener {
-            ghStore.clearGitHubToken()
-            hasGhToken = false
-            ghTokenInput.setText("")
-            ghTokenHint.text = "Token cleared · Public repo check remains available without a token."
-            ghTokenHint.setTextColor(inkSecondary)
-            ghCheckStatus.text = "Ready to check public repo DragosDomini/Crossworlds."
-            ghCheckStatus.setTextColor(inkMuted)
-            refreshDefaultApiSummary()
-        }
         checkGhBtn.setOnClickListener {
-            val tokenToUse = ghTokenInput.text?.toString()?.trim().orEmpty().ifEmpty { ghStore.getGitHubToken() }
             checkGhBtn.isEnabled = false
             checkGhBtn.text = "Checking Repository…"
-            ghCheckStatus.text = if (tokenToUse.isNotEmpty()) {
-                "Checking DragosDomini/Crossworlds (authenticated read-only)…"
-            } else {
-                "Checking public repository DragosDomini/Crossworlds (no token needed)…"
-            }
+            ghCheckStatus.text = "Checking public repository DragosDomini/Crossworlds…"
             ghCheckStatus.setTextColor(inkSecondary)
             val mainHandler = android.os.Handler(android.os.Looper.getMainLooper())
             Thread {
-                val res = GitHubApiClient.checkProjectsApi(token = tokenToUse)
+                val res = GitHubApiClient.checkProjectsApi()
                 mainHandler.post {
                     if (dialog?.isShowing != true) return@post
                     checkGhBtn.isEnabled = true
                     checkGhBtn.text = "Check Crossworlds Repository"
                     when (res) {
                         is GitHubCheckResult.Success -> {
-                            val status = when {
-                                !res.repoReachable -> IntegrationStatus.UNAVAILABLE
-                                tokenToUse.isNotEmpty() && res.authenticatedUser != null -> IntegrationStatus.CONNECTED
-                                else -> IntegrationStatus.AVAILABLE
+                            val status = if (res.repoReachable) {
+                                IntegrationStatus.AVAILABLE
+                            } else {
+                                IntegrationStatus.UNAVAILABLE
                             }
                             val lines = buildList {
                                 add("${status.label} · HTTP ${res.httpCode} (${res.elapsedMs} ms)")
@@ -961,24 +865,16 @@ internal class SettingsDialog(
                                 } else {
                                     add("Repo ${res.repoFullName}: unavailable")
                                 }
-                                if (tokenToUse.isNotEmpty()) {
-                                    val user = res.authenticatedUser ?: "unknown user"
-                                    val proj = if (res.projectsV2Ready) "Projects v2 OK" else "Projects v2 denied (needs read:project)"
-                                    add("Auth: @$user · $proj")
-                                    res.scopesHeader?.let { add("Scopes: $it") }
-                                } else {
-                                    add("Token: Not configured (not required for public repo check)")
-                                }
                             }
                             ghCheckStatus.text = lines.joinToString("\n")
                             val statusColorRes = when (status) {
-                                IntegrationStatus.CONNECTED, IntegrationStatus.AVAILABLE -> R.color.cw_emerald
+                                IntegrationStatus.AVAILABLE -> R.color.cw_emerald
                                 else -> R.color.cw_danger
                             }
                             ghCheckStatus.setTextColor(ContextCompat.getColor(context, statusColorRes))
                             updateApiSummaryEntry(
                                 "GitHub",
-                                "GH ${if (status == IntegrationStatus.CONNECTED || status == IntegrationStatus.AVAILABLE) "OK" else "err"}",
+                                "GH ${if (status == IntegrationStatus.AVAILABLE) "OK" else "err"}",
                                 statusColorRes
                             )
                         }
@@ -2675,77 +2571,82 @@ internal class SettingsDialog(
             }
         )
 
-        // Hidden little G.I.R. easter egg tucked at the bottom of Settings
-        val girQuotesNormal = listOf(
-            "TACOS!",
-            "I'm gonna sing the Doom Song now!",
-            "Want some taquitos?",
-            "Ooh! A rubber piggy!",
-            "I made it myself!",
-            "Wheeeee!"
+        // Signature text shifting strictly through Pansexual flag colors (#FF218C, #FFD800, #21B1FF)
+        // Hard-edged color stops prevent linear interpolation from creating orange or green hues.
+        val panPink = Color.parseColor("#FF218C")
+        val panYellow = Color.parseColor("#FFD800")
+        val panBlue = Color.parseColor("#21B1FF")
+        val signatureColors = intArrayOf(
+            panPink, panPink,
+            panYellow, panYellow,
+            panBlue, panBlue
         )
-        val girQuotesDuty = listOf(
-            "Yes, my master!",
-            "Reporting for duty, sir!",
-            "Doom doom doom doom doom!",
-            "Initiating SIR unit protocol!"
+        val signaturePositions = floatArrayOf(
+            0f, 0.333f,
+            0.3334f, 0.666f,
+            0.6664f, 1f
         )
-        var girTapCount = 0
-        val girRow = LinearLayout(context).apply {
-            orientation = LinearLayout.HORIZONTAL
+        val signatureText = TextView(context).apply {
+            text = "CyndyrAeternum was here."
+            typeface = fonts.bodyBold
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 12.5f)
             gravity = Gravity.CENTER
-            setPadding(8.dp(context), 12.dp(context), 8.dp(context), 4.dp(context))
-            alpha = 0.85f
+            setPadding(12.dp(context), 14.dp(context), 12.dp(context), 8.dp(context))
+            contentDescription = "CyndyrAeternum was here."
         }
-        val girView = ImageView(context).apply {
-            setImageResource(R.drawable.gir_dog_easter_egg)
-            scaleType = ImageView.ScaleType.FIT_CENTER
-            adjustViewBounds = true
-            contentDescription = "Tiny G.I.R. robot easter egg. Tap to toggle duty mode."
-            isClickable = true
-            isFocusable = true
+        val gradientMatrix = android.graphics.Matrix()
+        var signatureAnimator: android.animation.ValueAnimator? = null
+        var signatureShader: android.graphics.LinearGradient? = null
+        var shaderSpan = 0f
+
+        fun ensureSignatureShader() {
+            val w = signatureText.width.toFloat()
+            if (w <= 0f) return
+            if (signatureShader == null || shaderSpan != w) {
+                shaderSpan = w
+                signatureShader = android.graphics.LinearGradient(
+                    0f, 0f, shaderSpan, 0f,
+                    signatureColors,
+                    signaturePositions,
+                    android.graphics.Shader.TileMode.REPEAT
+                )
+                signatureText.paint.shader = signatureShader
+            }
         }
-        val girQuoteText = TextView(context).apply {
-            text = "psst… tap me"
-            typeface = fonts.monoRegular
-            setTextSize(TypedValue.COMPLEX_UNIT_SP, 10.5f)
-            setTextColor(inkMuted)
-            setPadding(10.dp(context), 6.dp(context), 10.dp(context), 6.dp(context))
-            background = SurfaceStyle.rounded(context, bg, border, 1f, radiusDp = 10f)
+
+        signatureText.addOnLayoutChangeListener { _, _, _, _, _, _, _, _, _ ->
+            ensureSignatureShader()
+            signatureText.invalidate()
         }
-        val dutyTint = PorterDuffColorFilter(Color.argb(95, 255, 42, 64), PorterDuff.Mode.SRC_ATOP)
-        girView.setOnClickListener {
-            girTapCount++
-            val enteringDuty = (girTapCount % 3 == 0)
-            girView.colorFilter = if (enteringDuty) dutyTint else null
-            girView.animate()
-                .scaleX(1.18f).scaleY(0.88f)
-                .setDuration(90L)
-                .withEndAction {
-                    girView.animate().scaleX(1f).scaleY(1f).setDuration(140L).start()
+        signatureText.addOnAttachStateChangeListener(object : View.OnAttachStateChangeListener {
+            override fun onViewAttachedToWindow(v: View) {
+                signatureAnimator?.cancel()
+                signatureAnimator = android.animation.ValueAnimator.ofFloat(0f, 1f).apply {
+                    duration = 4200L
+                    repeatCount = android.animation.ValueAnimator.INFINITE
+                    repeatMode = android.animation.ValueAnimator.RESTART
+                    interpolator = android.view.animation.LinearInterpolator()
+                    addUpdateListener { anim ->
+                        ensureSignatureShader()
+                        val shader = signatureShader ?: return@addUpdateListener
+                        val frac = anim.animatedValue as Float
+                        gradientMatrix.setTranslate(frac * shaderSpan, 0f)
+                        shader.setLocalMatrix(gradientMatrix)
+                        signatureText.invalidate()
+                    }
+                    start()
                 }
-                .start()
-            val quote = if (enteringDuty) {
-                girQuotesDuty[(girTapCount / 3) % girQuotesDuty.size]
-            } else {
-                girQuotesNormal[girTapCount % girQuotesNormal.size]
             }
-            girQuoteText.text = quote
-            girQuoteText.setTextColor(
-                if (enteringDuty) Color.rgb(255, 110, 120) else Color.rgb(184, 224, 148)
-            )
-            girRow.alpha = 1f
-        }
-        girRow.addView(girView, LinearLayout.LayoutParams(52.dp(context), 70.dp(context)))
-        girRow.addView(
-            girQuoteText,
-            LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply {
-                marginStart = 8.dp(context)
+
+            override fun onViewDetachedFromWindow(v: View) {
+                signatureAnimator?.cancel()
+                signatureAnimator = null
             }
-        )
+        })
         scrollContent.addView(
-            girRow,
-            LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply {
+            signatureText,
+            LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply {
+                gravity = Gravity.CENTER_HORIZONTAL
                 topMargin = 10.dp(context)
                 bottomMargin = 4.dp(context)
             }

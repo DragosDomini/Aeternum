@@ -51,6 +51,7 @@ class GameRuntimeActivity : ComponentActivity() {
         const val EXTRA_GAME_TITLE = "extra_game_title"
         const val EXTRA_GAME_ENGINE = "extra_game_engine"
         const val EXTRA_GAME_CHAPTER_NUM = "extra_game_chapter_num"
+        const val EXTRA_GAME_CHAPTER_URI = "extra_game_chapter_uri"
 
         private const val STATE_SESSION_STARTED_AT = "crossworlds_session_started_at"
         private const val STATE_SESSION_STARTED_ELAPSED = "crossworlds_session_started_elapsed"
@@ -146,6 +147,7 @@ class GameRuntimeActivity : ComponentActivity() {
         val engineKey = intent.getStringExtra(EXTRA_GAME_ENGINE) ?: GameEngine.GAMEMAKER.storageKey
         val engine = GameEngine.fromStorageKey(engineKey)
         val targetChapter = intent.getIntExtra(EXTRA_GAME_CHAPTER_NUM, -1).takeIf { it in 1..9 }
+        val customChapterUri = intent.getStringExtra(EXTRA_GAME_CHAPTER_URI)?.takeIf { it.isNotBlank() }
         currentEngine = engine
 
         if (gameUri.isBlank()) {
@@ -194,11 +196,30 @@ class GameRuntimeActivity : ComponentActivity() {
             }
 
             var lastUpdateMs = 0L
+            var effectiveChapterUri = customChapterUri
+            var effectiveChapterDocId: String? = null
+            if (effectiveChapterUri == null && targetChapter != null &&
+                com.cyndyr.crossworlds.runtime.GameRuntimeStaging.isDeltaruneTitle(gameTitle)
+            ) {
+                val inGameRoot = com.cyndyr.crossworlds.runtime.GameRuntimeStaging
+                    .detectAvailableDeltaruneChapters(applicationContext, gameUri)
+                if (targetChapter !in inGameRoot) {
+                    val resolved = com.cyndyr.crossworlds.data.CrossworldsStorage
+                        .resolveDeltaruneChapterTreeAndDocId(applicationContext, targetChapter)
+                    if (resolved != null) {
+                        effectiveChapterUri = resolved.first.toString()
+                        effectiveChapterDocId = resolved.second
+                    }
+                }
+            }
+
             val staged = GameRuntimeStaging.stageGameFiles(
                 context = applicationContext,
                 treeUriString = gameUri,
                 engine = engine,
-                targetChapterNumber = targetChapter
+                targetChapterNumber = targetChapter,
+                chapterTreeUriString = effectiveChapterUri,
+                chapterDocId = effectiveChapterDocId
             ) { label, copied, skipped ->
                 val now = System.currentTimeMillis()
                 if (now - lastUpdateMs > 120L) {
@@ -214,10 +235,13 @@ class GameRuntimeActivity : ComponentActivity() {
             runOnUiThread {
                 if (isFinishing || isDestroyed) return@runOnUiThread
                 if (staged == null) {
-                    val errMsg = if (targetChapter != null) {
-                        "Chapter $targetChapter was not found in the imported folder for $gameTitle.\nMake sure the chapter folder (e.g. chapter${targetChapter}_windows/) is included."
-                    } else {
-                        "Failed to stage game files for $gameTitle.\nCheck that the folder contains valid GameMaker data files."
+                    val errMsg = when {
+                        targetChapter != null && effectiveChapterUri != null ->
+                            "No valid GameMaker data file was found in the selected folder for Chapter $targetChapter.\nTap the folder button next to Chapter $targetChapter to pick a different folder."
+                        targetChapter != null ->
+                            "Chapter $targetChapter was not found in Main Storage/Crossworlds/Games/DELTARUNE/ or the imported folder.\nUse Select Folder on Chapter $targetChapter to choose its folder directly."
+                        else ->
+                            "Failed to stage game files for $gameTitle.\nCheck that the folder contains valid GameMaker data files."
                     }
                     ButterscotchRuntimeStatus.recordError(errMsg)
                     showRuntimeMessage(errMsg)

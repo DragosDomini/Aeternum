@@ -102,18 +102,128 @@ internal object GameRuntimeStaging {
         return found
     }
 
+    fun folderDisplayName(treeUriString: String): String {
+        return try {
+            val treeUri = Uri.parse(treeUriString)
+            val docId = DocumentsContract.getTreeDocumentId(treeUri)
+            docId.substringAfterLast('/').substringAfterLast(':').ifBlank { "Selected folder" }
+        } catch (_: Exception) {
+            "Selected folder"
+        }
+    }
+
+    /**
+     * Searches an individual user-picked chapter SAF folder (root or up to depth 2)
+     * for a launchable GameMaker data file and returns its filename, or null if absent.
+     */
+    fun findGameMakerDataFileInTree(
+        context: Context,
+        treeUri: Uri,
+        parentDocId: String = DocumentsContract.getTreeDocumentId(treeUri),
+        depth: Int = 0
+    ): String? {
+        if (depth > 2) return null
+        val subDirs = mutableListOf<String>()
+        try {
+            val childrenUri = DocumentsContract.buildChildDocumentsUriUsingTree(treeUri, parentDocId)
+            val projection = arrayOf(
+                DocumentsContract.Document.COLUMN_DOCUMENT_ID,
+                DocumentsContract.Document.COLUMN_DISPLAY_NAME,
+                DocumentsContract.Document.COLUMN_MIME_TYPE
+            )
+            context.contentResolver.query(childrenUri, projection, null, null, null)?.use { cursor ->
+                val idCol = cursor.getColumnIndex(DocumentsContract.Document.COLUMN_DOCUMENT_ID)
+                val nameCol = cursor.getColumnIndex(DocumentsContract.Document.COLUMN_DISPLAY_NAME)
+                val mimeCol = cursor.getColumnIndex(DocumentsContract.Document.COLUMN_MIME_TYPE)
+                while (cursor.moveToNext()) {
+                    if (idCol < 0 || nameCol < 0) continue
+                    val childId = cursor.getString(idCol) ?: continue
+                    val name = cursor.getString(nameCol) ?: continue
+                    val mime = if (mimeCol >= 0) cursor.getString(mimeCol) else null
+                    val lower = name.lowercase()
+                    if (mime == DocumentsContract.Document.MIME_TYPE_DIR) {
+                        if (depth < 2 && lower !in GM_SKIP_DIRS) subDirs.add(childId)
+                    } else if (lower in GM_DATA_NAMES) {
+                        return name
+                    }
+                }
+            }
+        } catch (_: Exception) {
+            return null
+        }
+        for (subId in subDirs) {
+            val match = findGameMakerDataFileInTree(context, treeUri, subId, depth + 1)
+            if (match != null) return match
+        }
+        return null
+    }
+
     fun stageGameFiles(
         context: Context,
         treeUriString: String,
         engine: GameEngine,
         targetChapterNumber: Int? = null,
+        chapterTreeUriString: String? = null,
+        chapterDocId: String? = null,
         onProgress: ((label: String, copied: Int, skipped: Int) -> Unit)? = null
     ): StagedGameResult? {
         return try {
+            val durableSaveDir = saveDirForGame(context, treeUriString)
+            if (!chapterTreeUriString.isNullOrBlank()) {
+                val chapterUri = Uri.parse(chapterTreeUriString)
+                val chapterRootId = chapterDocId?.takeIf { it.isNotBlank() }
+                    ?: DocumentsContract.getTreeDocumentId(chapterUri)
+                val chLabel = targetChapterNumber?.let { "chapter_$it" } ?: "chapter"
+                val keySource = if (!chapterDocId.isNullOrBlank()) "$chapterTreeUriString#$chapterDocId" else chapterTreeUriString
+                val chapterStageDir = File(
+                    stagedDirForGame(context, treeUriString),
+                    "${chLabel}_${safeKey(keySource)}"
+                ).apply { mkdirs() }
+                val (copied, skipped) = stageSubtree(
+                    context = context,
+                    treeUri = chapterUri,
+                    parentDocId = chapterRootId,
+                    targetDir = chapterStageDir,
+                    engine = engine,
+                    relPrefix = if (!chapterDocId.isNullOrBlank()) {
+                        chapterDocId.substringAfterLast('/').substringAfterLast(':').ifBlank { "chapter" }
+                    } else {
+                        folderDisplayName(chapterTreeUriString)
+                    },
+                    onProgress = onProgress
+                )
+                val primaryPath = chapterStageDir.walkTopDown()
+                    .maxDepth(3)
+                    .filter { f -> f.isFile && f.name.lowercase() in GM_DATA_NAMES }
+                    .sortedWith(
+                        compareBy<File>(
+                            { it.relativeTo(chapterStageDir).path.count { c -> c == File.separatorChar } },
+                            { it.absolutePath.lowercase() }
+                        )
+                    )
+                    .firstOrNull()?.absolutePath
+                if (primaryPath == null) {
+                    ButterscotchRuntimeStatus.recordError(
+                        "No launchable GameMaker data file (data.win/game.unx/game.droid/game.ios) found in the selected chapter folder."
+                    )
+                    return null
+                }
+                ButterscotchRuntimeStatus.log(
+                    "Staged custom chapter folder: copied=$copied, cached=$skipped, primary=${File(primaryPath).name}"
+                )
+                return StagedGameResult(
+                    stagedDir = chapterStageDir,
+                    primaryDataPath = primaryPath,
+                    durableSaveDir = durableSaveDir,
+                    engine = engine,
+                    filesCopied = copied,
+                    filesSkipped = skipped
+                )
+            }
+
             val treeUri = Uri.parse(treeUriString)
             val rootDocId = DocumentsContract.getTreeDocumentId(treeUri)
             val stagedDir = stagedDirForGame(context, treeUriString).apply { mkdirs() }
-            val durableSaveDir = saveDirForGame(context, treeUriString)
 
             val resolver = context.contentResolver
             val childrenUri = DocumentsContract.buildChildDocumentsUriUsingTree(treeUri, rootDocId)

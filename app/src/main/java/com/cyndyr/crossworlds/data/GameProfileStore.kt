@@ -70,7 +70,8 @@ internal data class GameProfile(
     val orientation: ProfileOrientation = ProfileOrientation.AUTO,
     val autoBackupBeforeLaunch: Boolean = true,
     val maxBackupRetention: Int = 0,        // 0 = global retention
-    val compatibilityNotes: String = ""
+    val compatibilityNotes: String = "",
+    val chapterFolderUris: Map<Int, String> = emptyMap()
 ) {
     fun resolveEngine(detected: GameEngine): GameEngine = when (engineOverrideKey) {
         "gamemaker" -> GameEngine.GAMEMAKER
@@ -98,6 +99,18 @@ internal object GameProfileStore {
         if (!f.exists()) return GameProfile()
         return try {
             val obj = JSONObject(f.readText(Charsets.UTF_8))
+            val chaptersMap = mutableMapOf<Int, String>()
+            obj.optJSONObject("chapterFolderUris")?.let { chObj ->
+                val keys = chObj.keys()
+                while (keys.hasNext()) {
+                    val k = keys.next()
+                    val num = k.toIntOrNull()
+                    val uri = chObj.optString(k, "").trim()
+                    if (num != null && num in 1..9 && uri.isNotEmpty()) {
+                        chaptersMap[num] = uri
+                    }
+                }
+            }
             GameProfile(
                 customName = obj.optString("customName", ""),
                 description = obj.optString("description", ""),
@@ -113,7 +126,8 @@ internal object GameProfileStore {
                 orientation = ProfileOrientation.fromKey(obj.optString("orientation")),
                 autoBackupBeforeLaunch = obj.optBoolean("autoBackupBeforeLaunch", true),
                 maxBackupRetention = obj.optInt("maxBackupRetention", 0).coerceIn(0, 30),
-                compatibilityNotes = obj.optString("compatibilityNotes", "")
+                compatibilityNotes = obj.optString("compatibilityNotes", ""),
+                chapterFolderUris = chaptersMap
             )
         } catch (_: Exception) {
             GameProfile()
@@ -137,6 +151,15 @@ internal object GameProfileStore {
             put("autoBackupBeforeLaunch", profile.autoBackupBeforeLaunch)
             put("maxBackupRetention", profile.maxBackupRetention.coerceIn(0, 30))
             put("compatibilityNotes", profile.compatibilityNotes.trim())
+            if (profile.chapterFolderUris.isNotEmpty()) {
+                val chObj = JSONObject()
+                profile.chapterFolderUris.toSortedMap().forEach { (num, uri) ->
+                    if (num in 1..9 && uri.isNotBlank()) {
+                        chObj.put(num.toString(), uri.trim())
+                    }
+                }
+                put("chapterFolderUris", chObj)
+            }
         }
         val target = fileFor(context, gameUri)
         val tmp = File(target.parentFile, "${target.name}.cw_tmp")

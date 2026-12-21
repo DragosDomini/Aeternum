@@ -155,6 +155,7 @@ class MainActivity : ComponentActivity() {
     private var pendingPhotoTargetTag: String = IconStore.KEY_HERO
     private var pendingExportAppearance: AppearanceSettings? = null
     private var pendingSaveGame: GameEntry? = null
+    private var pendingChapterPickTarget: Pair<GameEntry, Int>? = null
     private var lastLaunchMs: Long = 0L
     private var isGridMode: Boolean = false
     private var librarySort: LibrarySort = LibrarySort.NAME_ASC
@@ -273,6 +274,18 @@ class MainActivity : ComponentActivity() {
                         Toast.makeText(this, status.message, Toast.LENGTH_LONG).show()
                     }
                 }
+            }
+        }
+
+    // SAF folder picker for assigning an individual Deltarune chapter folder
+    private val chapterFolderPicker =
+        registerForActivityResult(
+            ActivityResultContracts.OpenDocumentTree()
+        ) { uri ->
+            val target = pendingChapterPickTarget
+            pendingChapterPickTarget = null
+            if (uri != null && target != null) {
+                assignDeltaruneChapterFolder(target.first, target.second, uri)
             }
         }
 
@@ -610,22 +623,131 @@ class MainActivity : ComponentActivity() {
                 "application/octet-stream",
                 "*/*"
             ))
+        } else if (target.storageTitle.equals("Deltarune", ignoreCase = true)) {
+            ioExecutor.execute {
+                val deltaruneHint = CrossworldsStorage.buildDeltarunePickerHint(applicationContext)
+                runOnUiThread {
+                    if (isFinishing || isDestroyed) return@runOnUiThread
+                    folderPicker.launch(deltaruneHint)
+                }
+            }
         } else {
             val gamesHint = CrossworldsStorage.lastKnownStatus()?.gamesDir?.resolvedUri
             folderPicker.launch(gamesHint)
         }
     }
 
+    private fun pickDeltaruneChapterFolder(game: GameEntry, chapterNumber: Int) {
+        pendingChapterPickTarget = game to chapterNumber
+        ioExecutor.execute {
+            val gameDocHint = runCatching {
+                val tree = Uri.parse(game.uri)
+                if (android.provider.DocumentsContract.isTreeUri(tree)) {
+                    android.provider.DocumentsContract.buildDocumentUriUsingTree(
+                        tree,
+                        android.provider.DocumentsContract.getTreeDocumentId(tree)
+                    )
+                } else {
+                    tree
+                }
+            }.getOrNull()
+            val hintUri = CrossworldsStorage.resolveGameSubdirUri(
+                applicationContext,
+                CrossworldsStorage.DELTARUNE_DIR_NAME
+            ) ?: gameDocHint ?: CrossworldsStorage.lastKnownStatus()?.gamesDir?.resolvedUri
+            runOnUiThread {
+                if (isFinishing || isDestroyed) return@runOnUiThread
+                Toast.makeText(
+                    this,
+                    "Select Chapter $chapterNumber folder in Main Storage/Crossworlds/Games/DELTARUNE/",
+                    Toast.LENGTH_SHORT
+                ).show()
+                chapterFolderPicker.launch(hintUri)
+            }
+        }
+    }
+
+    private fun assignDeltaruneChapterFolder(game: GameEntry, chapterNumber: Int, uri: Uri) {
+        try {
+            contentResolver.takePersistableUriPermission(
+                uri,
+                Intent.FLAG_GRANT_READ_URI_PERMISSION
+            )
+        } catch (error: Exception) {
+            Toast.makeText(
+                this,
+                "Could not access folder permission: ${error.message ?: "unknown error"}",
+                Toast.LENGTH_LONG
+            ).show()
+            return
+        }
+
+        val folderName = com.cyndyr.crossworlds.runtime.GameRuntimeStaging.folderDisplayName(uri.toString())
+        ioExecutor.execute {
+            val foundData = com.cyndyr.crossworlds.runtime.GameRuntimeStaging.findGameMakerDataFileInTree(
+                applicationContext,
+                uri
+            )
+            runOnUiThread {
+                if (isFinishing || isDestroyed) return@runOnUiThread
+                if (foundData == null) {
+                    Toast.makeText(
+                        this,
+                        "No GameMaker data file (data.win / game.unx / game.droid / game.ios) found in \"$folderName\".",
+                        Toast.LENGTH_LONG
+                    ).show()
+                    return@runOnUiThread
+                }
+                val profile = GameProfileStore.load(this, game.uri)
+                val updatedMap = profile.chapterFolderUris.toMutableMap().apply {
+                    put(chapterNumber, uri.toString())
+                }
+                GameProfileStore.save(this, game.uri, profile.copy(chapterFolderUris = updatedMap))
+                deltaruneChaptersCache.remove(game.uri)
+                buildInterface(animateIn = false)
+                Toast.makeText(
+                    this,
+                    "Chapter $chapterNumber linked to \"$folderName\" ($foundData).",
+                    Toast.LENGTH_SHORT
+                ).show()
+            }
+        }
+    }
+
+    private fun clearDeltaruneChapterFolder(game: GameEntry, chapterNumber: Int) {
+        val profile = GameProfileStore.load(this, game.uri)
+        if (!profile.chapterFolderUris.containsKey(chapterNumber)) return
+        val updatedMap = profile.chapterFolderUris.toMutableMap().apply {
+            remove(chapterNumber)
+        }
+        GameProfileStore.save(this, game.uri, profile.copy(chapterFolderUris = updatedMap))
+        deltaruneChaptersCache.remove(game.uri)
+        buildInterface(animateIn = false)
+        Toast.makeText(this, "Chapter $chapterNumber reset to auto-detect.", Toast.LENGTH_SHORT).show()
+    }
+
     private fun buildDeltaruneChapterOptions(game: GameEntry, displayTitle: String): List<com.cyndyr.crossworlds.ui.DeltaruneChapterOption>? {
+        val profile = GameProfileStore.load(this, game.uri)
+        val customFolders = profile.chapterFolderUris
         val cached = deltaruneChaptersCache[game.uri]
         val available = cached ?: com.cyndyr.crossworlds.runtime.GameRuntimeStaging.detectAvailableDeltaruneChaptersFromCache(this, game.uri)
         val isDeltarune = com.cyndyr.crossworlds.runtime.GameRuntimeStaging.isDeltaruneTitle(displayTitle) ||
             com.cyndyr.crossworlds.runtime.GameRuntimeStaging.isDeltaruneTitle(game.title) ||
-            available.isNotEmpty()
+            available.isNotEmpty() ||
+            customFolders.isNotEmpty()
         if (!isDeltarune) return null
         if (cached == null) {
             ioExecutor.execute {
                 val detected = com.cyndyr.crossworlds.runtime.GameRuntimeStaging.detectAvailableDeltaruneChapters(applicationContext, game.uri)
+                    .toMutableSet()
+                if (detected.isEmpty()) {
+                    val chapterRegex = Regex("""^(?:chapter|ch)[\s_-]?([1-9])\b""", RegexOption.IGNORE_CASE)
+                    CrossworldsStorage.listDeltaruneSubfolders(applicationContext).forEach { (name, _) ->
+                        chapterRegex.find(name)?.groupValues?.getOrNull(1)?.toIntOrNull()?.let {
+                            detected.add(it)
+                        }
+                    }
+                }
                 runOnUiThread {
                     if (isFinishing || isDestroyed) return@runOnUiThread
                     val prev = deltaruneChaptersCache.put(game.uri, detected)
@@ -636,10 +758,15 @@ class MainActivity : ComponentActivity() {
             }
         }
         return (1..5).map { ch ->
+            val customUri = customFolders[ch]
             com.cyndyr.crossworlds.ui.DeltaruneChapterOption(
                 number = ch,
                 label = "Chapter $ch",
-                available = ch in available
+                available = (ch in available) || !customUri.isNullOrBlank(),
+                customFolderUri = customUri,
+                customFolderName = customUri?.let {
+                    com.cyndyr.crossworlds.runtime.GameRuntimeStaging.folderDisplayName(it)
+                }
             )
         }
     }
@@ -649,9 +776,11 @@ class MainActivity : ComponentActivity() {
         if (now - lastLaunchMs < 800L) return null
         val validation = validationCache[game.uri]
         val profile = GameProfileStore.load(this, game.uri)
+        val customChapterUri = chapterNumber?.let { profile.chapterFolderUris[it] }?.takeIf { it.isNotBlank() }
         val detectedEngine = validation?.engine?.takeIf { it != GameEngine.UNKNOWN } ?: game.engine
         val engine = profile.resolveEngine(detectedEngine)
-        if (validation?.status?.isVerified != true && profile.engineOverrideKey == "auto") {
+        val autoDetectedChapter = chapterNumber != null && deltaruneChaptersCache[game.uri]?.contains(chapterNumber) == true
+        if (customChapterUri == null && !autoDetectedChapter && validation?.status?.isVerified != true && profile.engineOverrideKey == "auto") {
             return getString(R.string.detail_launch_invalid)
         }
         lastLaunchMs = now
@@ -663,6 +792,9 @@ class MainActivity : ComponentActivity() {
             putExtra(GameRuntimeActivity.EXTRA_GAME_ENGINE, engine.storageKey)
             if (chapterNumber != null) {
                 putExtra(GameRuntimeActivity.EXTRA_GAME_CHAPTER_NUM, chapterNumber)
+            }
+            if (customChapterUri != null) {
+                putExtra(GameRuntimeActivity.EXTRA_GAME_CHAPTER_URI, customChapterUri)
             }
         }
         startActivity(intent)
@@ -747,6 +879,8 @@ class MainActivity : ComponentActivity() {
             accentColor = appearance.accentColor,
             chapterOptions = chapterOpts,
             onLaunchChapter = { ch -> launchGame(game, chapterNumber = ch) },
+            onSelectChapterFolder = { ch -> pickDeltaruneChapterFolder(game, ch) },
+            onClearChapterFolder = { ch -> clearDeltaruneChapterFolder(game, ch) },
             onLaunch = { launchGame(game) },
             onOpenProfile = { openGameProfile(game) },
             onRescan = { inspectGameAsync(game, showRescanToast = true) },
@@ -1710,6 +1844,8 @@ class MainActivity : ComponentActivity() {
                                 Toast.makeText(this, err, Toast.LENGTH_LONG).show()
                             }
                         },
+                        onSelectChapterFolder = { ch -> pickDeltaruneChapterFolder(game, ch) },
+                        onClearChapterFolder = { ch -> clearDeltaruneChapterFolder(game, ch) },
                         onPlay = {
                             launchGame(game)?.let { err ->
                                 Toast.makeText(this, err, Toast.LENGTH_LONG).show()
