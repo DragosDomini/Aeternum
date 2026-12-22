@@ -58,7 +58,7 @@ internal enum class ProfileOsSpoof(val key: String, val label: String) {
 internal data class GameProfile(
     val customName: String = "",
     val description: String = "",
-    val engineOverrideKey: String = "auto", // "auto", "gamemaker", "unity"
+    val engineOverrideKey: String = "auto", // "auto", "gamemaker"
     val runtimeMode: ProfileRuntimeMode = ProfileRuntimeMode.AUTO,
     val reportedOsMode: ProfileOsSpoof = ProfileOsSpoof.AUTO,
     val controllerProfileId: String = "",   // "" = global active profile

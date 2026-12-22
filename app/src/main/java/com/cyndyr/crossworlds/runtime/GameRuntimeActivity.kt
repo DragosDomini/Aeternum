@@ -352,7 +352,7 @@ class GameRuntimeActivity : ComponentActivity() {
         addRow("Status", info.status.name.replace('_', ' '))
         info.developer?.let { addRow("Developer", it) }
         info.dataFileName?.let { addRow("Primary file", it) }
-        info.engineVersion?.let { addRow("Unity version", it) }
+        info.engineVersion?.let { addRow("Engine version", it) }
         info.scriptingBackend?.let { addRow("Scripting", it) }
         if (info.hasStreamingAssets) addRow("StreamingAssets", "Present")
         addRow("Confidence", info.confidence.label)

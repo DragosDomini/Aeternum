@@ -20,7 +20,7 @@ internal data class StagedGameResult(
 
 /**
  * Safely stages user-imported game files (GameMaker data.win/unx/audiogroups, Deltarune
- * chapter*_windows/, mus/, lang/, or Unity *_Data) into app-private cache storage for
+ * chapter*_windows/, mus/, lang/) into app-private cache storage for
  * read-only runtime access, while allocating a durable persistent directory in
  * filesDir/saves/game_<hash>/ for game saves and user configuration.
  */

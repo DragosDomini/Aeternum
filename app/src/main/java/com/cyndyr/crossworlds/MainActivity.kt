@@ -98,8 +98,7 @@ private enum class LibrarySort(val key: String, val label: String) {
 
 private enum class EngineFilter(val key: String, val label: String) {
     ALL("all", "All Engines"),
-    GAMEMAKER("gamemaker", "GameMaker"),
-    UNITY("unity", "Unity");
+    GAMEMAKER("gamemaker", "GameMaker");
 
     companion object {
         fun fromKey(key: String?): EngineFilter = entries.firstOrNull { it.key == key } ?: ALL
@@ -1630,7 +1629,6 @@ class MainActivity : ComponentActivity() {
             val matchesEngine = when (engineFilter) {
                 EngineFilter.ALL -> true
                 EngineFilter.GAMEMAKER -> resolvedEng == GameEngine.GAMEMAKER
-                EngineFilter.UNITY -> resolvedEng == GameEngine.UNITY
             }
             val matchesStatus = when (statusFilter) {
                 StatusFilter.ALL -> true

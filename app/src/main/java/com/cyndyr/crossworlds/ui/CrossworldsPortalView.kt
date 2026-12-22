@@ -1038,11 +1038,7 @@ internal class CrossworldsPortalController(
             setPadding(pad, pad, pad, 22.dp(context))
         }
         body.addView(TextView(context).apply {
-            text = if (engine == GameEngine.UNITY) {
-                "FEATURED · UNITY INSPECTOR"
-            } else {
-                "FEATURED · ${backend.id.shortName.uppercase(Locale.US)}${backendSnap.version?.let { " $it" }.orEmpty()}"
-            }
+            text = "FEATURED · ${backend.id.shortName.uppercase(Locale.US)}${backendSnap.version?.let { " $it" }.orEmpty()}"
             typeface = fonts.orbitronBold
             setTextSize(TypedValue.COMPLEX_UNIT_SP, 10.5f)
             setTextColor(PortalPalette.gold)
@@ -1202,7 +1198,6 @@ internal class CrossworldsPortalController(
                 val matchesFilter = when (filter) {
                     PortalFilter.ALL -> true
                     PortalFilter.GAMEMAKER -> eng == GameEngine.GAMEMAKER
-                    PortalFilter.UNITY -> eng == GameEngine.UNITY
                     PortalFilter.FAVORITES -> g.uri in favs
                 }
                 matchesSearch && matchesFilter

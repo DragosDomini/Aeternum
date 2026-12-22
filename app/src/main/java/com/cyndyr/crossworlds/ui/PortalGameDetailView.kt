@@ -236,14 +236,6 @@ internal object PortalGameDetailView {
                     marginEnd = 10.dp(context)
                 })
             }
-            GameLaunchActionKind.INSPECT_UNITY -> {
-                actionRow.addView(PortalUi.goldOutlineButton(context, fonts, "INSPECT UNITY BUILD", anim) {
-                    onPlaySound()
-                    onLaunchGame(game, null)
-                }, LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, 48.dp(context)).apply {
-                    marginEnd = 10.dp(context)
-                })
-            }
             GameLaunchActionKind.INSPECT_ONLY -> {
                 actionRow.addView(PortalUi.goldOutlineButton(context, fonts, "OPEN INSPECTOR", anim) {
                     onPlaySound()

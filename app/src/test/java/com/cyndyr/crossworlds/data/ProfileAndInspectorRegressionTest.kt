@@ -29,18 +29,18 @@ class ProfileAndInspectorRegressionTest {
     }
 
     @Test
-    fun gameEnginesAndRegistryExcludeWindowsExe() {
+    fun gameEnginesAndRegistryExcludeWindowsExeAndUnity() {
         assertEquals(
-            listOf(GameEngine.GAMEMAKER, GameEngine.UNITY, GameEngine.UNKNOWN),
+            listOf(GameEngine.GAMEMAKER, GameEngine.UNKNOWN),
             GameEngine.entries
         )
         assertEquals(GameEngine.GAMEMAKER, GameEngine.fromStorageKey("gamemaker"))
-        assertEquals(GameEngine.UNITY, GameEngine.fromStorageKey("unity"))
+        assertEquals(GameEngine.UNKNOWN, GameEngine.fromStorageKey("unity"))
         assertEquals(GameEngine.UNKNOWN, GameEngine.fromStorageKey("exe"))
         assertEquals(GameEngine.UNKNOWN, GameEngine.fromStorageKey("windows_exe"))
 
         val engines = EngineRegistry.adapters.map { it.engine }
-        assertEquals(listOf(GameEngine.GAMEMAKER, GameEngine.UNITY), engines)
+        assertEquals(listOf(GameEngine.GAMEMAKER), engines)
     }
 
     @Test

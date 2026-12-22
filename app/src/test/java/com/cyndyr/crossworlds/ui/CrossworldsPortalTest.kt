@@ -87,8 +87,8 @@ class CrossworldsPortalTest {
         assertTrue("content://games/undertale" in reloaded.getFavorites())
     }
 
-
-
+    @Test
+    fun launchActionResolutionIsHonestToEngineAndProfile() {
         val gmGame = GameEntry("Undertale", "content://games/ut", GameEngine.GAMEMAKER)
         assertEquals(
             GameLaunchActionKind.NEEDS_VERIFICATION,
@@ -124,7 +124,7 @@ class CrossworldsPortalTest {
     fun portalControllerNavigatesAllSixSectionsAndHandlesOverlaysHierarchically() {
         val games = listOf(
             GameEntry("Undertale", "content://games/ut", GameEngine.GAMEMAKER),
-            GameEntry("Hollow Knight", "content://games/hk", GameEngine.UNITY)
+            GameEntry("Deltarune", "content://games/dr", GameEngine.GAMEMAKER)
         )
         val validations = mapOf(
             "content://games/ut" to GameValidationInfo(

@@ -29,7 +29,6 @@ class BackendRefactorRegressionTest {
         assertFalse(BackendId.LIBRETRO.isMandatory)
 
         assertEquals(BackendId.BUTTERSCOTCH, BackendId.forEngine(GameEngine.GAMEMAKER))
-        assertEquals(BackendId.BUTTERSCOTCH, BackendId.forEngine(GameEngine.UNITY))
         assertEquals(BackendId.BUTTERSCOTCH, BackendId.forEngine(GameEngine.UNKNOWN))
 
         val managerBackends = CrossworldsBackendManager.allBackends.map { it.id }

@@ -26,7 +26,7 @@ import com.cyndyr.crossworlds.data.ValidationStatus
 import java.io.File
 
 /**
- * Clean inspection & launch sheet for any imported GameMaker or Unity game.
+ * Clean inspection & launch sheet for any imported GameMaker game.
  * Displays real inspected metadata and honest runtime availability status.
  */
 internal class GameDetailDialog(
@@ -142,7 +142,6 @@ internal class GameDetailDialog(
             add(
                 when (resolvedEngine) {
                     GameEngine.GAMEMAKER -> context.getString(R.string.engine_gamemaker)
-                    GameEngine.UNITY -> context.getString(R.string.engine_unity)
                     GameEngine.UNKNOWN -> context.getString(R.string.engine_unknown)
                 }
             )
@@ -173,7 +172,7 @@ internal class GameDetailDialog(
         }
 
         val statusLabel = when (validation?.status) {
-            ValidationStatus.VALID_GAMEMAKER, ValidationStatus.VALID_UNITY ->
+            ValidationStatus.VALID_GAMEMAKER ->
                 context.getString(R.string.detail_status_ready)
             ValidationStatus.MISSING_DATA_FILE -> context.getString(R.string.detail_status_missing)
             ValidationStatus.INVALID_CONTAINER -> context.getString(R.string.detail_status_invalid)
@@ -194,19 +193,6 @@ internal class GameDetailDialog(
                 if (validation?.hasCode == true) add("CODE")
                 if (validation?.hasTextures == true) add("TXTR")
                 if ((validation?.audioGroupCount ?: 0) > 0) add("${validation?.audioGroupCount} audio grp")
-            }
-            if (extras.isNotEmpty()) {
-                addMetaRow(metaBox, context.getString(R.string.detail_label_extras), extras.joinToString(", "), inkMuted, inkSecondary)
-            }
-        } else if (resolvedEngine == GameEngine.UNITY) {
-            validation?.engineVersion?.let {
-                addMetaRow(metaBox, context.getString(R.string.detail_label_version), "Unity $it", inkMuted, inkSecondary)
-            }
-            validation?.scriptingBackend?.let {
-                addMetaRow(metaBox, context.getString(R.string.detail_label_backend), it, inkMuted, inkSecondary)
-            }
-            if (validation?.hasStreamingAssets == true) {
-                addMetaRow(metaBox, context.getString(R.string.detail_label_extras), "StreamingAssets", inkMuted, inkSecondary)
             }
         }
         validation?.let { info ->
