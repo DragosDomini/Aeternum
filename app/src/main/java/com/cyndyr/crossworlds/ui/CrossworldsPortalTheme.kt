@@ -32,7 +32,6 @@ internal enum class PortalSection(val label: String, val iconGlyph: String) {
 internal enum class PortalFilter(val label: String) {
     ALL("All"),
     GAMEMAKER("GameMaker"),
-    UNITY("Unity"),
     FAVORITES("Favorites")
 }
 
@@ -46,16 +45,11 @@ internal enum class PortalSort(val label: String) {
 
 internal enum class GameLaunchActionKind {
     PLAY,
-    INSPECT_UNITY,
     INSPECT_ONLY,
     NEEDS_VERIFICATION,
     BACKEND_UNAVAILABLE
 }
 
-/**
- * Unified Crossworlds Portal aesthetic tokens and reusable focus-driven console primitives.
- * Combines deep obsidian/charcoal surfaces, silver structural accents, and restrained celestial gold.
- */
 internal object PortalPalette {
     val bgDeep = Color.rgb(6, 7, 10)
     val bgCharcoal = Color.rgb(14, 17, 23)
@@ -86,9 +80,6 @@ internal object PortalUi {
         profile: GameProfile,
         hasDeltaruneChapters: Boolean
     ): GameLaunchActionKind {
-        val detectedEngine = validation?.engine?.takeIf { it != GameEngine.UNKNOWN } ?: game.engine
-        val engine = profile.resolveEngine(detectedEngine)
-        if (engine == GameEngine.UNITY) return GameLaunchActionKind.INSPECT_UNITY
         if (profile.runtimeMode == ProfileRuntimeMode.INSPECTOR_ONLY) return GameLaunchActionKind.INSPECT_ONLY
         val canVerify = validation?.status == ValidationStatus.VALID_GAMEMAKER ||
             hasDeltaruneChapters ||

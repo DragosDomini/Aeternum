@@ -870,7 +870,6 @@ internal class CrossworldsPortalController(
         listOf(
             "Browse Library" to { navigateToSection(PortalSection.LIBRARY) },
             "Add GameMaker Folder" to { onImportGameRequested(GameEngine.GAMEMAKER) },
-            "Add Unity Folder" to { onImportGameRequested(GameEngine.UNITY) },
             "Backends" to { navigateToSection(PortalSection.BACKENDS) },
             "System Info" to { navigateToSection(PortalSection.PERFORMANCE) },
             "Portal Settings" to { navigateToSection(PortalSection.SETTINGS) },
@@ -959,7 +958,7 @@ internal class CrossworldsPortalController(
             setPadding(28.dp(context), 40.dp(context), 28.dp(context), 40.dp(context))
         }
         card.addView(TextView(context).apply {
-            text = "WELCOME TO CROSSWORLDS PORTAL"
+            text = "WELCOME TO AETERNUM PORTAL"
             typeface = fonts.orbitronBlack
             setTextSize(TypedValue.COMPLEX_UNIT_SP, if (currentWideLayout) 22f else 17f)
             setTextColor(PortalPalette.goldSoft)
@@ -967,7 +966,7 @@ internal class CrossworldsPortalController(
             gravity = Gravity.CENTER
         })
         card.addView(TextView(context).apply {
-            text = "Your library is ready for its first title.\nImport a GameMaker or Unity folder from Main Storage/Crossworlds/Games/ to unlock featured artwork, shelves, and Game Hubs."
+            text = "Your library is ready for its first title.\nImport a GameMaker folder from Main Storage/Crossworlds/Games/ to unlock featured artwork, shelves, and Game Hubs."
             typeface = fonts.bodyRegular
             setTextSize(TypedValue.COMPLEX_UNIT_SP, 13.5f)
             setTextColor(PortalPalette.inkSilver)
@@ -1086,7 +1085,7 @@ internal class CrossworldsPortalController(
                     onLaunchGame(game, null)
                 }, LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, 48.dp(context)).apply { marginEnd = 10.dp(context) })
             }
-            GameLaunchActionKind.INSPECT_UNITY, GameLaunchActionKind.INSPECT_ONLY -> {
+            GameLaunchActionKind.INSPECT_ONLY -> {
                 btnRow.addView(PortalUi.goldOutlineButton(context, fonts, "INSPECT BUILD", anim) {
                     playNavSound()
                     onLaunchGame(game, null)
@@ -1432,7 +1431,7 @@ internal class CrossworldsPortalController(
                     onLaunchGame(game, null)
                 }, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, 48.dp(context)))
             }
-            GameLaunchActionKind.INSPECT_UNITY, GameLaunchActionKind.INSPECT_ONLY -> {
+            GameLaunchActionKind.INSPECT_ONLY -> {
                 info.addView(PortalUi.silverPillButton(context, fonts, "INSPECT", anim) {
                     playNavSound()
                     onLaunchGame(game, null)
@@ -1524,7 +1523,7 @@ internal class CrossworldsPortalController(
                 playNavSound()
                 onLaunchGame(game, null)
             }
-            GameLaunchActionKind.INSPECT_UNITY, GameLaunchActionKind.INSPECT_ONLY ->
+            GameLaunchActionKind.INSPECT_ONLY ->
                 PortalUi.silverPillButton(context, fonts, "Inspect", anim) {
                     playNavSound()
                     onLaunchGame(game, null)
@@ -1545,14 +1544,7 @@ internal class CrossworldsPortalController(
     }
 
     private fun promptImportGameType() {
-        val options = arrayOf("GameMaker Folder (Undertale / Deltarune / Custom)", "Unity PC Folder (Inspector)")
-        AlertDialog.Builder(context)
-            .setTitle("Import Game Folder")
-            .setItems(options) { _, which ->
-                onImportGameRequested(if (which == 0) GameEngine.GAMEMAKER else GameEngine.UNITY)
-            }
-            .setNegativeButton("Cancel", null)
-            .show()
+        onImportGameRequested(GameEngine.GAMEMAKER)
     }
 
     private fun showGameQuickActions(game: GameEntry) {

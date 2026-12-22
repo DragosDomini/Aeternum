@@ -1,17 +1,17 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <color name="cw_bg">#0E1015</color>
-    <color name="cw_surface">#161921</color>
-    <color name="cw_surface_raised">#1E222D</color>
-    <color name="cw_surface_pressed">#272C3A</color>
-    <color name="cw_border">#252A36</color>
-    <color name="cw_border_strong">#343B4C</color>
-    <color name="cw_accent">#A78BFA</color>
-    <color name="cw_accent_bright">#C4B5FD</color>
-    <color name="cw_accent_dim">#221D35</color>
-    <color name="cw_ink">#F2F4F8</color>
-    <color name="cw_ink_secondary">#9AA2B2</color>
-    <color name="cw_ink_muted">#687082</color>
+    <color name="cw_bg">#06070A</color>
+    <color name="cw_surface">#0E1117</color>
+    <color name="cw_surface_raised">#161B26</color>
+    <color name="cw_surface_pressed">#202736</color>
+    <color name="cw_border">#2A3245</color>
+    <color name="cw_border_strong">#3B4660</color>
+    <color name="cw_accent">#E6B84D</color>
+    <color name="cw_accent_bright">#F5D57C</color>
+    <color name="cw_accent_dim">#3A2F14</color>
+    <color name="cw_ink">#F4F6FA</color>
+    <color name="cw_ink_secondary">#B8C1D2</color>
+    <color name="cw_ink_muted">#788296</color>
     <color name="cw_amber">#EAB308</color>
     <color name="cw_amber_dim">#28220E</color>
     <color name="cw_emerald">#34D399</color>

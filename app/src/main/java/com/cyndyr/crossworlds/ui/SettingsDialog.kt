@@ -2454,11 +2454,7 @@ internal class SettingsDialog(
             )
         }
 
-        addPlannedRuntimeCard(
-            title = "Unity PC Builds",
-            summary = "Inspector ready · Execution runtime not bundled",
-            detail = "Detects *_Data/, globalgamemanagers, data.unity3d, Mono/IL2CPP backend, and StreamingAssets. Executing Unity builds on Android requires an Android-native Unity runtime."
-        )
+
         apiRuntimesBody.addView(TextView(context).apply {
             text = "Registered engine adapters: ${EngineRegistry.adapters.joinToString(" · ") { it.displayName }}"
             typeface = fonts.monoRegular

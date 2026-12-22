@@ -261,10 +261,7 @@ internal class GameDetailDialog(
         // Primary Launch button
         body.addView(
             TextView(context).apply {
-                text = when (resolvedEngine) {
-                    GameEngine.UNITY -> context.getString(R.string.detail_btn_inspect_unity)
-                    else -> "▶  ${context.getString(R.string.detail_btn_launch)}"
-                }
+                text = "▶  ${context.getString(R.string.detail_btn_launch)}"
                 typeface = fonts.bodyBold
                 setTextSize(TypedValue.COMPLEX_UNIT_SP, 14f)
                 setTextColor(CrossworldsComponents.contrastTextOn(accentColor))

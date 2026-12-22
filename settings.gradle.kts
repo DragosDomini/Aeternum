@@ -15,6 +15,6 @@ dependencyResolutionManagement {
     }
 }
 
-rootProject.name = "Crossworlds"
+rootProject.name = "Aeternum"
 include(":app")
 

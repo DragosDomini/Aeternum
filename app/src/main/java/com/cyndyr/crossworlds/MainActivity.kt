@@ -211,15 +211,6 @@ class MainActivity : ComponentActivity() {
             engine = GameEngine.GAMEMAKER,
             autoName = true,
             accentLeft = false
-        ),
-        ImportTarget(
-            titleRes = R.string.import_unity_title,
-            metaRes = R.string.import_unity_meta,
-            iconRes = R.drawable.ic_game_unity,
-            storageTitle = "Unity Game",
-            engine = GameEngine.UNITY,
-            autoName = true,
-            accentLeft = false
         )
     )
 
@@ -669,7 +660,7 @@ class MainActivity : ComponentActivity() {
                 if (idx >= 0) {
                     val existing = importedGames[idx]
                     val newEngine = if (info.engine != GameEngine.UNKNOWN) info.engine else existing.engine
-                    val isGenericName = existing.title == "GameMaker Game" || existing.title == "Unity Game"
+                    val isGenericName = existing.title == "GameMaker Game"
                     val newTitle = if (isGenericName && !info.detectedTitle.isNullOrBlank()) {
                         info.detectedTitle
                     } else {

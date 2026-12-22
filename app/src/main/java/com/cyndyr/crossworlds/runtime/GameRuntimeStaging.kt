@@ -254,11 +254,7 @@ internal object GameRuntimeStaging {
                     val lower = name.lowercase()
 
                     if (mime == DocumentsContract.Document.MIME_TYPE_DIR) {
-                        val shouldRecurse = when (engine) {
-                            GameEngine.UNITY -> true
-                            GameEngine.GAMEMAKER -> lower !in GM_SKIP_DIRS
-                            else -> lower !in GM_SKIP_DIRS
-                        }
+                        val shouldRecurse = lower !in GM_SKIP_DIRS
                         if (shouldRecurse) {
                             val subDir = File(stagedDir, name).apply { mkdirs() }
                             val (c, s) = stageSubtree(context, treeUri, childId, subDir, engine, name, onProgress)
@@ -364,12 +360,6 @@ internal object GameRuntimeStaging {
                 lower.endsWith(".ogg") ||
                 (ext.isNotEmpty() && ext !in GM_SKIP_EXTENSIONS && ext in GM_INCLUDE_EXTENSIONS)
         }
-        GameEngine.UNITY ->
-            lower.endsWith(".assets") ||
-                lower.endsWith(".resource") ||
-                lower == "globalgamemanagers" ||
-                lower == "maindata" ||
-                lower == "data.unity3d"
         else -> true
     }
 

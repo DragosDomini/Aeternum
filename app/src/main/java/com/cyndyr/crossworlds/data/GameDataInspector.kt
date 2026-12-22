@@ -9,13 +9,11 @@ import java.nio.ByteOrder
 
 internal enum class GameEngine(val storageKey: String, val displayName: String) {
     GAMEMAKER("gamemaker", "GameMaker"),
-    UNITY("unity", "Unity"),
     UNKNOWN("unknown", "Unknown");
 
     companion object {
         fun fromStorageKey(key: String?): GameEngine = when (key?.lowercase()) {
             "gamemaker" -> GAMEMAKER
-            "unity" -> UNITY
             else -> UNKNOWN
         }
     }
@@ -23,13 +21,12 @@ internal enum class GameEngine(val storageKey: String, val displayName: String) 
 
 internal enum class ValidationStatus {
     VALID_GAMEMAKER,
-    VALID_UNITY,
     MISSING_DATA_FILE,
     INVALID_CONTAINER,
     UNREADABLE;
 
     val isVerified: Boolean
-        get() = this == VALID_GAMEMAKER || this == VALID_UNITY
+        get() = this == VALID_GAMEMAKER
 }
 
 internal enum class DetectionConfidence(val label: String) {
@@ -41,7 +38,7 @@ internal enum class DetectionConfidence(val label: String) {
 
 internal data class GameValidationInfo(
     val status: ValidationStatus,
-    val engine: GameEngine = GameEngine.UNKNOWN,
+    val engine: GameEngine = GameEngine.GAMEMAKER,
     val confidence: DetectionConfidence = DetectionConfidence.UNCERTAIN,
     val detectedTitle: String? = null,
     val developer: String? = null,
@@ -61,29 +58,24 @@ internal data class GameValidationInfo(
 )
 
 /**
- * Pure-Kotlin SAF game folder inspector for both GameMaker and Unity titles.
- * Reads only small binary headers and text metadata (never loads full archives
- * or executes external code).
+ * Pure-Kotlin SAF game folder inspector for GameMaker titles.
+ * Reads only small binary headers and text metadata.
  */
 internal object GameDataInspector {
 
     private val GM_DATA_CANDIDATES = setOf("data.win", "game.unx", "game.droid", "game.ios")
-    private val GM_SUBDIR_HINTS = setOf("assets", "resources", "content", "game")
-    private val UNITY_VERSION_REGEX = Regex("""\b(?:[45]|20[12]\d|6000)\.\d+\.\d+[abfp]\d+\b""")
+    private val GM_SUBDIR_HINTS = setOf("assets", "game", "data", "pc", "windows", "gamefiles")
     private const val MAX_CHUNKS = 128
 
-    private data class DocChild(
+    data class DocChild(
         val id: String,
         val name: String,
+        val lower: String,
         val isDir: Boolean
     ) {
-        val lower: String get() = name.lowercase()
+        constructor(id: String, name: String, isDir: Boolean) : this(id, name, name.lowercase(), isDir)
     }
 
-    /**
-     * Reads the human-readable folder name of a SAF tree URI, used for auto-naming
-     * imported games when the user picks "Any GameMaker game" or "Unity game".
-     */
     fun getFolderDisplayName(context: Context, treeUriString: String): String? {
         return try {
             val treeUri = Uri.parse(treeUriString)
@@ -91,40 +83,18 @@ internal object GameDataInspector {
             val docUri = DocumentsContract.buildDocumentUriUsingTree(treeUri, docId)
             val projection = arrayOf(DocumentsContract.Document.COLUMN_DISPLAY_NAME)
             context.contentResolver.query(docUri, projection, null, null, null)?.use { cursor ->
-                if (cursor.moveToFirst()) {
-                    val idx = cursor.getColumnIndex(DocumentsContract.Document.COLUMN_DISPLAY_NAME)
-                    if (idx >= 0) cursor.getString(idx)?.trim()?.takeIf { it.isNotEmpty() } else null
-                } else {
-                    null
-                }
+                if (cursor.moveToFirst()) cursor.getString(0) else null
             }
         } catch (_: Exception) {
             null
         }
     }
 
-    /**
-     * Inspects SAF tree folder entries for GameMaker or Unity builds.
-     */
-    fun inspectEntry(context: Context, uriString: String, engineHint: GameEngine = GameEngine.UNKNOWN): GameValidationInfo {
-        val uri = Uri.parse(uriString)
-        val isTree = try {
-            DocumentsContract.isTreeUri(uri)
-        } catch (_: Exception) {
-            false
-        }
-        return if (!isTree) {
-            GameValidationInfo(
-                status = ValidationStatus.UNREADABLE,
-                engine = GameEngine.UNKNOWN,
-                summary = "Unsupported entry — select a GameMaker or Unity game folder"
-            )
-        } else {
-            inspectFolder(context, uriString)
-        }
-    }
-
-    fun inspectFolder(context: Context, treeUriString: String): GameValidationInfo {
+    fun inspectEntry(
+        context: Context,
+        treeUriString: String,
+        engineHint: GameEngine = GameEngine.GAMEMAKER
+    ): GameValidationInfo {
         return try {
             val treeUri = Uri.parse(treeUriString)
             val rootDocId = DocumentsContract.getTreeDocumentId(treeUri)
@@ -134,39 +104,22 @@ internal object GameDataInspector {
             // 1. Check for GameMaker at root (data.win / game.unx / game.droid / game.ios)
             inspectGameMakerInDir(context, treeUri, rootChildren, folderName)?.let { return it }
 
-            // 2. Check for Unity at root (looks for *_Data/, UnityPlayer.*, GameAssembly.*, data.unity3d)
-            inspectUnityInDir(context, treeUri, rootChildren, folderName)?.let { return it }
-
-            // 3. Check 1-level subfolders for GameMaker (e.g. assets/data.win, game/game.unx)
+            // 2. Check 1-level subfolders for GameMaker (e.g. assets/data.win, game/game.unx)
             for (child in rootChildren.filter { it.isDir && it.lower in GM_SUBDIR_HINTS }) {
                 val subChildren = listChildren(context, treeUri, child.id)
                 inspectGameMakerInDir(context, treeUri, subChildren, folderName)?.let { return it }
             }
 
-            // 4. Check 1-level subfolders for Unity (user picked parent folder wrapping a build, or macOS *.app bundle)
-            for (child in rootChildren.filter { it.isDir && !it.lower.endsWith("_data") }) {
-                val subChildren = listChildren(context, treeUri, child.id)
-                inspectUnityInDir(context, treeUri, subChildren, child.name)?.let { return it }
-                if (child.lower.endsWith(".app")) {
-                    val contents = subChildren.firstOrNull { it.isDir && it.lower == "contents" }
-                    val resources = contents?.let { listChildren(context, treeUri, it.id).firstOrNull { c -> c.isDir && c.lower == "resources" } }
-                    val resChildren = resources?.let { listChildren(context, treeUri, it.id) }.orEmpty()
-                    if (resChildren.isNotEmpty()) {
-                        inspectUnityInDir(context, treeUri, resChildren, child.name.removeSuffix(".app"))?.let { return it }
-                    }
-                }
-            }
-
             GameValidationInfo(
                 status = ValidationStatus.MISSING_DATA_FILE,
-                engine = GameEngine.UNKNOWN,
+                engine = GameEngine.GAMEMAKER,
                 detectedTitle = folderName,
-                summary = "No GameMaker (data.win) or Unity (*_Data) files found"
+                summary = "No GameMaker data files (data.win / game.unx) found"
             )
         } catch (_: Exception) {
             GameValidationInfo(
                 status = ValidationStatus.UNREADABLE,
-                engine = GameEngine.UNKNOWN,
+                engine = GameEngine.GAMEMAKER,
                 summary = "Folder unreadable — try re-importing"
             )
         }
@@ -203,126 +156,6 @@ internal object GameDataInspector {
         )
     }
 
-    private fun inspectUnityInDir(
-        context: Context,
-        treeUri: Uri,
-        children: List<DocChild>,
-        folderName: String?
-    ): GameValidationInfo? {
-        val hasUnityPlayer = children.any {
-            !it.isDir && (it.lower == "unityplayer.dll" || it.lower == "unityplayer.so" || it.lower == "unityplayer.dylib")
-        }
-        val hasGameAssembly = children.any {
-            !it.isDir && (it.lower == "gameassembly.dll" || it.lower == "gameassembly.so" || it.lower == "gameassembly.dylib")
-        }
-        val dataDir = children.firstOrNull {
-            it.isDir && (it.lower.endsWith("_data") || it.lower == "data")
-        }
-        val rootBundle = children.firstOrNull { !it.isDir && it.lower == "data.unity3d" }
-
-        // Require at least one strong Unity signature
-        if (dataDir == null && !hasUnityPlayer && !hasGameAssembly && rootBundle == null) {
-            return null
-        }
-
-        val dataChildren = dataDir?.let { listChildren(context, treeUri, it.id) }.orEmpty()
-        val hasDataFiles = dataChildren.any {
-            !it.isDir && (it.lower == "globalgamemanagers" || it.lower == "maindata" ||
-                it.lower == "data.unity3d" || it.lower == "sharedassets0.assets" ||
-                it.lower == "level0" || it.lower == "boot.config" ||
-                it.lower == "unity default resources")
-        }
-        val looksLikeUnityData = dataDir?.lower?.endsWith("_data") == true || hasDataFiles || hasUnityPlayer || hasGameAssembly || rootBundle != null
-        if (!looksLikeUnityData) return null
-
-        val appInfoChild = dataChildren.firstOrNull { !it.isDir && it.lower == "app.info" }
-        val (company, productName) = if (appInfoChild != null) {
-            readUnityAppInfo(context, treeUri, appInfoChild.id)
-        } else {
-            null to null
-        }
-
-        val inferredTitle = productName
-            ?: dataDir?.name?.takeIf { it.endsWith("_Data", ignoreCase = true) }?.dropLast(5)?.trim()?.takeIf { it.isNotEmpty() }
-            ?: folderName
-
-        val hasIl2cppDir = dataChildren.any { it.isDir && it.lower == "il2cpp_data" }
-        val managedDir = dataChildren.firstOrNull { it.isDir && it.lower == "managed" }
-        val hasManagedAssemblies = if (managedDir != null) {
-            val managedChildren = listChildren(context, treeUri, managedDir.id)
-            managedChildren.any { !it.isDir && it.lower.endsWith(".dll") }
-        } else {
-            false
-        }
-        val hasMonoBleedingEdge = children.any { it.isDir && it.lower.startsWith("monobleedingedge") }
-        val hasStreamingAssets = dataChildren.any { it.isDir && it.lower == "streamingassets" }
-
-        val backend = when {
-            hasGameAssembly || hasIl2cppDir -> "IL2CPP"
-            hasManagedAssemblies || hasMonoBleedingEdge -> "Mono"
-            else -> null
-        }
-
-        // Read Unity engine version from globalgamemanagers, mainData, data.unity3d, or sharedassets0.assets
-        val versionCandidate = dataChildren.firstOrNull { !it.isDir && it.lower == "globalgamemanagers" }
-            ?: dataChildren.firstOrNull { !it.isDir && it.lower == "maindata" }
-            ?: dataChildren.firstOrNull { !it.isDir && it.lower == "data.unity3d" }
-            ?: rootBundle
-            ?: dataChildren.firstOrNull { !it.isDir && it.lower == "sharedassets0.assets" }
-            ?: dataChildren.firstOrNull { !it.isDir && it.lower == "level0" }
-
-        val unityVersion = versionCandidate?.let { readUnityVersionString(context, treeUri, it.id) }
-        val primaryDataLabel = dataDir?.name ?: rootBundle?.name ?: versionCandidate?.name
-
-        if (versionCandidate == null && !hasUnityPlayer && !hasGameAssembly) {
-            return GameValidationInfo(
-                status = ValidationStatus.MISSING_DATA_FILE,
-                engine = GameEngine.UNITY,
-                detectedTitle = inferredTitle,
-                developer = company,
-                summary = "Unity folder missing globalgamemanagers or data.unity3d"
-            )
-        }
-
-        val bootConfigChild = dataChildren.firstOrNull { !it.isDir && it.lower == "boot.config" }
-        val bootConfigHint = bootConfigChild?.let { readUnityBootConfigSummary(context, treeUri, it.id) }
-        val hasPluginsDir = dataChildren.any { it.isDir && it.lower == "plugins" }
-
-        val parts = buildList {
-            add("Unity")
-            unityVersion?.let { add(it) }
-            backend?.let { add(it) }
-            if (hasStreamingAssets) add("StreamingAssets")
-            if (hasPluginsDir) add("Plugins")
-            bootConfigHint?.let { add(it) }
-        }
-
-        val missingUnity = buildList {
-            if (versionCandidate == null) add("globalgamemanagers / data.unity3d")
-            if (!hasUnityPlayer && !hasGameAssembly && backend == null) add("Mono or IL2CPP scripting metadata")
-            add("Unity execution runtime not bundled")
-        }
-        val unityConfidence = when {
-            versionCandidate != null && (hasUnityPlayer || hasGameAssembly || backend != null) -> DetectionConfidence.HIGH
-            versionCandidate != null || dataDir?.lower?.endsWith("_data") == true -> DetectionConfidence.MEDIUM
-            else -> DetectionConfidence.LOW
-        }
-        return GameValidationInfo(
-            status = ValidationStatus.VALID_UNITY,
-            engine = GameEngine.UNITY,
-            confidence = unityConfidence,
-            detectedTitle = inferredTitle,
-            developer = company,
-            dataFileName = primaryDataLabel,
-            engineVersion = unityVersion,
-            scriptingBackend = backend,
-            hasStreamingAssets = hasStreamingAssets,
-            missingDependencies = missingUnity,
-            recommendedConfig = "Unity ${unityVersion ?: "Build"} · ${backend ?: "Unknown backend"} · Inspector mode only",
-            summary = parts.joinToString(" · ")
-        )
-    }
-
     private fun listChildren(context: Context, treeUri: Uri, parentDocId: String): List<DocChild> {
         val childrenUri = DocumentsContract.buildChildDocumentsUriUsingTree(treeUri, parentDocId)
         val projection = arrayOf(
@@ -345,60 +178,6 @@ internal object GameDataInspector {
             }
         }
         return result
-    }
-
-    private fun readUnityAppInfo(context: Context, treeUri: Uri, docId: String): Pair<String?, String?> {
-        return try {
-            val uri = DocumentsContract.buildDocumentUriUsingTree(treeUri, docId)
-            val bytes = context.contentResolver.openInputStream(uri)?.use { stream ->
-                readUpTo(stream, 512)
-            } ?: return null to null
-            val lines = String(bytes, Charsets.UTF_8)
-                .lines()
-                .map { it.trim() }
-                .filter { it.isNotEmpty() }
-            val company = lines.getOrNull(0)
-            val product = lines.getOrNull(1)
-            company to product
-        } catch (_: Exception) {
-            null to null
-        }
-    }
-
-    private fun readUnityVersionString(context: Context, treeUri: Uri, docId: String): String? {
-        return try {
-            val uri = DocumentsContract.buildDocumentUriUsingTree(treeUri, docId)
-            val bytes = context.contentResolver.openInputStream(uri)?.use { stream ->
-                readUpTo(stream, 4096)
-            } ?: return null
-            val ascii = String(bytes, Charsets.ISO_8859_1)
-            UNITY_VERSION_REGEX.find(ascii)?.value
-        } catch (_: Exception) {
-            null
-        }
-    }
-
-    private fun readUnityBootConfigSummary(context: Context, treeUri: Uri, docId: String): String? {
-        return try {
-            val uri = DocumentsContract.buildDocumentUriUsingTree(treeUri, docId)
-            val bytes = context.contentResolver.openInputStream(uri)?.use { stream ->
-                readUpTo(stream, 2048)
-            } ?: return null
-            val map = mutableMapOf<String, String>()
-            String(bytes, Charsets.UTF_8).lines().forEach { raw ->
-                val eq = raw.indexOf('=')
-                if (eq > 0) {
-                    map[raw.substring(0, eq).trim().lowercase()] = raw.substring(eq + 1).trim()
-                }
-            }
-            val flags = buildList {
-                if (map["gfx-enable-gfx-jobs"] == "1" || map["gfx-enable-native-gfx-jobs"] == "1") add("GfxJobs")
-                map["scripting-runtime-version"]?.takeIf { it.isNotEmpty() }?.let { add("RT:$it") }
-            }
-            flags.takeIf { it.isNotEmpty() }?.joinToString("/")
-        } catch (_: Exception) {
-            null
-        }
     }
 
     private fun readGameMakerOptionsTitle(context: Context, treeUri: Uri, docId: String): String? {

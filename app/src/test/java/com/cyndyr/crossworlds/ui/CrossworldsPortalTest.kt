@@ -87,13 +87,7 @@ class CrossworldsPortalTest {
         assertTrue("content://games/undertale" in reloaded.getFavorites())
     }
 
-    @Test
-    fun resolveLaunchActionReflectsRealVerificationAndBackendAvailability() {
-        val unityGame = GameEntry("Hollow Knight", "content://games/hk", GameEngine.UNITY)
-        assertEquals(
-            GameLaunchActionKind.INSPECT_UNITY,
-            PortalUi.resolveLaunchAction(context, unityGame, null, GameProfile(), hasDeltaruneChapters = false)
-        )
+
 
         val gmGame = GameEntry("Undertale", "content://games/ut", GameEngine.GAMEMAKER)
         assertEquals(

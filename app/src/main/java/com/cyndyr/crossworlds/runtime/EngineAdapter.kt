@@ -23,7 +23,7 @@ internal data class EngineCompatibilityReport(
 )
 
 /**
- * Consistent interface for plugging additional game engines into Crossworlds
+ * Consistent interface for plugging game engines into Aeternum
  * without rewriting the library, profiles, statistics, or UI shell.
  */
 internal interface EngineAdapter {
@@ -83,46 +83,10 @@ internal object ButterscotchGameMakerAdapter : EngineAdapter {
     }
 }
 
-internal object UnityBuildAdapter : EngineAdapter {
-    override val engine = GameEngine.UNITY
-    override val displayName = "Unity Build Inspector"
-    override val capabilities = EngineCapabilities(
-        supportsExecution = false,
-        supportsInput = false,
-        supportsAudio = false,
-        supportsGraphics = false,
-        supportsSaves = true,
-        supportsCheats = false
-    )
-
-    override fun identify(context: Context, uriString: String): GameValidationInfo =
-        GameDataInspector.inspectEntry(context, uriString, GameEngine.UNITY)
-
-    override fun validate(context: Context, uriString: String): GameValidationInfo =
-        GameDataInspector.inspectEntry(context, uriString, GameEngine.UNITY)
-
-    override fun compatibilityReport(info: GameValidationInfo): EngineCompatibilityReport =
-        EngineCompatibilityReport(
-            engine = engine,
-            executionSupported = false,
-            statusSummary = "Verified for inspection only — execution runtime not bundled",
-            recommendedConfig = "Track metadata, saves & achievements now; execution requires an Android-native Unity build",
-            missingItems = info.missingDependencies
-        )
-
-    override fun diagnosticsSummary(context: Context): String =
-        "Inspector active · Execution backend not bundled"
-}
-
 internal object EngineRegistry {
     val adapters: List<EngineAdapter> = listOf(
-        ButterscotchGameMakerAdapter,
-        UnityBuildAdapter
+        ButterscotchGameMakerAdapter
     )
 
-    fun forEngine(engine: GameEngine): EngineAdapter = when (engine) {
-        GameEngine.GAMEMAKER -> ButterscotchGameMakerAdapter
-        GameEngine.UNITY -> UnityBuildAdapter
-        GameEngine.UNKNOWN -> ButterscotchGameMakerAdapter
-    }
+    fun forEngine(engine: GameEngine): EngineAdapter = ButterscotchGameMakerAdapter
 }

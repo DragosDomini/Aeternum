@@ -38,8 +38,8 @@ internal sealed class GitHubCheckResult {
  */
 internal object GitHubApiClient {
     private const val API_BASE = "https://api.github.com"
-    private const val DEFAULT_REPO = "DragosDomini/Crossworlds"
-    private const val USER_AGENT = "Crossworlds-Android"
+    private const val DEFAULT_REPO = "DragosDomini/Aeternum"
+    private const val USER_AGENT = "Aeternum-Android"
     private const val TIMEOUT_MS = 10_000
 
     fun checkProjectsApi(token: String = "", repo: String = DEFAULT_REPO): GitHubCheckResult {

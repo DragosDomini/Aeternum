@@ -1,10 +1,10 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <string name="app_name">Crossworlds</string>
-    <string name="logo_word_primary">CROSS</string>
-    <string name="logo_word_secondary">WORLDS</string>
-    <string name="logo_wordmark">CROSSWORLDS</string>
-    <string name="logo_tagline">Your games, one launcher.</string>
+    <string name="app_name">Aeternum</string>
+    <string name="logo_word_primary">AETE</string>
+    <string name="logo_word_secondary">RNUM</string>
+    <string name="logo_wordmark">AETERNUM</string>
+    <string name="logo_tagline">Advanced Exploration Through Evolving Realms.</string>
     <string name="section_import_title">Add a game</string>
     <string name="section_import_subtitle">Pick a local PC game folder to add it to your library.</string>
     <string name="import_undertale_title">Undertale</string>
@@ -28,17 +28,17 @@
     <string name="runtime_version_value">0.1.0-debug</string>
     <string name="runtime_label_storage">Access</string>
     <string name="runtime_storage_value">Folder Picker</string>
-    <string name="footer_title">Crossworlds 0.1.0</string>
-    <string name="footer_subtitle">Open-source GameMaker &amp; Unity launcher · AGPL-3.0</string>
+    <string name="footer_title">Aeternum 0.1.0</string>
+    <string name="footer_subtitle">Open-source GameMaker gaming platform · AGPL-3.0</string>
     <string name="toast_already_imported">This folder is already in your library.</string>
     <string name="toast_folder_imported">%1$s added.</string>
     <string name="toast_folder_removed">%1$s removed.</string>
     <string name="toast_import_failed">Import failed: %1$s</string>
-    <string name="cd_app_emblem">Crossworlds logo</string>
+    <string name="cd_app_emblem">Aeternum logo</string>
     <string name="cd_remove_game">Remove %1$s</string>
     <string name="cd_import_game">Add %1$s folder</string>
     <string name="cd_empty_library">Empty library</string>
-    <string name="cd_customize_hero_icon">Change Crossworlds icon</string>
+    <string name="cd_customize_hero_icon">Change Aeternum icon</string>
     <string name="cd_customize_game_icon">Change icon for %1$s</string>
     <string name="icon_editor_title">Edit icon</string>
     <string name="icon_editor_hero_subtitle">App emblem</string>
@@ -101,7 +101,7 @@
     <string name="settings_media_image">Background image ready</string>
     <string name="settings_dim_label">Overlay dim</string>
     <string name="settings_section_accent">Accent text color</string>
-    <string name="settings_accent_help">Colors the “WORLDS” logo text and menu highlights.</string>
+    <string name="settings_accent_help">Colors the accent logo text and menu highlights.</string>
     <string name="settings_section_api">APIs &amp; artwork keys</string>
     <string name="settings_api_saved">API key saved on device</string>
     <string name="settings_api_missing">No API key set</string>
@@ -127,13 +127,9 @@
     <string name="toast_backup_export_failed">Backup failed: %1$s</string>
     <string name="toast_backup_restore_ok">Restored settings and %1$d games.</string>
     <string name="toast_backup_restore_failed">Restore failed: %1$s</string>
-    <string name="import_unity_title">Unity game</string>
-    <string name="import_unity_meta">Select any Unity PC folder</string>
     <string name="engine_gamemaker">GameMaker</string>
-    <string name="engine_unity">Unity</string>
     <string name="engine_unknown">Unknown</string>
     <string name="detail_btn_launch">Launch</string>
-    <string name="detail_btn_inspect_unity">Inspect Unity Build</string>
     <string name="detail_btn_rescan">Re-scan</string>
     <string name="detail_btn_icon">Edit icon</string>
     <string name="detail_btn_art">Artwork</string>
@@ -147,8 +143,7 @@
     <string name="detail_label_display">Resolution</string>
     <string name="detail_label_extras">Extras</string>
     <string name="detail_launch_gm_unavailable">Butterscotch runtime is integrated in this build. Launch the game from the library after verifying your folder contains data.win or game.unx.</string>
-    <string name="detail_launch_unity_unavailable">Unity builds (Mono/IL2CPP) are verified and tracked here, but executing them on Android requires an Android-native Unity runtime.</string>
-    <string name="detail_launch_invalid">Add a valid GameMaker folder or Unity folder before opening.</string>
+    <string name="detail_launch_invalid">Add a valid GameMaker folder before opening.</string>
     <string name="library_play_label">Play</string>
     <string name="library_inspect_label">Inspect</string>
     <string name="library_info_label">Info &amp; Saves</string>
@@ -160,7 +155,6 @@
     <string name="detail_status_unreadable">Folder unreadable</string>
     <string name="cd_open_game_details">Open details for %1$s</string>
     <string name="status_verified_gm">GameMaker · Verified</string>
-    <string name="status_verified_unity">Unity · Verified</string>
     <string name="status_needs_check">Needs folder check</string>
     <string name="toast_rescan_done">Re-scan complete.</string>
 </resources>

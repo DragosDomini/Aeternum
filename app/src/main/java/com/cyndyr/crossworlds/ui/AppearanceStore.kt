@@ -48,11 +48,11 @@ internal data class ThemePreset(
 
 internal object ThemePresets {
     val all: List<ThemePreset> = listOf(
-        ThemePreset("obsidian", "Obsidian", Color.argb(255, 14, 16, 21), Color.argb(255, 167, 139, 250)),
+        ThemePreset("obsidian", "Aeternum Gold", Color.argb(255, 6, 7, 10), Color.argb(255, 230, 184, 77)),
         ThemePreset("midnight", "Midnight", Color.argb(255, 10, 18, 32), Color.argb(255, 34, 211, 238)),
         ThemePreset("forest", "Forest", Color.argb(255, 12, 24, 20), Color.argb(255, 52, 211, 153)),
         ThemePreset("crimson", "Ember", Color.argb(255, 24, 14, 18), Color.argb(255, 251, 113, 133)),
-        ThemePreset("amber", "Dusk", Color.argb(255, 22, 18, 14), Color.argb(255, 245, 158, 11))
+        ThemePreset("silver", "Brushed Silver", Color.argb(255, 14, 17, 23), Color.argb(255, 168, 179, 199))
     )
 }
 
@@ -69,8 +69,8 @@ internal data class AppearanceSettings(
     val showPlaytimeOnCards: Boolean = true
 ) {
     companion object {
-        val DEFAULT_BG_COLOR: Int = Color.argb(255, 14, 16, 21)     // #0E1015
-        val DEFAULT_ACCENT_COLOR: Int = Color.argb(255, 167, 139, 250) // #A78BFA
+        val DEFAULT_BG_COLOR: Int = Color.argb(255, 6, 7, 10)     // #06070A
+        val DEFAULT_ACCENT_COLOR: Int = Color.argb(255, 230, 184, 77) // #E6B84D
     }
 }
 

@@ -144,7 +144,7 @@ internal class GameProfileDialog(
         body.addView(label("Engine & Runtime"))
         val engineChip = cycleChip(
             "Engine override",
-            listOf("auto" to "Auto (${validation?.engine?.displayName ?: game.engine.displayName})", "gamemaker" to "GameMaker", "unity" to "Unity"),
+            listOf("auto" to "Auto (${validation?.engine?.displayName ?: game.engine.displayName})", "gamemaker" to "GameMaker"),
             { draft.engineOverrideKey },
             { draft = draft.copy(engineOverrideKey = it) }
         )

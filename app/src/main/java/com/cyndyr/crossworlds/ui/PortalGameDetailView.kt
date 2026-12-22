@@ -302,8 +302,6 @@ internal object PortalGameDetailView {
         // Honest availability note when non-playable
         if (launchKind != GameLaunchActionKind.PLAY) {
             val noticeMsg = when (launchKind) {
-                GameLaunchActionKind.INSPECT_UNITY ->
-                    "Unity PC builds can be inspected and cataloged here, but executing them on Android requires an Android-native Unity runtime."
                 GameLaunchActionKind.INSPECT_ONLY ->
                     "This game profile is configured for Inspector Only mode. Change Runtime Mode in Game Profile to enable Butterscotch launch."
                 GameLaunchActionKind.NEEDS_VERIFICATION ->
@@ -383,7 +381,7 @@ internal object PortalGameDetailView {
             fonts,
             "Status",
             when (validation?.status) {
-                ValidationStatus.VALID_GAMEMAKER, ValidationStatus.VALID_UNITY -> "Verified"
+                ValidationStatus.VALID_GAMEMAKER -> "Verified"
                 ValidationStatus.MISSING_DATA_FILE -> "Missing data files"
                 ValidationStatus.INVALID_CONTAINER -> "Invalid container"
                 ValidationStatus.UNREADABLE, null -> "Pending / Unreadable"

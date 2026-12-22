@@ -163,8 +163,7 @@ class GameRuntimeActivity : ComponentActivity() {
 
         showStagingProgressView("Preparing $gameTitle…")
 
-        if (engine == GameEngine.UNITY ||
-            activeGameProfile.runtimeMode == ProfileRuntimeMode.INSPECTOR_ONLY
+        if (activeGameProfile.runtimeMode == ProfileRuntimeMode.INSPECTOR_ONLY
         ) {
             stagingExecutor.execute {
                 val adapter = EngineRegistry.forEngine(engine)
@@ -301,10 +300,7 @@ class GameRuntimeActivity : ComponentActivity() {
         }
 
         val badge = TextView(this).apply {
-            text = when (engine) {
-                GameEngine.UNITY -> "UNITY BUILD INSPECTOR"
-                else -> "GAMEMAKER BUILD INSPECTOR"
-            }
+            text = "GAMEMAKER BUILD INSPECTOR"
             setTextColor(accentColor)
             textSize = 11f
             letterSpacing = 0.08f
@@ -369,10 +365,7 @@ class GameRuntimeActivity : ComponentActivity() {
         box.addView(card)
 
         val notice = TextView(this).apply {
-            text = when (engine) {
-                GameEngine.UNITY -> getString(com.cyndyr.crossworlds.R.string.detail_launch_unity_unavailable)
-                else -> getString(com.cyndyr.crossworlds.R.string.detail_launch_gm_unavailable)
-            }
+            text = getString(com.cyndyr.crossworlds.R.string.detail_launch_gm_unavailable)
             setTextColor(Color.rgb(206, 212, 224))
             textSize = 13f
             setLineSpacing(dp(3).toFloat(), 1.15f)

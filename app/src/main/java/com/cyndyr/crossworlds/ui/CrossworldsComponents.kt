@@ -331,8 +331,7 @@ internal object CrossworldsComponents {
                 setPadding(0, 1.dp(context), 0, 0)
             })
             val statusLabel = when {
-                validationOk && detectedEngine == GameEngine.UNITY -> context.getString(R.string.status_verified_unity)
-                validationOk && detectedEngine == GameEngine.GAMEMAKER -> context.getString(R.string.status_verified_gm)
+                validationOk -> context.getString(R.string.status_verified_gm)
                 validationSummary != null -> context.getString(R.string.status_needs_check)
                 else -> context.getString(R.string.status_imported_pending)
             }
@@ -781,11 +780,7 @@ internal object CrossworldsComponents {
     ): TextView {
         val fill = if (verified) accentColor else Color.argb(65, Color.red(accentColor), Color.green(accentColor), Color.blue(accentColor))
         val textCol = if (verified) contrastTextOn(accentColor) else ContextCompat.getColor(context, R.color.cw_ink)
-        val label = if (engine == GameEngine.UNITY) {
-            context.getString(R.string.library_inspect_label)
-        } else {
-            "▶  ${context.getString(R.string.library_play_label)}"
-        }
+        val label = "▶  ${context.getString(R.string.library_play_label)}"
         return TextView(context).apply {
             text = label
             typeface = fonts.bodyBold

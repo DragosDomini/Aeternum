@@ -75,7 +75,6 @@ internal data class GameProfile(
 ) {
     fun resolveEngine(detected: GameEngine): GameEngine = when (engineOverrideKey) {
         "gamemaker" -> GameEngine.GAMEMAKER
-        "unity" -> GameEngine.UNITY
         else -> detected
     }
 }

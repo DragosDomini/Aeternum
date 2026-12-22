@@ -1,5 +1,4 @@
-
-name: Crossworlds Android Build
+name: Aeternum Android Build
 
 on:
   push:
@@ -14,12 +13,12 @@ permissions:
 
 jobs:
   android:
-    name: Build Crossworlds APK
+    name: Build Aeternum APK & Test
     runs-on: ubuntu-latest
     timeout-minutes: 45
 
     steps:
-      - name: Checkout Crossworlds
+      - name: Checkout Aeternum
         uses: actions/checkout@v4
 
       - name: Set up Java
@@ -44,14 +43,16 @@ jobs:
             "cmake;3.22.1" \
             "ndk;27.2.12479018"
 
+      - name: Run Unit Tests
+        run: ./gradlew --no-daemon :app:testDebugUnitTest
+
       - name: Build debug APK
         run: ./gradlew --no-daemon assembleDebug
 
       - name: Upload APK
         uses: actions/upload-artifact@v4
         with:
-          name: Crossworlds-Android-Debug
+          name: Aeternum-Android-Debug
           path: app/build/outputs/apk/debug/*.apk
           if-no-files-found: error
           retention-days: 14
-
