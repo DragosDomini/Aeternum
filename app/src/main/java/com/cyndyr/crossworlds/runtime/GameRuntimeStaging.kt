@@ -4,6 +4,7 @@ import android.content.Context
 import android.net.Uri
 import android.provider.DocumentsContract
 import com.cyndyr.crossworlds.data.GameEngine
+import com.cyndyr.crossworlds.data.SafeFileOps
 import java.io.File
 import java.io.FileOutputStream
 import java.security.MessageDigest
@@ -192,9 +193,9 @@ internal object GameRuntimeStaging {
                     },
                     onProgress = onProgress
                 )
-                val primaryPath = chapterStageDir.walkTopDown()
-                    .maxDepth(3)
-                    .filter { f -> f.isFile && f.name.lowercase() in GM_DATA_NAMES }
+                val primaryPath = SafeFileOps.collectRegularFiles(chapterStageDir, maxDepth = 3) { f ->
+                    f.name.lowercase() in GM_DATA_NAMES
+                }
                     .sortedWith(
                         compareBy<File>(
                             { it.relativeTo(chapterStageDir).path.count { c -> c == File.separatorChar } },
@@ -296,9 +297,9 @@ internal object GameRuntimeStaging {
             if (primaryPath == null) {
                 // Fallback: look for data.win/game.unx inside subdirectories (e.g. assets/data.win or standalone chapter*_windows/data.win)
                 val dataCandidates = setOf("data.win", "game.unx", "game.droid", "game.ios", "globalgamemanagers", "maindata")
-                primaryPath = stagedDir.walkTopDown()
-                    .maxDepth(3)
-                    .filter { f -> f.isFile && f.name.lowercase() in dataCandidates }
+                primaryPath = SafeFileOps.collectRegularFiles(stagedDir, maxDepth = 3) { f ->
+                    f.name.lowercase() in dataCandidates
+                }
                     .sortedWith(
                         compareBy<File>(
                             { if (it.parentFile?.name?.lowercase()?.startsWith("chapter") == true) 1 else 0 },
@@ -341,20 +342,15 @@ internal object GameRuntimeStaging {
     }
 
     private fun findStagedChapterDataPath(stagedDir: File, chapterNumber: Int): String? {
-        val matchingDirs = stagedDir.walkTopDown()
-            .maxDepth(2)
-            .filter { dir ->
-                if (!dir.isDirectory || dir == stagedDir) return@filter false
-                val match = DELTARUNE_CHAPTER_DIR_REGEX.find(dir.name) ?: return@filter false
-                match.groupValues.getOrNull(1)?.toIntOrNull() == chapterNumber
-            }
-            .sortedBy { it.absolutePath.lowercase() }
-            .toList()
+        val matchingDirs = SafeFileOps.collectDirectories(stagedDir, maxDepth = 2) { dir ->
+            val match = DELTARUNE_CHAPTER_DIR_REGEX.find(dir.name) ?: return@collectDirectories false
+            match.groupValues.getOrNull(1)?.toIntOrNull() == chapterNumber
+        }.sortedBy { it.absolutePath.lowercase() }
 
         for (dir in matchingDirs) {
-            val dataFile = dir.walkTopDown()
-                .maxDepth(2)
-                .firstOrNull { f -> f.isFile && f.name.lowercase() in GM_DATA_NAMES }
+            val dataFile = SafeFileOps.collectRegularFiles(dir, maxDepth = 2) { f ->
+                f.name.lowercase() in GM_DATA_NAMES
+            }.sortedBy { it.absolutePath.lowercase() }.firstOrNull()
             if (dataFile != null) return dataFile.absolutePath
         }
         return null
@@ -497,7 +493,7 @@ internal object GameRuntimeStaging {
     }
 
     fun clearStagedCache(context: Context) {
-        File(context.cacheDir, "runtime_staging").deleteRecursively()
+        SafeFileOps.deleteRecursively(File(context.cacheDir, "runtime_staging"), allowedRoot = context.cacheDir)
     }
 
     private fun safeKey(input: String): String {

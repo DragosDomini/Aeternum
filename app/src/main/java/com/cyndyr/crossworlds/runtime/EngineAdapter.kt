@@ -106,7 +106,7 @@ internal object UnityBuildAdapter : EngineAdapter {
             engine = engine,
             executionSupported = false,
             statusSummary = "Verified for inspection only — execution runtime not bundled",
-            recommendedConfig = "Track metadata, saves & achievements now; Windows execution requires Wine/x86_64+Direct3D",
+            recommendedConfig = "Track metadata, saves & achievements now; execution requires an Android-native Unity build",
             missingItems = info.missingDependencies
         )
 
@@ -114,48 +114,15 @@ internal object UnityBuildAdapter : EngineAdapter {
         "Inspector active · Execution backend not bundled"
 }
 
-internal object WindowsPeAdapter : EngineAdapter {
-    override val engine = GameEngine.WINDOWS_EXE
-    override val displayName = "Windows PE (.exe) Inspector"
-    override val capabilities = EngineCapabilities(
-        supportsExecution = false,
-        supportsInput = false,
-        supportsAudio = false,
-        supportsGraphics = false,
-        supportsSaves = true,
-        supportsCheats = false
-    )
-
-    override fun identify(context: Context, uriString: String): GameValidationInfo =
-        GameDataInspector.inspectEntry(context, uriString, GameEngine.WINDOWS_EXE)
-
-    override fun validate(context: Context, uriString: String): GameValidationInfo =
-        GameDataInspector.inspectEntry(context, uriString, GameEngine.WINDOWS_EXE)
-
-    override fun compatibilityReport(info: GameValidationInfo): EngineCompatibilityReport =
-        EngineCompatibilityReport(
-            engine = engine,
-            executionSupported = false,
-            statusSummary = "PE header parsed — Windows execution backend not bundled",
-            recommendedConfig = "Future R&D target (Wine + Box64 + DXVK/VKD3D-Proton on ARM64)",
-            missingItems = info.missingDependencies
-        )
-
-    override fun diagnosticsSummary(context: Context): String =
-        "PE32/PE32+ inspector active · Wine/Box64 not bundled"
-}
-
 internal object EngineRegistry {
     val adapters: List<EngineAdapter> = listOf(
         ButterscotchGameMakerAdapter,
-        UnityBuildAdapter,
-        WindowsPeAdapter
+        UnityBuildAdapter
     )
 
     fun forEngine(engine: GameEngine): EngineAdapter = when (engine) {
         GameEngine.GAMEMAKER -> ButterscotchGameMakerAdapter
         GameEngine.UNITY -> UnityBuildAdapter
-        GameEngine.WINDOWS_EXE -> WindowsPeAdapter
         GameEngine.UNKNOWN -> ButterscotchGameMakerAdapter
     }
 }

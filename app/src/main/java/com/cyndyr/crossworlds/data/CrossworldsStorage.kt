@@ -473,7 +473,7 @@ object CrossworldsStorage {
         )
         return candidates.mapNotNull { (label, dir) ->
             if (!dir.exists() || !dir.isDirectory) return@mapNotNull null
-            val files = dir.walkTopDown().filter { it.isFile }.toList()
+            val files = SafeFileOps.collectRegularFiles(dir)
             if (files.isEmpty()) return@mapNotNull null
             val bytes = files.sumOf { it.length() }
             LegacyLocationInfo(label, dir.absolutePath, files.size, bytes)

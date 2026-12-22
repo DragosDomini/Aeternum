@@ -434,7 +434,7 @@ internal object BackupManager {
         } catch (e: Exception) {
             BackupOutcome.Failure(e.message ?: "Restore failed.")
         } finally {
-            stageDir.deleteRecursively()
+            SafeFileOps.deleteRecursively(stageDir, allowedRoot = context.cacheDir)
         }
     }
 

@@ -14,7 +14,10 @@ import android.widget.LinearLayout
 import android.widget.ScrollView
 import android.widget.TextView
 import android.widget.Toast
+import android.content.pm.ActivityInfo
+import android.view.WindowInsetsController
 import androidx.activity.ComponentActivity
+import androidx.activity.OnBackPressedCallback
 import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.core.content.ContextCompat
@@ -70,6 +73,14 @@ import android.widget.EditText
 import android.widget.HorizontalScrollView
 import com.cyndyr.crossworlds.ui.dp
 import com.cyndyr.crossworlds.ui.dpF
+import com.cyndyr.crossworlds.runtime.BackendPackageManager
+import com.cyndyr.crossworlds.runtime.CrossworldsBackendManager
+import com.cyndyr.crossworlds.runtime.GameRuntimeInput
+import com.cyndyr.crossworlds.runtime.PackageInstallResult
+import com.cyndyr.crossworlds.ui.CrossworldsPortalController
+import com.cyndyr.crossworlds.ui.PortalPreferencesStore
+import android.view.KeyEvent
+import android.view.MotionEvent
 import java.util.concurrent.Executors
 
 private enum class LibrarySort(val key: String, val label: String) {
@@ -88,8 +99,7 @@ private enum class LibrarySort(val key: String, val label: String) {
 private enum class EngineFilter(val key: String, val label: String) {
     ALL("all", "All Engines"),
     GAMEMAKER("gamemaker", "GameMaker"),
-    UNITY("unity", "Unity"),
-    WINDOWS_EXE("exe", "EXE");
+    UNITY("unity", "Unity");
 
     companion object {
         fun fromKey(key: String?): EngineFilter = entries.firstOrNull { it.key == key } ?: ALL
@@ -147,6 +157,10 @@ class MainActivity : ComponentActivity() {
     private lateinit var iconStore: IconStore
     private lateinit var apiKeyStore: ApiKeyStore
     private lateinit var appearanceStore: AppearanceStore
+    private lateinit var portalStore: PortalPreferencesStore
+    private var portalController: CrossworldsPortalController? = null
+    private var isPortalMode: Boolean = false
+    private lateinit var portalBackCallback: OnBackPressedCallback
     private lateinit var rootContent: LinearLayout
 
     private val ioExecutor = Executors.newFixedThreadPool(3)
@@ -206,15 +220,6 @@ class MainActivity : ComponentActivity() {
             engine = GameEngine.UNITY,
             autoName = true,
             accentLeft = false
-        ),
-        ImportTarget(
-            titleRes = R.string.import_exe_title,
-            metaRes = R.string.import_exe_meta,
-            iconRes = R.drawable.ic_game_cube,
-            storageTitle = "Windows EXE",
-            engine = GameEngine.WINDOWS_EXE,
-            autoName = true,
-            accentLeft = false
         )
     )
 
@@ -224,16 +229,6 @@ class MainActivity : ComponentActivity() {
         ) { uri ->
             uri?.let { selected ->
                 importGameFolder(selected, pendingGameTitle, pendingGameEngine, pendingAutoName)
-            }
-        }
-
-    // Zero-permission SAF picker for standalone Windows .exe binaries (PE32/PE32+)
-    private val exeFilePicker =
-        registerForActivityResult(
-            ActivityResultContracts.OpenDocument()
-        ) { uri ->
-            uri?.let { selected ->
-                importExecutableFile(selected)
             }
         }
 
@@ -286,6 +281,33 @@ class MainActivity : ComponentActivity() {
             pendingChapterPickTarget = null
             if (uri != null && target != null) {
                 assignDeltaruneChapterFolder(target.first, target.second, uri)
+            }
+        }
+
+    // SAF JSON picker for importing a user-directed backend package manifest
+    private val manifestImportLauncher =
+        registerForActivityResult(
+            ActivityResultContracts.OpenDocument()
+        ) { uri ->
+            if (uri != null) {
+                ioExecutor.execute {
+                    val raw = runCatching {
+                        contentResolver.openInputStream(uri)?.use { it.bufferedReader().readText() }
+                    }.getOrNull()
+                    val msg = if (raw.isNullOrBlank()) {
+                        "Could not read manifest JSON file."
+                    } else {
+                        when (val res = BackendPackageManager.importUserManifestJson(applicationContext, raw)) {
+                            is PackageInstallResult.Installed -> "Manifest imported: ${res.record.packageId}"
+                            is PackageInstallResult.Rejected -> res.reason
+                        }
+                    }
+                    runOnUiThread {
+                        if (isFinishing || isDestroyed) return@runOnUiThread
+                        Toast.makeText(this, msg, Toast.LENGTH_LONG).show()
+                        portalController?.refresh()
+                    }
+                }
             }
         }
 
@@ -410,14 +432,34 @@ class MainActivity : ComponentActivity() {
         iconStore = IconStore(this)
         apiKeyStore = ApiKeyStore(this)
         appearanceStore = AppearanceStore(this)
+        portalStore = PortalPreferencesStore(this)
+        isPortalMode = portalStore.loadSettings().portalModeActive
+        portalBackCallback = object : OnBackPressedCallback(isPortalMode) {
+            override fun handleOnBackPressed() {
+                if (isPortalMode) {
+                    portalController?.handleBackPressed() ?: exitPortalMode()
+                }
+            }
+        }
+        onBackPressedDispatcher.addCallback(this, portalBackCallback)
         isGridMode = preferences.getBoolean("library_grid_mode", false)
         librarySort = LibrarySort.fromKey(preferences.getString("library_sort", null))
         engineFilter = EngineFilter.fromKey(preferences.getString("library_engine_filter", null))
         statusFilter = StatusFilter.fromKey(preferences.getString("library_status_filter", null))
 
         loadLibrary()
-        buildInterface(animateIn = savedInstanceState == null)
+        if (isPortalMode) {
+            enterPortalMode(persist = false)
+        } else {
+            buildInterface(animateIn = savedInstanceState == null)
+        }
         inspectAllGames()
+        GameRuntimeInput.registerDeviceListener(this) { connected, names ->
+            runOnUiThread { portalController?.updateControllerState(connected, names) }
+        }
+        ioExecutor.execute {
+            CrossworldsBackendManager.initializeAll(applicationContext)
+        }
         // Pre-load Butterscotch status and run non-destructive authoritative storage verification off the main thread.
         ioExecutor.execute {
             ButterscotchRuntimeStatus.snapshot(applicationContext, attemptLoad = true)
@@ -433,7 +475,116 @@ class MainActivity : ComponentActivity() {
         }
     }
 
+    override fun onResume() {
+        super.onResume()
+        if (isPortalMode) {
+            applyPortalWindowPreferences()
+            portalController?.refresh()
+        }
+    }
+
+    override fun dispatchKeyEvent(event: KeyEvent): Boolean {
+        if (isPortalMode && portalController?.handleKeyEvent(event) == true) {
+            return true
+        }
+        return super.dispatchKeyEvent(event)
+    }
+
+    override fun dispatchGenericMotionEvent(event: MotionEvent): Boolean {
+        if (isPortalMode && portalController?.handleGenericMotionEvent(event) == true) {
+            return true
+        }
+        return super.dispatchGenericMotionEvent(event)
+    }
+
+    private fun enterPortalMode(persist: Boolean = true) {
+        isPortalMode = true
+        portalBackCallback.isEnabled = true
+        if (persist) {
+            portalStore.saveSettings(portalStore.loadSettings().copy(portalModeActive = true))
+        }
+        val ctrl = CrossworldsPortalController(
+            context = this,
+            fonts = fonts,
+            iconStore = iconStore,
+            portalStore = portalStore,
+            gamesProvider = { importedGames.toList() },
+            validationProvider = { uri -> validationCache[uri] },
+            onLaunchGame = { game ->
+                launchGame(game)?.let { err ->
+                    Toast.makeText(this, err, Toast.LENGTH_LONG).show()
+                }
+            },
+            onOpenDetails = { game -> openGameDetails(game) },
+            onOpenProfile = { game -> openGameProfile(game) },
+            onImportManifestRequested = {
+                manifestImportLauncher.launch(arrayOf("application/json", "text/plain", "*/*"))
+            },
+            onOpenStandardSettings = { openSettingsDialog() },
+            onExitPortal = { exitPortalMode() },
+            onPortalSettingsChanged = { applyPortalWindowPreferences() }
+        )
+        portalController = ctrl
+        setContentView(ctrl.buildRootView())
+        applyPortalWindowPreferences()
+    }
+
+    private fun exitPortalMode() {
+        isPortalMode = false
+        portalBackCallback.isEnabled = false
+        portalController = null
+        portalStore.saveSettings(portalStore.loadSettings().copy(portalModeActive = false))
+        restoreStandardWindowPreferences()
+        buildInterface(animateIn = true)
+    }
+
+    @Suppress("DEPRECATION")
+    private fun applyPortalWindowPreferences() {
+        val ps = portalStore.loadSettings()
+        requestedOrientation = if (ps.landscapePreferred) {
+            ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
+        } else {
+            ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED
+        }
+        if (ps.fullscreen) {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+                window.insetsController?.let { controller ->
+                    controller.hide(WindowInsets.Type.statusBars() or WindowInsets.Type.navigationBars())
+                    controller.systemBarsBehavior = WindowInsetsController.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
+                }
+            } else {
+                window.decorView.systemUiVisibility =
+                    View.SYSTEM_UI_FLAG_IMMERSIVE_STICKY or
+                    View.SYSTEM_UI_FLAG_LAYOUT_STABLE or
+                    View.SYSTEM_UI_FLAG_LAYOUT_HIDE_NAVIGATION or
+                    View.SYSTEM_UI_FLAG_LAYOUT_FULLSCREEN or
+                    View.SYSTEM_UI_FLAG_HIDE_NAVIGATION or
+                    View.SYSTEM_UI_FLAG_FULLSCREEN
+            }
+        } else {
+            restoreSystemBarsOnly()
+        }
+    }
+
+    private fun restoreStandardWindowPreferences() {
+        requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED
+        restoreSystemBarsOnly()
+    }
+
+    @Suppress("DEPRECATION")
+    private fun restoreSystemBarsOnly() {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+            window.insetsController?.show(WindowInsets.Type.statusBars() or WindowInsets.Type.navigationBars())
+        } else {
+            window.decorView.systemUiVisibility =
+                View.SYSTEM_UI_FLAG_LAYOUT_STABLE or
+                View.SYSTEM_UI_FLAG_LAYOUT_FULLSCREEN or
+                View.SYSTEM_UI_FLAG_LAYOUT_HIDE_NAVIGATION
+        }
+    }
+
     override fun onDestroy() {
+        GameRuntimeInput.unregisterDeviceListener()
         ioExecutor.shutdownNow()
         super.onDestroy()
     }
@@ -499,7 +650,7 @@ class MainActivity : ComponentActivity() {
                 if (idx >= 0) {
                     val existing = importedGames[idx]
                     val newEngine = if (info.engine != GameEngine.UNKNOWN) info.engine else existing.engine
-                    val isGenericName = existing.title == "GameMaker Game" || existing.title == "Unity Game" || existing.title == "Windows EXE"
+                    val isGenericName = existing.title == "GameMaker Game" || existing.title == "Unity Game"
                     val newTitle = if (isGenericName && !info.detectedTitle.isNullOrBlank()) {
                         info.detectedTitle
                     } else {
@@ -583,47 +734,11 @@ class MainActivity : ComponentActivity() {
         ).show()
     }
 
-    private fun importExecutableFile(uri: Uri) {
-        try {
-            contentResolver.takePersistableUriPermission(
-                uri,
-                Intent.FLAG_GRANT_READ_URI_PERMISSION
-            )
-            if (importedGames.any { it.uri == uri.toString() }) {
-                Toast.makeText(this, getString(R.string.toast_already_imported), Toast.LENGTH_SHORT).show()
-                return
-            }
-            val rawName = resolveDocumentDisplayName(uri)
-            val resolvedTitle = rawName
-                ?.replace(Regex("\\.exe$", RegexOption.IGNORE_CASE), "")
-                ?.trim()
-                ?.takeIf { it.isNotEmpty() }
-                ?: "Windows EXE"
-
-            val entry = GameEntry(resolvedTitle, uri.toString(), GameEngine.WINDOWS_EXE)
-            importedGames.add(entry)
-            importedGames.sortBy { it.title }
-            saveLibrary()
-            buildInterface(animateIn = false)
-            inspectGameAsync(entry)
-            Toast.makeText(this, getString(R.string.toast_folder_imported, resolvedTitle), Toast.LENGTH_SHORT).show()
-        } catch (error: Exception) {
-            Toast.makeText(this, getString(R.string.toast_import_failed, error.message ?: "unknown error"), Toast.LENGTH_LONG).show()
-        }
-    }
-
     private fun chooseGame(target: ImportTarget) {
         pendingGameTitle = target.storageTitle
         pendingGameEngine = target.engine
         pendingAutoName = target.autoName
-        if (target.engine == GameEngine.WINDOWS_EXE) {
-            exeFilePicker.launch(arrayOf(
-                "application/vnd.microsoft.portable-executable",
-                "application/x-msdownload",
-                "application/octet-stream",
-                "*/*"
-            ))
-        } else if (target.storageTitle.equals("Deltarune", ignoreCase = true)) {
+        if (target.storageTitle.equals("Deltarune", ignoreCase = true)) {
             ioExecutor.execute {
                 val deltaruneHint = CrossworldsStorage.buildDeltarunePickerHint(applicationContext)
                 runOnUiThread {
@@ -1321,6 +1436,48 @@ class MainActivity : ComponentActivity() {
         val cardGap = appearance.density.cardGapDp
         val sectionGap = appearance.density.sectionGapDp
 
+        // Seamless 1-tap switch into CROSSWORLDS PORTAL (fullscreen, controller-first mode)
+        val goldAccent = Color.rgb(230, 184, 77)
+        val portalBanner = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            isClickable = true
+            isFocusable = true
+            background = SurfaceStyle.ripple(this@MainActivity, Color.rgb(14, 17, 23), Color.rgb(34, 30, 18), goldAccent, radiusDp = 14f)
+            setPadding(14.dp(this@MainActivity), 10.dp(this@MainActivity), 14.dp(this@MainActivity), 10.dp(this@MainActivity))
+            setOnClickListener { enterPortalMode() }
+            addView(LinearLayout(this@MainActivity).apply {
+                orientation = LinearLayout.VERTICAL
+                addView(TextView(this@MainActivity).apply {
+                    text = "CROSSWORLDS PORTAL"
+                    typeface = fonts.orbitronBold
+                    setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f)
+                    setTextColor(goldAccent)
+                    letterSpacing = 0.10f
+                })
+                addView(TextView(this@MainActivity).apply {
+                    text = "Fullscreen controller-first mode · Butterscotch & Libretro"
+                    typeface = fonts.bodyRegular
+                    setTextSize(TypedValue.COMPLEX_UNIT_SP, 11.5f)
+                    setTextColor(Color.rgb(182, 191, 206))
+                })
+            }, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
+            addView(TextView(this@MainActivity).apply {
+                text = "ENTER →"
+                typeface = fonts.orbitronBold
+                setTextSize(TypedValue.COMPLEX_UNIT_SP, 11f)
+                setTextColor(Color.rgb(6, 7, 10))
+                gravity = Gravity.CENTER
+                minHeight = 40.dp(this@MainActivity)
+                setPadding(12.dp(this@MainActivity), 0, 12.dp(this@MainActivity), 0)
+                background = SurfaceStyle.rounded(this@MainActivity, goldAccent, Color.TRANSPARENT, 0f, radiusDp = 9f)
+            })
+        }
+        body.addView(portalBanner, LinearLayout.LayoutParams(
+            LinearLayout.LayoutParams.MATCH_PARENT,
+            LinearLayout.LayoutParams.WRAP_CONTENT
+        ).apply { bottomMargin = cardGap.dp(this@MainActivity) })
+
         // Non-blocking storage setup notice when Android scoped storage requires folder access
         val stStatus = currentStorageStatus
         if (stStatus != null && !stStatus.isReady && !storageNoticeDismissed) {
@@ -1460,7 +1617,6 @@ class MainActivity : ComponentActivity() {
                 EngineFilter.ALL -> true
                 EngineFilter.GAMEMAKER -> resolvedEng == GameEngine.GAMEMAKER
                 EngineFilter.UNITY -> resolvedEng == GameEngine.UNITY
-                EngineFilter.WINDOWS_EXE -> resolvedEng == GameEngine.WINDOWS_EXE
             }
             val matchesStatus = when (statusFilter) {
                 StatusFilter.ALL -> true

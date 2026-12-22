@@ -99,8 +99,7 @@ internal object SaveManager {
         try {
             val dir = GameRuntimeStaging.saveDirForGame(context, gameUri)
             if (!dir.exists()) return emptyList()
-            return dir.walkTopDown()
-                .filter { it.isFile && !it.name.endsWith(".cw_tmp") }
+            return SafeFileOps.collectRegularFiles(dir) { !it.name.endsWith(".cw_tmp") }
                 .map { file ->
                     val rel = file.relativeTo(dir).invariantSeparatorsPath
                     GameSaveFileInfo(
@@ -111,7 +110,6 @@ internal object SaveManager {
                     )
                 }
                 .sortedBy { it.relativePath.lowercase() }
-                .toList()
         } finally {
             lock.unlock()
         }
@@ -198,10 +196,8 @@ internal object SaveManager {
                 return SaveResult.Ok(null)
             }
             val saveDir = GameRuntimeStaging.saveDirForGame(context, gameUri)
-            val files = saveDir.walkTopDown()
-                .filter { it.isFile && !it.name.endsWith(".cw_tmp") }
+            val files = SafeFileOps.collectRegularFiles(saveDir) { !it.name.endsWith(".cw_tmp") }
                 .sortedBy { it.relativeTo(saveDir).invariantSeparatorsPath }
-                .toList()
             if (files.isEmpty()) {
                 return if (isManual) SaveResult.Err("No save files found for $gameTitle yet.")
                 else SaveResult.Ok(null)
@@ -416,9 +412,7 @@ internal object SaveManager {
         lock.lock()
         try {
             val saveDir = GameRuntimeStaging.saveDirForGame(context, gameUri)
-            val files = saveDir.walkTopDown()
-                .filter { it.isFile && !it.name.endsWith(".cw_tmp") }
-                .toList()
+            val files = SafeFileOps.collectRegularFiles(saveDir) { !it.name.endsWith(".cw_tmp") }
             if (files.isEmpty()) return SaveResult.Err("No save files to export for $gameTitle.")
             return try {
                 val out = context.contentResolver.openOutputStream(destinationUri)
@@ -468,7 +462,7 @@ internal object SaveManager {
                         gameLock.lock()
                         try {
                             val dir = GameRuntimeStaging.saveDirForGame(context, uri)
-                            val files = dir.walkTopDown().filter { it.isFile && !it.name.endsWith(".cw_tmp") }.toList()
+                            val files = SafeFileOps.collectRegularFiles(dir) { !it.name.endsWith(".cw_tmp") }
                             if (files.isNotEmpty()) {
                                 val key = gameKey(uri)
                                 gamesArr.put(JSONObject().apply {
@@ -602,7 +596,7 @@ internal object SaveManager {
                     zip.closeEntry()
                 }
             }
-            val extracted = stageDir.walkTopDown().filter { it.isFile }.toList()
+            val extracted = SafeFileOps.collectRegularFiles(stageDir)
             if (extracted.isEmpty()) return SaveResult.Err("No save files found inside archive.")
 
             val targetDir = GameRuntimeStaging.saveDirForGame(context, gameUri)
@@ -626,7 +620,7 @@ internal object SaveManager {
         } catch (e: Exception) {
             SaveResult.Err(e.message ?: "Failed to extract save archive.")
         } finally {
-            stageDir.deleteRecursively()
+            SafeFileOps.deleteRecursively(stageDir, allowedRoot = context.cacheDir)
         }
     }
 

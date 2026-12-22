@@ -10,14 +10,12 @@ import java.nio.ByteOrder
 internal enum class GameEngine(val storageKey: String, val displayName: String) {
     GAMEMAKER("gamemaker", "GameMaker"),
     UNITY("unity", "Unity"),
-    WINDOWS_EXE("exe", "Windows EXE"),
     UNKNOWN("unknown", "Unknown");
 
     companion object {
         fun fromStorageKey(key: String?): GameEngine = when (key?.lowercase()) {
             "gamemaker" -> GAMEMAKER
             "unity" -> UNITY
-            "exe", "windows_exe" -> WINDOWS_EXE
             else -> UNKNOWN
         }
     }
@@ -26,13 +24,12 @@ internal enum class GameEngine(val storageKey: String, val displayName: String) 
 internal enum class ValidationStatus {
     VALID_GAMEMAKER,
     VALID_UNITY,
-    VALID_WINDOWS_EXE,
     MISSING_DATA_FILE,
     INVALID_CONTAINER,
     UNREADABLE;
 
     val isVerified: Boolean
-        get() = this == VALID_GAMEMAKER || this == VALID_UNITY || this == VALID_WINDOWS_EXE
+        get() = this == VALID_GAMEMAKER || this == VALID_UNITY
 }
 
 internal enum class DetectionConfidence(val label: String) {
@@ -58,14 +55,6 @@ internal data class GameValidationInfo(
     val hasStreamingAssets: Boolean = false,
     val audioGroupCount: Int = 0,
     val windowSize: String? = null,
-    val exeFileName: String? = null,
-    val peFormat: String? = null,
-    val peArchitecture: String? = null,
-    val peSubsystem: String? = null,
-    val peIsDotNet: Boolean = false,
-    val peSectionCount: Int? = null,
-    val exeSizeBytes: Long? = null,
-    val exeEngineHint: String? = null,
     val missingDependencies: List<String> = emptyList(),
     val recommendedConfig: String? = null,
     val summary: String
@@ -114,10 +103,8 @@ internal object GameDataInspector {
         }
     }
 
-    private val SKIP_EXE_PREFIXES = listOf("unins", "unitycrashhandler", "vc_redist", "vcredist", "dxsetup", "crashpad")
-
     /**
-     * Dispatches inspection cleanly for both SAF tree folders and standalone .exe document URIs.
+     * Inspects SAF tree folder entries for GameMaker or Unity builds.
      */
     fun inspectEntry(context: Context, uriString: String, engineHint: GameEngine = GameEngine.UNKNOWN): GameValidationInfo {
         val uri = Uri.parse(uriString)
@@ -126,83 +113,14 @@ internal object GameDataInspector {
         } catch (_: Exception) {
             false
         }
-        return if (!isTree || engineHint == GameEngine.WINDOWS_EXE && !isTree) {
-            inspectSingleExecutable(context, uriString)
+        return if (!isTree) {
+            GameValidationInfo(
+                status = ValidationStatus.UNREADABLE,
+                engine = GameEngine.UNKNOWN,
+                summary = "Unsupported entry — select a GameMaker or Unity game folder"
+            )
         } else {
             inspectFolder(context, uriString)
-        }
-    }
-
-    fun inspectSingleExecutable(context: Context, fileUriString: String): GameValidationInfo {
-        return try {
-            val uri = Uri.parse(fileUriString)
-            var fileName: String? = null
-            var fileSize: Long? = null
-            context.contentResolver.query(
-                uri,
-                arrayOf(
-                    android.provider.OpenableColumns.DISPLAY_NAME,
-                    android.provider.OpenableColumns.SIZE
-                ),
-                null,
-                null,
-                null
-            )?.use { cursor ->
-                if (cursor.moveToFirst()) {
-                    fileName = cursor.getString(0)?.trim()?.takeIf { it.isNotEmpty() }
-                    if (!cursor.isNull(1)) fileSize = cursor.getLong(1)
-                }
-            }
-
-            val pe = context.contentResolver.openInputStream(uri)?.use { stream ->
-                PeExecutableInspector.parse(stream)
-            } ?: return GameValidationInfo(
-                status = ValidationStatus.UNREADABLE,
-                engine = GameEngine.WINDOWS_EXE,
-                detectedTitle = fileName?.removeSuffix(".exe")?.removeSuffix(".EXE"),
-                exeFileName = fileName,
-                exeSizeBytes = fileSize,
-                summary = "Could not open executable"
-            )
-
-            if (!pe.isValidPe) {
-                return GameValidationInfo(
-                    status = ValidationStatus.INVALID_CONTAINER,
-                    engine = GameEngine.WINDOWS_EXE,
-                    detectedTitle = fileName?.removeSuffix(".exe")?.removeSuffix(".EXE"),
-                    exeFileName = fileName,
-                    exeSizeBytes = fileSize,
-                    summary = pe.error ?: "Not a valid Windows PE executable"
-                )
-            }
-
-            val displayTitle = fileName
-                ?.replace(Regex("\\.exe$", RegexOption.IGNORE_CASE), "")
-                ?.takeIf { it.isNotBlank() }
-
-            GameValidationInfo(
-                status = ValidationStatus.VALID_WINDOWS_EXE,
-                engine = GameEngine.WINDOWS_EXE,
-                confidence = DetectionConfidence.HIGH,
-                detectedTitle = displayTitle,
-                dataFileName = fileName,
-                exeFileName = fileName,
-                peFormat = pe.formatLabel,
-                peArchitecture = pe.architectureLabel,
-                peSubsystem = pe.subsystemLabel,
-                peIsDotNet = pe.isDotNet,
-                peSectionCount = pe.sectionCount,
-                exeSizeBytes = fileSize,
-                missingDependencies = listOf("Windows compatibility runtime (Wine/Box64) not bundled"),
-                recommendedConfig = "Inspection only — keep companion data folder together for future runtime support",
-                summary = pe.summaryParts().joinToString(" · ").ifEmpty { "Windows PE Executable" }
-            )
-        } catch (_: Exception) {
-            GameValidationInfo(
-                status = ValidationStatus.UNREADABLE,
-                engine = GameEngine.WINDOWS_EXE,
-                summary = "Executable unreadable — try re-importing"
-            )
         }
     }
 
@@ -213,10 +131,10 @@ internal object GameDataInspector {
             val rootChildren = listChildren(context, treeUri, rootDocId)
             val folderName = getFolderDisplayName(context, treeUriString)
 
-            // 1. Check for GameMaker at root (prioritized so GameMaker .exe wrappers launch in Butterscotch)
+            // 1. Check for GameMaker at root (data.win / game.unx / game.droid / game.ios)
             inspectGameMakerInDir(context, treeUri, rootChildren, folderName)?.let { return it }
 
-            // 2. Check for Unity at root (looks for *_Data/, UnityPlayer.*, GameAssembly.dll, data.unity3d)
+            // 2. Check for Unity at root (looks for *_Data/, UnityPlayer.*, GameAssembly.*, data.unity3d)
             inspectUnityInDir(context, treeUri, rootChildren, folderName)?.let { return it }
 
             // 3. Check 1-level subfolders for GameMaker (e.g. assets/data.win, game/game.unx)
@@ -239,14 +157,11 @@ internal object GameDataInspector {
                 }
             }
 
-            // 5. Fallback: inspect standalone Windows .exe inside the folder
-            inspectWindowsExeInDir(context, treeUri, rootChildren, folderName)?.let { return it }
-
             GameValidationInfo(
                 status = ValidationStatus.MISSING_DATA_FILE,
                 engine = GameEngine.UNKNOWN,
                 detectedTitle = folderName,
-                summary = "No GameMaker (data.win), Unity (*_Data), or Windows (.exe) files found"
+                summary = "No GameMaker (data.win) or Unity (*_Data) files found"
             )
         } catch (_: Exception) {
             GameValidationInfo(
@@ -348,13 +263,6 @@ internal object GameDataInspector {
             else -> null
         }
 
-        // Optional companion Windows executable header inspection
-        val primaryExe = pickPrimaryExe(children)
-        val peInfo = primaryExe?.let { exe ->
-            val exeUri = DocumentsContract.buildDocumentUriUsingTree(treeUri, exe.id)
-            context.contentResolver.openInputStream(exeUri)?.use { PeExecutableInspector.parse(it) }
-        }?.takeIf { it.isValidPe }
-
         // Read Unity engine version from globalgamemanagers, mainData, data.unity3d, or sharedassets0.assets
         val versionCandidate = dataChildren.firstOrNull { !it.isDir && it.lower == "globalgamemanagers" }
             ?: dataChildren.firstOrNull { !it.isDir && it.lower == "maindata" }
@@ -384,7 +292,6 @@ internal object GameDataInspector {
             add("Unity")
             unityVersion?.let { add(it) }
             backend?.let { add(it) }
-            peInfo?.architectureLabel?.let { add(it) }
             if (hasStreamingAssets) add("StreamingAssets")
             if (hasPluginsDir) add("Plugins")
             bootConfigHint?.let { add(it) }
@@ -393,7 +300,7 @@ internal object GameDataInspector {
         val missingUnity = buildList {
             if (versionCandidate == null) add("globalgamemanagers / data.unity3d")
             if (!hasUnityPlayer && !hasGameAssembly && backend == null) add("Mono or IL2CPP scripting metadata")
-            add("PC Unity execution runtime not bundled")
+            add("Unity execution runtime not bundled")
         }
         val unityConfidence = when {
             versionCandidate != null && (hasUnityPlayer || hasGameAssembly || backend != null) -> DetectionConfidence.HIGH
@@ -410,69 +317,9 @@ internal object GameDataInspector {
             engineVersion = unityVersion,
             scriptingBackend = backend,
             hasStreamingAssets = hasStreamingAssets,
-            exeFileName = primaryExe?.name,
-            peFormat = peInfo?.formatLabel,
-            peArchitecture = peInfo?.architectureLabel,
-            peSubsystem = peInfo?.subsystemLabel,
-            peIsDotNet = peInfo?.isDotNet ?: false,
-            peSectionCount = peInfo?.sectionCount,
             missingDependencies = missingUnity,
-            recommendedConfig = "Unity ${unityVersion ?: "PC"} · ${backend ?: "Unknown backend"} · Inspector mode only",
+            recommendedConfig = "Unity ${unityVersion ?: "Build"} · ${backend ?: "Unknown backend"} · Inspector mode only",
             summary = parts.joinToString(" · ")
-        )
-    }
-
-    private fun pickPrimaryExe(children: List<DocChild>): DocChild? {
-        val candidates = children.filter { child ->
-            !child.isDir &&
-                child.lower.endsWith(".exe") &&
-                SKIP_EXE_PREFIXES.none { prefix -> child.lower.startsWith(prefix) }
-        }
-        return candidates.firstOrNull()
-    }
-
-    private fun inspectWindowsExeInDir(
-        context: Context,
-        treeUri: Uri,
-        children: List<DocChild>,
-        folderName: String?
-    ): GameValidationInfo? {
-        val exe = pickPrimaryExe(children) ?: return null
-        val exeUri = DocumentsContract.buildDocumentUriUsingTree(treeUri, exe.id)
-        val pe = context.contentResolver.openInputStream(exeUri)?.use { stream ->
-            PeExecutableInspector.parse(stream)
-        } ?: return null
-        if (!pe.isValidPe) return null
-
-        val engineHint = when {
-            children.any { it.isDir && it.lower == "www" } || children.any { !it.isDir && it.lower == "nw.exe" } -> "RPG Maker (NW.js)"
-            children.any { !it.isDir && it.lower.endsWith(".pck") } -> "Godot"
-            children.any { it.isDir && it.lower == "renpy" } -> "Ren'Py"
-            children.any { it.isDir && it.lower == "engine" } -> "Unreal Engine"
-            else -> null
-        }
-
-        val parts = buildList {
-            engineHint?.let { add(it) }
-            addAll(pe.summaryParts())
-        }
-
-        return GameValidationInfo(
-            status = ValidationStatus.VALID_WINDOWS_EXE,
-            engine = GameEngine.WINDOWS_EXE,
-            confidence = if (engineHint != null) DetectionConfidence.MEDIUM else DetectionConfidence.HIGH,
-            detectedTitle = folderName ?: exe.name.replace(Regex("\\.exe$", RegexOption.IGNORE_CASE), ""),
-            dataFileName = exe.name,
-            exeFileName = exe.name,
-            peFormat = pe.formatLabel,
-            peArchitecture = pe.architectureLabel,
-            peSubsystem = pe.subsystemLabel,
-            peIsDotNet = pe.isDotNet,
-            peSectionCount = pe.sectionCount,
-            exeEngineHint = engineHint,
-            missingDependencies = listOf("Windows compatibility runtime (Wine/Box64) not bundled"),
-            recommendedConfig = engineHint?.let { "Detected $it package · Inspection only" } ?: "Windows PE binary · Inspection only",
-            summary = parts.joinToString(" · ").ifEmpty { "Windows PE Executable" }
         )
     }
 

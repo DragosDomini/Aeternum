@@ -2457,12 +2457,7 @@ internal class SettingsDialog(
         addPlannedRuntimeCard(
             title = "Unity PC Builds",
             summary = "Inspector ready · Execution runtime not bundled",
-            detail = "Detects *_Data/, globalgamemanagers, data.unity3d, Mono/IL2CPP backend, StreamingAssets, and companion .exe architecture. Running Windows Unity binaries on Android requires a Wine/x86_64+Direct3D compatibility backend."
-        )
-        addPlannedRuntimeCard(
-            title = "Windows Executables (.exe)",
-            summary = "PE32/PE32+ inspector ready · Wine/Box64 not bundled",
-            detail = "Imports standalone .exe files or folders and parses DOS/PE headers (32/64-bit, x86/x86_64/ARM64, GUI/Console, .NET CLR vs native, engine hints). Native execution of Windows binaries is not supported in this build."
+            detail = "Detects *_Data/, globalgamemanagers, data.unity3d, Mono/IL2CPP backend, and StreamingAssets. Executing Unity builds on Android requires an Android-native Unity runtime."
         )
         apiRuntimesBody.addView(TextView(context).apply {
             text = "Registered engine adapters: ${EngineRegistry.adapters.joinToString(" · ") { it.displayName }}"

@@ -143,7 +143,6 @@ internal class GameDetailDialog(
                 when (resolvedEngine) {
                     GameEngine.GAMEMAKER -> context.getString(R.string.engine_gamemaker)
                     GameEngine.UNITY -> context.getString(R.string.engine_unity)
-                    GameEngine.WINDOWS_EXE -> context.getString(R.string.engine_exe)
                     GameEngine.UNKNOWN -> context.getString(R.string.engine_unknown)
                 }
             )
@@ -174,7 +173,7 @@ internal class GameDetailDialog(
         }
 
         val statusLabel = when (validation?.status) {
-            ValidationStatus.VALID_GAMEMAKER, ValidationStatus.VALID_UNITY, ValidationStatus.VALID_WINDOWS_EXE ->
+            ValidationStatus.VALID_GAMEMAKER, ValidationStatus.VALID_UNITY ->
                 context.getString(R.string.detail_status_ready)
             ValidationStatus.MISSING_DATA_FILE -> context.getString(R.string.detail_status_missing)
             ValidationStatus.INVALID_CONTAINER -> context.getString(R.string.detail_status_invalid)
@@ -206,28 +205,8 @@ internal class GameDetailDialog(
             validation?.scriptingBackend?.let {
                 addMetaRow(metaBox, context.getString(R.string.detail_label_backend), it, inkMuted, inkSecondary)
             }
-            validation?.exeFileName?.let {
-                val arch = listOfNotNull(validation.peFormat, validation.peArchitecture).joinToString(" · ")
-                addMetaRow(metaBox, context.getString(R.string.detail_label_binary), if (arch.isNotEmpty()) "$it ($arch)" else it, inkMuted, inkSecondary)
-            }
             if (validation?.hasStreamingAssets == true) {
                 addMetaRow(metaBox, context.getString(R.string.detail_label_extras), "StreamingAssets", inkMuted, inkSecondary)
-            }
-        } else if (resolvedEngine == GameEngine.WINDOWS_EXE) {
-            validation?.exeEngineHint?.let {
-                addMetaRow(metaBox, context.getString(R.string.detail_label_engine), it, inkMuted, inkSecondary)
-            }
-            val fmtArch = listOfNotNull(validation?.peFormat, validation?.peArchitecture).joinToString(" · ")
-            if (fmtArch.isNotEmpty()) {
-                addMetaRow(metaBox, context.getString(R.string.detail_label_arch), fmtArch, inkMuted, inkSecondary)
-            }
-            validation?.peSubsystem?.let {
-                val kind = if (validation.peIsDotNet) ".NET CLR" else "Native"
-                addMetaRow(metaBox, context.getString(R.string.detail_label_subsystem), "$it ($kind)", inkMuted, inkSecondary)
-            }
-            validation?.exeSizeBytes?.takeIf { it > 0L }?.let { bytes ->
-                val mb = bytes / (1024.0 * 1024.0)
-                addMetaRow(metaBox, context.getString(R.string.detail_label_extras), String.format(java.util.Locale.US, "%.2f MB · %d sections", mb, validation.peSectionCount ?: 0), inkMuted, inkSecondary)
             }
         }
         validation?.let { info ->
@@ -284,7 +263,6 @@ internal class GameDetailDialog(
             TextView(context).apply {
                 text = when (resolvedEngine) {
                     GameEngine.UNITY -> context.getString(R.string.detail_btn_inspect_unity)
-                    GameEngine.WINDOWS_EXE -> context.getString(R.string.detail_btn_inspect_exe)
                     else -> "▶  ${context.getString(R.string.detail_btn_launch)}"
                 }
                 typeface = fonts.bodyBold

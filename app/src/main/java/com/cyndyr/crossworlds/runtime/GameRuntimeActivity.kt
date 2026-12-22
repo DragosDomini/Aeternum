@@ -164,7 +164,6 @@ class GameRuntimeActivity : ComponentActivity() {
         showStagingProgressView("Preparing $gameTitle…")
 
         if (engine == GameEngine.UNITY ||
-            engine == GameEngine.WINDOWS_EXE ||
             activeGameProfile.runtimeMode == ProfileRuntimeMode.INSPECTOR_ONLY
         ) {
             stagingExecutor.execute {
@@ -304,7 +303,6 @@ class GameRuntimeActivity : ComponentActivity() {
         val badge = TextView(this).apply {
             text = when (engine) {
                 GameEngine.UNITY -> "UNITY BUILD INSPECTOR"
-                GameEngine.WINDOWS_EXE -> "WINDOWS PE EXECUTABLE"
                 else -> "GAMEMAKER BUILD INSPECTOR"
             }
             setTextColor(accentColor)
@@ -360,19 +358,6 @@ class GameRuntimeActivity : ComponentActivity() {
         info.dataFileName?.let { addRow("Primary file", it) }
         info.engineVersion?.let { addRow("Unity version", it) }
         info.scriptingBackend?.let { addRow("Scripting", it) }
-        info.exeFileName?.let { addRow("Executable", it) }
-        info.peFormat?.let { addRow("PE format", it) }
-        info.peArchitecture?.let { addRow("CPU arch", it) }
-        info.peSubsystem?.let { addRow("Subsystem", it) }
-        if (info.peFormat != null) {
-            addRow("Runtime type", if (info.peIsDotNet) ".NET (CLR)" else "Native machine code")
-        }
-        info.peSectionCount?.let { addRow("Sections", it.toString()) }
-        info.exeEngineHint?.let { addRow("Detected hint", it) }
-        info.exeSizeBytes?.takeIf { it > 0L }?.let { bytes ->
-            val mb = bytes / (1024.0 * 1024.0)
-            addRow("File size", String.format(Locale.US, "%.2f MB", mb))
-        }
         if (info.hasStreamingAssets) addRow("StreamingAssets", "Present")
         addRow("Confidence", info.confidence.label)
         addRow("Diagnostics", diagnostics)
@@ -386,7 +371,6 @@ class GameRuntimeActivity : ComponentActivity() {
         val notice = TextView(this).apply {
             text = when (engine) {
                 GameEngine.UNITY -> getString(com.cyndyr.crossworlds.R.string.detail_launch_unity_unavailable)
-                GameEngine.WINDOWS_EXE -> getString(com.cyndyr.crossworlds.R.string.detail_launch_exe_unavailable)
                 else -> getString(com.cyndyr.crossworlds.R.string.detail_launch_gm_unavailable)
             }
             setTextColor(Color.rgb(206, 212, 224))
@@ -470,7 +454,8 @@ class GameRuntimeActivity : ComponentActivity() {
         scroll.addView(box)
         setContentView(scroll)
     }
-        private fun resolveTargetOsType(dataPath: String, mode: ProfileOsSpoof): Int = when (mode) {
+
+    private fun resolveTargetOsType(dataPath: String, mode: ProfileOsSpoof): Int = when (mode) {
         ProfileOsSpoof.WINDOWS -> ButterscotchRenderController.OS_WINDOWS
         ProfileOsSpoof.ANDROID -> ButterscotchRenderController.OS_ANDROID
         ProfileOsSpoof.LINUX -> ButterscotchRenderController.OS_LINUX
@@ -1119,12 +1104,23 @@ class GameRuntimeActivity : ComponentActivity() {
                 else -> "Windows PC (os_type = 0)"
             }
         } ?: activeGameProfile.reportedOsMode.label
+        val backend = CrossworldsBackendManager.forEngine(currentEngine)
+        val backendVer = backend.reportVersion(this) ?: "Unavailable"
+        val rtState = backend.runtimeStatus(this).label
+        val caps = DeviceGraphicsCapabilities.probe(this)
+        val frameTimeLabel = if (lastFps > 0) String.format(Locale.US, "%.1f ms", 1000.0 / lastFps) else "Unavailable"
         val info = buildString {
-            append("Engine: ${adapter.displayName}\n")
-            append("Runtime: ${adapter.diagnosticsSummary(this@GameRuntimeActivity)}\n")
+            append("Backend: ${backend.id.displayName}\n")
+            append("Backend version: $backendVer\n")
+            append("Runtime status: $rtState\n")
+            append("Diagnostics: ${adapter.diagnosticsSummary(this@GameRuntimeActivity)}\n")
             append("Reported OS: $osDesc\n")
-            append("Live FPS: ${if (lastFps > 0) "$lastFps FPS" else "Sampling…"}\n")
-            append("Frame count: $lastFrameCount\n")
+            append("FPS: ${if (lastFps > 0) "$lastFps FPS" else "Unavailable"}\n")
+            append("Frame time: $frameTimeLabel\n")
+            append("Frame count: ${if (lastFrameCount > 0L) lastFrameCount.toString() else "Unavailable"}\n")
+            append("Memory: ${caps.availableRamMb} MB free / ${caps.totalRamMb} MB total\n")
+            append("CPU / ABI: ${caps.cpuCores} cores · ${caps.supportedAbis.joinToString()}\n")
+            append("GPU: ${caps.glesLabel} · ${caps.vulkanLabel}\n")
             append("Session duration: ${GameStatsStore.formatDuration(elapsedMs)}\n")
             append("Audio: $audioStatus\n")
             append("Game speed: ${CheatsStore.formatSpeed(cheatsStore.getGameSpeed())}\n")
