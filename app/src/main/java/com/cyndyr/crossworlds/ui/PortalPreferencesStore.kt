@@ -6,7 +6,8 @@ import org.json.JSONObject
 
 internal enum class PortalLibraryLayout(val key: String, val label: String) {
     GRID("grid", "Artwork Grid"),
-    SHELF("shelf", "Horizontal Shelf");
+    SHELF("shelf", "Horizontal Shelf"),
+    COMPACT("compact", "Compact List");
 
     companion object {
         fun fromKey(key: String?): PortalLibraryLayout =
@@ -27,9 +28,11 @@ internal enum class PortalAnimationLevel(val key: String, val label: String) {
 
 internal data class PortalSettings(
     val portalModeActive: Boolean = false,
+    val startInPortalMode: Boolean = false,
     val fullscreen: Boolean = true,
     val uiScalePercent: Int = 100,
     val showArtworkBackdrops: Boolean = true,
+    val backgroundEffectsEnabled: Boolean = true,
     val animationLevel: PortalAnimationLevel = PortalAnimationLevel.FULL,
     val navSoundsEnabled: Boolean = true,
     val defaultLayout: PortalLibraryLayout = PortalLibraryLayout.GRID,
@@ -58,9 +61,11 @@ internal class PortalPreferencesStore(context: Context) {
             val o = JSONObject(raw)
             PortalSettings(
                 portalModeActive = o.optBoolean("portalModeActive", false),
+                startInPortalMode = o.optBoolean("startInPortalMode", false),
                 fullscreen = o.optBoolean("fullscreen", true),
                 uiScalePercent = o.optInt("uiScalePercent", 100).coerceIn(85, 125),
                 showArtworkBackdrops = o.optBoolean("showArtworkBackdrops", true),
+                backgroundEffectsEnabled = o.optBoolean("backgroundEffectsEnabled", true),
                 animationLevel = PortalAnimationLevel.fromKey(o.optString("animationLevel")),
                 navSoundsEnabled = o.optBoolean("navSoundsEnabled", true),
                 defaultLayout = PortalLibraryLayout.fromKey(o.optString("defaultLayout")),
@@ -76,9 +81,11 @@ internal class PortalPreferencesStore(context: Context) {
     fun saveSettings(s: PortalSettings) {
         val o = JSONObject().apply {
             put("portalModeActive", s.portalModeActive)
+            put("startInPortalMode", s.startInPortalMode)
             put("fullscreen", s.fullscreen)
             put("uiScalePercent", s.uiScalePercent.coerceIn(85, 125))
             put("showArtworkBackdrops", s.showArtworkBackdrops)
+            put("backgroundEffectsEnabled", s.backgroundEffectsEnabled)
             put("animationLevel", s.animationLevel.key)
             put("navSoundsEnabled", s.navSoundsEnabled)
             put("defaultLayout", s.defaultLayout.key)
@@ -131,9 +138,31 @@ internal class PortalPreferencesStore(context: Context) {
         val clean = name.trim().take(32)
         if (clean.isEmpty()) return false
         val map = getCollections().toMutableMap()
-        if (map.containsKey(clean)) return false
+        if (map.keys.any { it.equals(clean, ignoreCase = true) }) return false
         map[clean] = emptySet()
         saveCollections(map)
+        return true
+    }
+
+    fun renameCollection(oldName: String, newName: String): Boolean {
+        val cleanNew = newName.trim().take(32)
+        if (cleanNew.isEmpty()) return false
+        val map = getCollections()
+        if (!map.containsKey(oldName)) return false
+        if (!oldName.equals(cleanNew, ignoreCase = true) &&
+            map.keys.any { it.equals(cleanNew, ignoreCase = true) }
+        ) {
+            return false
+        }
+        val rebuilt = linkedMapOf<String, Set<String>>()
+        map.forEach { (k, v) ->
+            if (k == oldName) {
+                rebuilt[cleanNew] = v
+            } else {
+                rebuilt[k] = v
+            }
+        }
+        saveCollections(rebuilt)
         return true
     }
 
@@ -157,6 +186,18 @@ internal class PortalPreferencesStore(context: Context) {
         saveCollections(map)
         return added
     }
+
+    fun setGameInCollection(collectionName: String, gameUri: String, included: Boolean) {
+        val map = getCollections().toMutableMap()
+        if (!map.containsKey(collectionName)) return
+        val set = (map[collectionName] ?: emptySet()).toMutableSet()
+        if (included) set.add(gameUri) else set.remove(gameUri)
+        map[collectionName] = set
+        saveCollections(map)
+    }
+
+    fun getCollectionsForGame(gameUri: String): List<String> =
+        getCollections().entries.filter { gameUri in it.value }.map { it.key }
 
     private fun saveCollections(map: Map<String, Set<String>>) {
         val obj = JSONObject()

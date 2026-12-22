@@ -1,5 +1,6 @@
 package com.cyndyr.crossworlds.ui
 
+import android.animation.ObjectAnimator
 import android.app.AlertDialog
 import android.content.Context
 import android.graphics.BitmapFactory
@@ -29,42 +30,19 @@ import com.cyndyr.crossworlds.data.GameEngine
 import com.cyndyr.crossworlds.data.GameProfileStore
 import com.cyndyr.crossworlds.data.GameStatsStore
 import com.cyndyr.crossworlds.data.GameValidationInfo
-import com.cyndyr.crossworlds.runtime.BackendId
-import com.cyndyr.crossworlds.runtime.BackendPackageManager
+import com.cyndyr.crossworlds.runtime.BackendAvailability
 import com.cyndyr.crossworlds.runtime.CrossworldsBackendManager
 import com.cyndyr.crossworlds.runtime.DeviceGraphicsCapabilities
 import com.cyndyr.crossworlds.runtime.GameRuntimeInput
 import java.io.File
 import java.util.Locale
 
-internal enum class PortalSection(val label: String) {
-    HOME("HOME"),
-    LIBRARY("LIBRARY"),
-    BACKENDS("BACKENDS"),
-    SETTINGS("SETTINGS")
-}
-
-private enum class PortalFilter(val label: String) {
-    ALL("All"),
-    GAMEMAKER("GameMaker"),
-    UNITY("Unity"),
-    FAVORITES("Favorites")
-}
-
-private enum class PortalSort(val label: String) {
-    TITLE("A → Z"),
-    RECENT_PLAYED("Recent"),
-    MOST_PLAYED("Most Played"),
-    ENGINE("Engine"),
-    RECENT_ADDED("Newest")
-}
-
 /**
- * CROSSWORLDS PORTAL — official fullscreen, controller-first gaming presentation mode.
+ * CROSSWORLDS PORTAL — next-generation console presentation mode combining
+ * Xbox cinematic dashboards, Steam Big Picture library power, and PS5 atmospheric elegance.
  *
- * Palette: deep black & charcoal, silver & white typography, celestial gold accents.
- * Reuses Crossworlds' single authoritative game library, profiles, stats, storage,
- * input listeners, IconStore, and CrossworldsBackendManager (zero duplication).
+ * Operates exclusively on Crossworlds' authoritative library, profiles, stats, saves,
+ * storage, input listeners, and backend manager (zero duplicated data stores).
  */
 internal class CrossworldsPortalController(
     private val context: Context,
@@ -73,134 +51,281 @@ internal class CrossworldsPortalController(
     private val portalStore: PortalPreferencesStore,
     private val gamesProvider: () -> List<GameEntry>,
     private val validationProvider: (String) -> GameValidationInfo?,
-    private val onLaunchGame: (GameEntry) -> Unit,
-    private val onOpenDetails: (GameEntry) -> Unit,
+    private val chapterOptionsProvider: (GameEntry) -> List<DeltaruneChapterOption>? = { null },
+    private val onLaunchGame: (GameEntry, Int?) -> Unit,
+    private val onOpenStandardDetails: (GameEntry) -> Unit,
     private val onOpenProfile: (GameEntry) -> Unit,
+    private val onOpenSaves: (GameEntry) -> Unit = {},
+    private val onOpenAchievements: (GameEntry) -> Unit = {},
+    private val onOpenArtwork: (GameEntry) -> Unit = {},
+    private val onRescanGame: (GameEntry) -> Unit = {},
+    private val onSelectChapterFolder: (GameEntry, Int) -> Unit = { _, _ -> },
+    private val onClearChapterFolder: (GameEntry, Int) -> Unit = { _, _ -> },
+    private val onImportGameRequested: (GameEngine) -> Unit = {},
     private val onImportManifestRequested: () -> Unit,
     private val onOpenStandardSettings: () -> Unit,
     private val onExitPortal: () -> Unit,
     private val onPortalSettingsChanged: (() -> Unit)? = null
 ) {
 
-    // Portal celestial-gold palette
-    private val bgDeep = Color.rgb(6, 7, 10)
-    private val bgCharcoal = Color.rgb(14, 17, 23)
-    private val surfaceCard = Color.rgb(20, 24, 33)
-    private val surfaceFocus = Color.rgb(30, 34, 44)
-    private val borderSubtle = Color.rgb(42, 48, 62)
-    private val gold = Color.rgb(230, 184, 77)
-    private val goldSoft = Color.rgb(245, 213, 124)
-    private val goldDim = Color.rgb(46, 38, 18)
-    private val inkWhite = Color.rgb(244, 246, 250)
-    private val inkSilver = Color.rgb(182, 191, 206)
-    private val inkMuted = Color.rgb(124, 133, 152)
-    private val okEmerald = Color.rgb(52, 211, 153)
-    private val warnAmber = Color.rgb(234, 179, 8)
-    private val errRed = Color.rgb(248, 113, 113)
+    var currentSection: PortalSection = PortalSection.HOME
+        private set
 
-    private var section: PortalSection = PortalSection.HOME
     private var filter: PortalFilter = PortalFilter.ALL
-    private var activeCollection: String? = null
     private var sort: PortalSort = PortalSort.RECENT_PLAYED
     private var searchQuery: String = ""
+    private var selectedCollectionName: String? = null
+    private var detailGame: GameEntry? = null
     private var selectedGameUri: String = portalStore.loadSettings().lastSelectedGameUri
     private var connectedGamepadName: String? = GameRuntimeInput.connectedPhysicalGamepads().firstOrNull()?.name
     private var lastStickMoveMs = 0L
 
     private var rootFrame: FrameLayout? = null
+    private var chromeContainer: FrameLayout? = null
     private var contentHost: FrameLayout? = null
+    private var detailHost: FrameLayout? = null
     private var controllerBadge: TextView? = null
-    private var sectionButtons = mutableMapOf<PortalSection, TextView>()
-    private var backCallback: (() -> Boolean)? = null
+    private var backdropAnimator: ObjectAnimator? = null
+    private val sectionNavButtons = mutableMapOf<PortalSection, View>()
+    private var currentWideLayout: Boolean = false
+
+    private val controlCenter = PortalControlCenter(
+        context = context,
+        fonts = fonts,
+        portalStore = portalStore,
+        selectedGameProvider = { detailGame ?: findSelectedGame() },
+        connectedGamepadProvider = { connectedGamepadName },
+        onPlaySound = { playNavSound() },
+        onNavigateSection = { target -> navigateToSection(target) },
+        onPortalPrefsApplied = { rebuildChrome ->
+            onPortalSettingsChanged?.invoke()
+            if (rebuildChrome) rebuildPortalChrome() else renderActiveContent(animate = false)
+        },
+        onExitPortal = { onExitPortal() },
+        onClosed = { /* focus restored cleanly inside ControlCenter */ }
+    )
+
+    val isControlCenterOpen: Boolean
+        get() = controlCenter.isOpen
+
+    val isGameHubOpen: Boolean
+        get() = detailGame != null
 
     fun buildRootView(): View {
-        val settings = portalStore.loadSettings()
         val root = FrameLayout(context).apply {
-            setBackgroundColor(bgDeep)
+            setBackgroundColor(PortalPalette.bgDeep)
             isFocusableInTouchMode = true
         }
         rootFrame = root
-
-        val layout = LinearLayout(context).apply {
-            orientation = LinearLayout.VERTICAL
-            setBackgroundColor(Color.TRANSPARENT)
-        }
-        layout.addView(buildTopBar(settings))
-
-        val host = FrameLayout(context)
-        contentHost = host
-        layout.addView(host, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, 0, 1f))
-
-        if (settings.showControllerHints) {
-            layout.addView(buildControllerHintBar())
-        }
-
-        applySystemInsets(layout)
-        root.addView(layout, FrameLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.MATCH_PARENT))
-
-        renderActiveSection(animate = settings.animationLevel != PortalAnimationLevel.OFF)
+        rebuildPortalChrome()
         return root
+    }
+
+    private fun isWideDisplay(): Boolean {
+        val dm = context.resources.displayMetrics
+        val widthDp = dm.widthPixels / dm.density
+        return widthDp >= 640f
+    }
+
+    private fun rebuildPortalChrome() {
+        val root = rootFrame ?: return
+        backdropAnimator?.cancel()
+        backdropAnimator = null
+        root.removeAllViews()
+        sectionNavButtons.clear()
+
+        val settings = portalStore.loadSettings()
+        currentWideLayout = isWideDisplay()
+
+        val (backdrop, anim) = PortalUi.createAtmosphericBackdrop(context, settings)
+        backdropAnimator = anim
+        root.addView(backdrop, FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT))
+
+        val shell = FrameLayout(context)
+        chromeContainer = shell
+
+        val outerLayout = LinearLayout(context).apply {
+            orientation = if (currentWideLayout) LinearLayout.HORIZONTAL else LinearLayout.VERTICAL
+        }
+
+        if (currentWideLayout) {
+            outerLayout.addView(buildLeftNavigationRail(settings))
+        } else {
+            outerLayout.addView(buildCompactTopBar(settings))
+        }
+
+        val centerStack = FrameLayout(context)
+        val mainHost = FrameLayout(context)
+        val hubHost = FrameLayout(context).apply { visibility = View.GONE }
+        contentHost = mainHost
+        detailHost = hubHost
+        centerStack.addView(mainHost, FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT))
+        centerStack.addView(hubHost, FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT))
+
+        val bodyWrap = LinearLayout(context).apply { orientation = LinearLayout.VERTICAL }
+        bodyWrap.addView(centerStack, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, 0, 1f))
+        if (settings.showControllerHints && currentWideLayout) {
+            bodyWrap.addView(buildControllerHintBar())
+        }
+        if (!currentWideLayout) {
+            bodyWrap.addView(buildCompactBottomBar(settings))
+        }
+
+        outerLayout.addView(
+            bodyWrap,
+            if (currentWideLayout) {
+                LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.MATCH_PARENT, 1f)
+            } else {
+                LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, 0, 1f)
+            }
+        )
+
+        applySystemInsets(outerLayout)
+        shell.addView(outerLayout, FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT))
+        root.addView(shell, FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT))
+
+        renderActiveContent(animate = settings.animationLevel != PortalAnimationLevel.OFF)
+        if (detailGame != null) {
+            renderGameHubOverlay(animate = false)
+        }
+    }
+
+    fun navigateToSection(target: PortalSection) {
+        if (controlCenter.isOpen) controlCenter.close()
+        detailGame = null
+        detailHost?.apply {
+            removeAllViews()
+            visibility = View.GONE
+        }
+        if (currentSection != target) {
+            currentSection = target
+        }
+        renderActiveContent(animate = true)
+    }
+
+    fun openGameHub(game: GameEntry) {
+        if (controlCenter.isOpen) controlCenter.close()
+        selectedGameUri = game.uri
+        portalStore.saveSettings(portalStore.loadSettings().copy(lastSelectedGameUri = game.uri))
+        detailGame = game
+        renderGameHubOverlay(animate = true)
+    }
+
+    fun closeGameHub(): Boolean {
+        if (detailGame == null) return false
+        detailGame = null
+        detailHost?.apply {
+            removeAllViews()
+            visibility = View.GONE
+        }
+        renderActiveContent(animate = false)
+        return true
+    }
+
+    fun openControlCenter() {
+        val root = rootFrame ?: return
+        if (!controlCenter.isOpen) {
+            controlCenter.show(root, currentWideLayout)
+        }
+    }
+
+    fun closeControlCenter(): Boolean {
+        if (!controlCenter.isOpen) return false
+        controlCenter.close()
+        return true
     }
 
     fun updateControllerState(connected: Boolean, names: List<String>) {
         connectedGamepadName = if (connected) names.firstOrNull() ?: "Controller" else null
         controllerBadge?.apply {
-            text = if (connected) "● ${connectedGamepadName}" else "○ Touch / Keys"
-            setTextColor(if (connected) okEmerald else inkSilver)
+            text = if (connected) "● $connectedGamepadName" else "○ Touch / Keys"
+            setTextColor(if (connected) PortalPalette.okEmerald else PortalPalette.inkSilver)
         }
     }
 
     fun refresh() {
-        renderActiveSection(animate = false)
+        val currentOpen = detailGame
+        if (currentOpen != null) {
+            detailGame = gamesProvider().firstOrNull { it.uri == currentOpen.uri }
+            if (detailGame == null) {
+                detailHost?.apply {
+                    removeAllViews()
+                    visibility = View.GONE
+                }
+            }
+        }
+        val wideNow = isWideDisplay()
+        if (wideNow != currentWideLayout) {
+            rebuildPortalChrome()
+            return
+        }
+        if (detailGame != null) {
+            renderGameHubOverlay(animate = false)
+        }
+        renderActiveContent(animate = false)
     }
 
     fun handleKeyEvent(event: KeyEvent): Boolean {
         if (event.action != KeyEvent.ACTION_DOWN) return false
         return when (event.keyCode) {
+            KeyEvent.KEYCODE_BUTTON_START, KeyEvent.KEYCODE_MENU -> {
+                playNavSound()
+                if (controlCenter.isOpen) controlCenter.close() else openControlCenter()
+                true
+            }
+            KeyEvent.KEYCODE_BUTTON_B, KeyEvent.KEYCODE_ESCAPE -> handleBackPressed()
             KeyEvent.KEYCODE_BUTTON_L1, KeyEvent.KEYCODE_PAGE_UP -> {
+                if (controlCenter.isOpen || detailGame != null) return false
                 shiftSection(-1)
                 true
             }
             KeyEvent.KEYCODE_BUTTON_R1, KeyEvent.KEYCODE_PAGE_DOWN -> {
+                if (controlCenter.isOpen || detailGame != null) return false
                 shiftSection(+1)
                 true
             }
-            KeyEvent.KEYCODE_BUTTON_START, KeyEvent.KEYCODE_MENU -> {
-                showQuickMenu()
-                true
-            }
             KeyEvent.KEYCODE_BUTTON_X -> {
-                val game = findSelectedGame()
+                if (controlCenter.isOpen) return false
+                val game = detailGame ?: findSelectedGame()
                 if (game != null) {
                     val added = portalStore.toggleFavorite(game.uri)
                     playNavSound()
                     Toast.makeText(context, if (added) "Added to Favorites" else "Removed from Favorites", Toast.LENGTH_SHORT).show()
-                    renderActiveSection(animate = false)
+                    refresh()
                     true
                 } else false
             }
             KeyEvent.KEYCODE_BUTTON_Y -> {
-                section = PortalSection.LIBRARY
-                renderActiveSection(animate = false)
-                true
+                if (controlCenter.isOpen) return false
+                val game = detailGame ?: findSelectedGame()
+                if (game != null) {
+                    playNavSound()
+                    showGameQuickActions(game)
+                    true
+                } else false
             }
-            KeyEvent.KEYCODE_BUTTON_B, KeyEvent.KEYCODE_ESCAPE -> handleBackPressed()
             else -> false
         }
     }
 
     fun handleBackPressed(): Boolean {
-        return if (backCallback?.invoke() == true) {
-            true
-        } else if (section != PortalSection.HOME) {
-            section = PortalSection.HOME
+        if (closeControlCenter()) {
             playNavSound()
-            renderActiveSection(animate = true)
-            true
-        } else {
-            onExitPortal()
-            true
+            return true
         }
+        if (closeGameHub()) {
+            playNavSound()
+            return true
+        }
+        if (currentSection != PortalSection.HOME) {
+            currentSection = PortalSection.HOME
+            playNavSound()
+            renderActiveContent(animate = true)
+            return true
+        }
+        playNavSound()
+        onExitPortal()
+        return true
     }
 
     fun handleGenericMotionEvent(event: MotionEvent): Boolean {
@@ -231,10 +356,9 @@ internal class CrossworldsPortalController(
 
     private fun shiftSection(delta: Int) {
         val all = PortalSection.entries
-        val idx = (all.indexOf(section) + delta + all.size) % all.size
-        section = all[idx]
+        val idx = (all.indexOf(currentSection) + delta + all.size) % all.size
+        navigateToSection(all[idx])
         playNavSound()
-        renderActiveSection(animate = true)
     }
 
     private fun playNavSound() {
@@ -243,128 +367,251 @@ internal class CrossworldsPortalController(
         }
     }
 
-    private fun buildTopBar(settings: PortalSettings): View {
-        val scale = settings.uiScalePercent / 100f
-        val bar = LinearLayout(context).apply {
-            orientation = LinearLayout.HORIZONTAL
-            gravity = Gravity.CENTER_VERTICAL
-            setBackgroundColor(Color.argb(235, 10, 12, 18))
-            setPadding(16.dp(context), 10.dp(context), 16.dp(context), 10.dp(context))
+    private fun buildLeftNavigationRail(settings: PortalSettings): View {
+        val anim = settings.animationLevel
+        val rail = LinearLayout(context).apply {
+            orientation = LinearLayout.VERTICAL
+            setBackgroundColor(Color.argb(232, 10, 13, 19))
+            setPadding(12.dp(context), 16.dp(context), 12.dp(context), 14.dp(context))
         }
 
-        // Brand mark
-        val brandCol = LinearLayout(context).apply { orientation = LinearLayout.VERTICAL }
-        brandCol.addView(TextView(context).apply {
+        // Emblem
+        rail.addView(TextView(context).apply {
             text = "CROSSWORLDS"
             typeface = fonts.orbitronBold
-            setTextSize(TypedValue.COMPLEX_UNIT_SP, 12.5f * scale)
-            setTextColor(inkWhite)
-            letterSpacing = 0.08f
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 12.5f)
+            setTextColor(PortalPalette.inkWhite)
+            letterSpacing = 0.1f
         })
-        brandCol.addView(TextView(context).apply {
+        rail.addView(TextView(context).apply {
             text = "PORTAL"
             typeface = fonts.orbitronBlack
-            setTextSize(TypedValue.COMPLEX_UNIT_SP, 10f * scale)
-            setTextColor(gold)
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 10f)
+            setTextColor(PortalPalette.gold)
             letterSpacing = 0.22f
-        })
-        bar.addView(brandCol, LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply {
-            marginEnd = 16.dp(context)
+            setPadding(0, 1.dp(context), 0, 14.dp(context))
         })
 
-        // Section tabs (scrollable for compact portrait screens)
-        val tabScroll = HorizontalScrollView(context).apply {
-            isHorizontalScrollBarEnabled = false
-        }
-        val tabRow = LinearLayout(context).apply {
-            orientation = LinearLayout.HORIZONTAL
-            gravity = Gravity.CENTER_VERTICAL
-        }
-        sectionButtons.clear()
+        // Primary 6 sections
+        val navScroll = ScrollView(context).apply { isVerticalScrollBarEnabled = false }
+        val navCol = LinearLayout(context).apply { orientation = LinearLayout.VERTICAL }
         PortalSection.entries.forEach { sec ->
-            val btn = TextView(context).apply {
-                text = sec.label
-                typeface = fonts.orbitronBold
-                setTextSize(TypedValue.COMPLEX_UNIT_SP, 11f * scale)
-                letterSpacing = 0.08f
-                gravity = Gravity.CENTER
-                minHeight = 48.dp(context)
-                setPadding(14.dp(context), 0, 14.dp(context), 0)
-                isClickable = true
-                isFocusable = true
-                setOnClickListener {
-                    if (section != sec) {
-                        section = sec
-                        playNavSound()
-                        renderActiveSection(animate = true)
-                    }
-                }
-                setOnFocusChangeListener { v, hasFocus -> styleTab(v as TextView, sec, hasFocus) }
-            }
-            styleTab(btn, sec, false)
-            sectionButtons[sec] = btn
-            tabRow.addView(btn, LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, 48.dp(context)).apply {
-                marginEnd = 6.dp(context)
+            val btn = buildRailNavItem(sec, anim)
+            sectionNavButtons[sec] = btn
+            navCol.addView(btn, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, 48.dp(context)).apply {
+                bottomMargin = 6.dp(context)
             })
         }
-        tabScroll.addView(tabRow)
-        bar.addView(tabScroll, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
+        navScroll.addView(navCol)
+        rail.addView(navScroll, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, 0, 1f))
 
-        // Controller pill
+        // Controller status
         val badge = TextView(context).apply {
             val name = connectedGamepadName
             text = if (name != null) "● $name" else "○ Touch / Keys"
             typeface = fonts.monoRegular
             setTextSize(TypedValue.COMPLEX_UNIT_SP, 10f)
-            setTextColor(if (name != null) okEmerald else inkSilver)
+            setTextColor(if (name != null) PortalPalette.okEmerald else PortalPalette.inkSilver)
             maxLines = 1
             ellipsize = TextUtils.TruncateAt.END
-            setPadding(8.dp(context), 0, 10.dp(context), 0)
+            setPadding(4.dp(context), 8.dp(context), 4.dp(context), 8.dp(context))
         }
         controllerBadge = badge
-        bar.addView(badge, LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT))
+        rail.addView(badge)
 
-        // Exit Portal button (48dp touch target)
-        bar.addView(
-            focusableGoldOutlineButton("EXIT") {
+        rail.addView(PortalUi.silverPillButton(context, fonts, "◈ Control Center", anim) {
+            playNavSound()
+            openControlCenter()
+        }, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, 48.dp(context)).apply {
+            bottomMargin = 8.dp(context)
+        })
+        rail.addView(PortalUi.goldOutlineButton(context, fonts, "EXIT PORTAL", anim) {
+            playNavSound()
+            onExitPortal()
+        }, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, 48.dp(context)))
+
+        return LinearLayout(context).apply {
+            orientation = LinearLayout.HORIZONTAL
+            addView(rail, LinearLayout.LayoutParams(196.dp(context), LinearLayout.LayoutParams.MATCH_PARENT))
+            addView(View(context).apply { setBackgroundColor(PortalPalette.borderSubtle) }, LinearLayout.LayoutParams(1, LinearLayout.LayoutParams.MATCH_PARENT))
+        }
+    }
+
+    private fun buildRailNavItem(sec: PortalSection, anim: PortalAnimationLevel): View {
+        val row = LinearLayout(context).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            minimumHeight = 48.dp(context)
+            setPadding(12.dp(context), 0, 12.dp(context), 0)
+            isClickable = true
+            isFocusable = true
+            contentDescription = sec.label
+            setOnClickListener {
                 playNavSound()
-                onExitPortal()
-            },
-            LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, 48.dp(context))
-        )
+                navigateToSection(sec)
+            }
+            setOnFocusChangeListener { v, hasFocus ->
+                styleNavItem(v, sec, hasFocus, compact = false)
+                PortalUi.applyFocusScale(v, hasFocus, anim)
+            }
+        }
+        row.addView(TextView(context).apply {
+            text = sec.iconGlyph
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 14f)
+            setPadding(0, 0, 10.dp(context), 0)
+        })
+        row.addView(TextView(context).apply {
+            text = sec.label
+            typeface = fonts.bodyBold
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 13f)
+        }, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
+        styleNavItem(row, sec, focused = false, compact = false)
+        return row
+    }
+
+    private fun buildCompactTopBar(settings: PortalSettings): View {
+        val anim = settings.animationLevel
+        val bar = LinearLayout(context).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            setBackgroundColor(Color.argb(232, 10, 13, 19))
+            setPadding(14.dp(context), 8.dp(context), 14.dp(context), 8.dp(context))
+        }
+        val brandCol = LinearLayout(context).apply { orientation = LinearLayout.VERTICAL }
+        brandCol.addView(TextView(context).apply {
+            text = "CROSSWORLDS"
+            typeface = fonts.orbitronBold
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 11.5f)
+            setTextColor(PortalPalette.inkWhite)
+            letterSpacing = 0.08f
+        })
+        brandCol.addView(TextView(context).apply {
+            text = "PORTAL"
+            typeface = fonts.orbitronBlack
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 9.5f)
+            setTextColor(PortalPalette.gold)
+            letterSpacing = 0.2f
+        })
+        bar.addView(brandCol, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
+
+        val badge = TextView(context).apply {
+            val name = connectedGamepadName
+            text = if (name != null) "● Pad" else "○ Touch"
+            typeface = fonts.monoRegular
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 10.5f)
+            setTextColor(if (name != null) PortalPalette.okEmerald else PortalPalette.inkSilver)
+            setPadding(0, 0, 8.dp(context), 0)
+        }
+        controllerBadge = badge
+        bar.addView(badge)
+
+        bar.addView(PortalUi.silverPillButton(context, fonts, "◈ Menu", anim) {
+            playNavSound()
+            openControlCenter()
+        }, LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, 48.dp(context)).apply {
+            marginEnd = 6.dp(context)
+        })
+        bar.addView(PortalUi.goldOutlineButton(context, fonts, "EXIT", anim) {
+            playNavSound()
+            onExitPortal()
+        }, LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, 48.dp(context)))
         return bar
     }
 
-    private fun styleTab(tv: TextView, sec: PortalSection, focused: Boolean) {
-        val active = section == sec
-        tv.setTextColor(if (active || focused) goldSoft else inkSilver)
-        tv.background = SurfaceStyle.rounded(
+    private fun buildCompactBottomBar(settings: PortalSettings): View {
+        val anim = settings.animationLevel
+        val barWrap = LinearLayout(context).apply {
+            orientation = LinearLayout.VERTICAL
+            setBackgroundColor(Color.argb(242, 9, 11, 17))
+        }
+        barWrap.addView(View(context).apply { setBackgroundColor(PortalPalette.borderSubtle) }, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, 1))
+        val hScroll = HorizontalScrollView(context).apply { isHorizontalScrollBarEnabled = false }
+        val row = LinearLayout(context).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            setPadding(10.dp(context), 6.dp(context), 10.dp(context), 6.dp(context))
+        }
+        PortalSection.entries.forEachIndexed { idx, sec ->
+            val item = LinearLayout(context).apply {
+                orientation = LinearLayout.VERTICAL
+                gravity = Gravity.CENTER
+                minimumWidth = 64.dp(context)
+                minimumHeight = 48.dp(context)
+                setPadding(10.dp(context), 4.dp(context), 10.dp(context), 4.dp(context))
+                isClickable = true
+                isFocusable = true
+                contentDescription = sec.label
+                setOnClickListener {
+                    playNavSound()
+                    navigateToSection(sec)
+                }
+                setOnFocusChangeListener { v, hasFocus ->
+                    styleNavItem(v, sec, hasFocus, compact = true)
+                    PortalUi.applyFocusScale(v, hasFocus, anim)
+                }
+                addView(TextView(context).apply {
+                    text = sec.iconGlyph
+                    setTextSize(TypedValue.COMPLEX_UNIT_SP, 13f)
+                    gravity = Gravity.CENTER
+                })
+                addView(TextView(context).apply {
+                    text = sec.label
+                    typeface = fonts.bodyBold
+                    setTextSize(TypedValue.COMPLEX_UNIT_SP, 10.5f)
+                    gravity = Gravity.CENTER
+                })
+            }
+            styleNavItem(item, sec, focused = false, compact = true)
+            sectionNavButtons[sec] = item
+            row.addView(item, LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, 48.dp(context)).apply {
+                if (idx > 0) marginStart = 4.dp(context)
+            })
+        }
+        hScroll.addView(row)
+        barWrap.addView(hScroll)
+        return barWrap
+    }
+
+    private fun styleNavItem(v: View, sec: PortalSection, focused: Boolean, compact: Boolean) {
+        val active = currentSection == sec
+        v.background = SurfaceStyle.rounded(
             context,
-            fillColor = if (active) goldDim else Color.TRANSPARENT,
-            strokeColor = when {
-                focused -> gold
-                active -> gold
+            fillColor = when {
+                active -> PortalPalette.goldDim
+                focused -> PortalPalette.surfaceFocus
                 else -> Color.TRANSPARENT
             },
-            strokeWidthDp = if (focused) 2f else 1f,
-            radiusDp = 10f
+            strokeColor = when {
+                focused -> PortalPalette.goldSoft
+                active -> PortalPalette.gold
+                else -> Color.TRANSPARENT
+            },
+            strokeWidthDp = if (focused) 2f else if (active) 1f else 0f,
+            radiusDp = if (compact) 10f else 12f
         )
+        val col = if (active || focused) PortalPalette.goldSoft else PortalPalette.inkSilver
+        if (v is LinearLayout) {
+            for (i in 0 until v.childCount) {
+                (v.getChildAt(i) as? TextView)?.setTextColor(col)
+            }
+        }
     }
 
     private fun buildControllerHintBar(): View {
         val bar = LinearLayout(context).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
-            setBackgroundColor(Color.rgb(9, 11, 16))
-            setPadding(16.dp(context), 8.dp(context), 16.dp(context), 8.dp(context))
+            setBackgroundColor(Color.argb(220, 8, 10, 15))
+            setPadding(20.dp(context), 6.dp(context), 20.dp(context), 6.dp(context))
         }
         val hints = listOf(
-            "D-PAD / STICK" to "Move",
-            "A" to "Select",
+            "D-PAD / STICK" to "Navigate",
+            "A" to "Open",
             "B" to "Back",
             "X" to "Favorite",
-            "L1 / R1" to "Tabs",
-            "START" to "Menu"
+            "Y" to "Actions",
+            "L1 / R1" to "Sections",
+            "START" to "Control Center"
         )
         val scroll = HorizontalScrollView(context).apply { isHorizontalScrollBarEnabled = false }
         val row = LinearLayout(context).apply { orientation = LinearLayout.HORIZONTAL }
@@ -378,15 +625,15 @@ internal class CrossworldsPortalController(
                 text = key
                 typeface = fonts.monoBold
                 setTextSize(TypedValue.COMPLEX_UNIT_SP, 9.5f)
-                setTextColor(gold)
-                background = SurfaceStyle.rounded(context, goldDim, gold, 1f, radiusDp = 6f)
+                setTextColor(PortalPalette.gold)
+                background = SurfaceStyle.rounded(context, PortalPalette.goldDim, PortalPalette.gold, 1f, radiusDp = 6f)
                 setPadding(6.dp(context), 2.dp(context), 6.dp(context), 2.dp(context))
             })
             chip.addView(TextView(context).apply {
                 text = " $desc"
                 typeface = fonts.bodyMedium
                 setTextSize(TypedValue.COMPLEX_UNIT_SP, 10.5f)
-                setTextColor(inkSilver)
+                setTextColor(PortalPalette.inkSilver)
             })
             row.addView(chip)
         }
@@ -395,26 +642,112 @@ internal class CrossworldsPortalController(
         return bar
     }
 
-    private fun renderActiveSection(animate: Boolean) {
-        sectionButtons.forEach { (sec, tv) -> styleTab(tv, sec, tv.hasFocus()) }
+    private fun renderActiveContent(animate: Boolean) {
+        sectionNavButtons.forEach { (sec, view) -> styleNavItem(view, sec, view.hasFocus(), !currentWideLayout) }
         val host = contentHost ?: return
         host.removeAllViews()
-        backCallback = null
 
-        val view = when (section) {
-            PortalSection.HOME -> buildHomeView()
-            PortalSection.LIBRARY -> buildLibraryView()
-            PortalSection.BACKENDS -> buildBackendsView()
-            PortalSection.SETTINGS -> buildSettingsView()
+        val settings = portalStore.loadSettings()
+        val anim = settings.animationLevel
+        val games = gamesProvider()
+
+        val view = when (currentSection) {
+            PortalSection.HOME -> buildHomeView(games, settings)
+            PortalSection.LIBRARY -> buildLibraryView(games, settings)
+            PortalSection.COLLECTIONS -> PortalCollectionsAndSystem.buildCollectionsView(
+                context = context,
+                fonts = fonts,
+                iconStore = iconStore,
+                portalStore = portalStore,
+                games = games,
+                selectedCollectionName = selectedCollectionName,
+                isWide = currentWideLayout,
+                anim = anim,
+                onPlaySound = { playNavSound() },
+                onSelectCollection = { name ->
+                    selectedCollectionName = name
+                    renderActiveContent(animate = false)
+                },
+                onOpenGameHub = { g -> openGameHub(g) },
+                onLaunchGame = { g -> onLaunchGame(g, null) },
+                onRefresh = { renderActiveContent(animate = false) }
+            )
+            PortalSection.BACKENDS -> PortalCollectionsAndSystem.buildBackendsView(
+                context = context,
+                fonts = fonts,
+                isWide = currentWideLayout,
+                anim = anim,
+                onPlaySound = { playNavSound() },
+                onImportManifestRequested = { onImportManifestRequested() },
+                onRefresh = { renderActiveContent(animate = false) }
+            )
+            PortalSection.PERFORMANCE -> PortalCollectionsAndSystem.buildPerformanceView(
+                context = context,
+                fonts = fonts,
+                games = games,
+                isWide = currentWideLayout
+            )
+            PortalSection.SETTINGS -> PortalCollectionsAndSystem.buildSettingsView(
+                context = context,
+                fonts = fonts,
+                portalStore = portalStore,
+                isWide = currentWideLayout,
+                onPlaySound = { playNavSound() },
+                onPortalSettingsChanged = { rebuildChrome ->
+                    onPortalSettingsChanged?.invoke()
+                    if (rebuildChrome) rebuildPortalChrome() else renderActiveContent(animate = false)
+                },
+                onOpenStandardSettings = { onOpenStandardSettings() },
+                onExitPortal = { onExitPortal() },
+                onRefresh = { renderActiveContent(animate = false) }
+            )
         }
         host.addView(view, FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT))
 
-        val animLevel = portalStore.loadSettings().animationLevel
-        if (animate && animLevel != PortalAnimationLevel.OFF) {
+        if (animate && anim != PortalAnimationLevel.OFF) {
             view.alpha = 0f
-            view.translationY = if (animLevel == PortalAnimationLevel.FULL) 10f.dpF(context) else 4f.dpF(context)
+            view.translationY = if (anim == PortalAnimationLevel.FULL) 10f.dpF(context) else 4f.dpF(context)
             view.animate().alpha(1f).translationY(0f)
-                .setDuration(if (animLevel == PortalAnimationLevel.FULL) 200L else 100L)
+                .setDuration(if (anim == PortalAnimationLevel.FULL) 200L else 95L)
+                .setInterpolator(DecelerateInterpolator())
+                .start()
+        }
+    }
+
+    private fun renderGameHubOverlay(animate: Boolean) {
+        val game = detailGame ?: return
+        val host = detailHost ?: return
+        val settings = portalStore.loadSettings()
+        host.removeAllViews()
+        host.visibility = View.VISIBLE
+        val hubView = PortalGameDetailView.build(
+            context = context,
+            fonts = fonts,
+            iconStore = iconStore,
+            portalStore = portalStore,
+            game = game,
+            validation = validationProvider(game.uri),
+            chapterOptions = chapterOptionsProvider(game),
+            isWide = currentWideLayout,
+            onPlaySound = { playNavSound() },
+            onLaunchGame = { g, ch -> onLaunchGame(g, ch) },
+            onOpenStandardDetails = { g -> onOpenStandardDetails(g) },
+            onOpenProfile = { g -> onOpenProfile(g) },
+            onOpenSaves = { g -> onOpenSaves(g) },
+            onOpenAchievements = { g -> onOpenAchievements(g) },
+            onOpenArtwork = { g -> onOpenArtwork(g) },
+            onRescanGame = { g -> onRescanGame(g) },
+            onSelectChapterFolder = { g, ch -> onSelectChapterFolder(g, ch) },
+            onClearChapterFolder = { g, ch -> onClearChapterFolder(g, ch) },
+            onBack = { closeGameHub() },
+            onStateMutated = { renderGameHubOverlay(animate = false) }
+        )
+        host.addView(hubView, FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT))
+        if (animate && settings.animationLevel != PortalAnimationLevel.OFF) {
+            hubView.alpha = 0f
+            hubView.translationX = 18f.dpF(context)
+            hubView.animate().alpha(1f).translationX(0f)
+                .setDuration(180L)
                 .setInterpolator(DecelerateInterpolator())
                 .start()
         }
@@ -426,221 +759,284 @@ internal class CrossworldsPortalController(
         return games.firstOrNull { it.uri == selectedGameUri } ?: games.first()
     }
 
-    private fun buildHomeView(): View {
-        val scroll = ScrollView(context).apply {
-            isVerticalScrollBarEnabled = false
-            setBackgroundColor(bgDeep)
-        }
+    // =====================================================================
+    // 1. HOME — Xbox Cinematic Dashboard + PS5 Atmospheric Depth
+    // =====================================================================
+
+    private fun buildHomeView(games: List<GameEntry>, settings: PortalSettings): View {
+        val anim = settings.animationLevel
+        val hPad = if (currentWideLayout) 28.dp(context) else 18.dp(context)
+        val scroll = ScrollView(context).apply { isVerticalScrollBarEnabled = false }
         val col = LinearLayout(context).apply {
             orientation = LinearLayout.VERTICAL
-            setPadding(20.dp(context), 14.dp(context), 20.dp(context), 24.dp(context))
+            setPadding(hPad, 14.dp(context), hPad, 28.dp(context))
         }
 
-        val games = gamesProvider()
         val statsMap = games.associate { it.uri to GameStatsStore.getGameStats(context, it.uri) }
         val favorites = portalStore.getFavorites()
         val collections = portalStore.getCollections()
 
-        // Backend availability strip (live status from CrossworldsBackendManager)
-        col.addView(buildBackendStatusStrip())
-        col.addView(spacer(16))
-
         if (games.isEmpty()) {
-            col.addView(buildEmptyLibraryHero())
-            scroll.addView(col)
-            return scroll
+            col.addView(buildEmptyLibraryHero(anim))
+            col.addView(PortalUi.spacer(context, 22))
+        } else {
+            val featured = findSelectedGame() ?: games.first()
+            selectedGameUri = featured.uri
+            col.addView(
+                buildFeaturedHero(
+                    game = featured,
+                    playtimeMs = statsMap[featured.uri]?.totalPlaytimeMs ?: 0L,
+                    launchCount = statsMap[featured.uri]?.launchCount ?: 0,
+                    isFav = featured.uri in favorites,
+                    settings = settings
+                )
+            )
+            col.addView(PortalUi.spacer(context, 24))
+
+            val recentPlayed = games
+                .filter { (statsMap[it.uri]?.lastPlayedMs ?: 0L) > 0L }
+                .sortedByDescending { statsMap[it.uri]?.lastPlayedMs ?: 0L }
+            if (recentPlayed.isNotEmpty()) {
+                col.addView(buildGameShelf("RECENTLY PLAYED", recentPlayed, favorites, anim))
+                col.addView(PortalUi.spacer(context, 20))
+            }
+
+            col.addView(buildGameShelf("INSTALLED GAMES", games, favorites, anim))
+            col.addView(PortalUi.spacer(context, 20))
         }
 
-        val featured = findSelectedGame() ?: games.first()
-        selectedGameUri = featured.uri
-        col.addView(buildFeaturedHero(featured, statsMap[featured.uri]?.totalPlaytimeMs ?: 0L, featured.uri in favorites))
-        col.addView(spacer(22))
-
-        val continuePlaying = games
-            .filter { (statsMap[it.uri]?.totalPlaytimeMs ?: 0L) > 0L }
-            .sortedByDescending { statsMap[it.uri]?.lastPlayedMs ?: 0L }
-        if (continuePlaying.isNotEmpty()) {
-            col.addView(portalSectionRow("CONTINUE PLAYING", continuePlaying, favorites))
-            col.addView(spacer(18))
-        }
-
-        val recentPlayed = games
-            .filter { (statsMap[it.uri]?.lastPlayedMs ?: 0L) > 0L }
-            .sortedByDescending { statsMap[it.uri]?.lastPlayedMs ?: 0L }
-        if (recentPlayed.isNotEmpty()) {
-            col.addView(portalSectionRow("RECENTLY PLAYED", recentPlayed, favorites))
-            col.addView(spacer(18))
-        }
-
-        val favGames = games.filter { it.uri in favorites }
-        if (favGames.isNotEmpty()) {
-            col.addView(portalSectionRow("FAVORITES", favGames, favorites))
-            col.addView(spacer(18))
-        }
-
-        col.addView(portalSectionRow("RECENTLY ADDED", games.reversed(), favorites))
-        col.addView(spacer(18))
-
-        // Collections quick access
-        col.addView(sectionHeaderWithAction("COLLECTIONS", "+ New") { promptCreateCollection() })
+        // Collections quick shelf
+        col.addView(
+            PortalUi.sectionHeader(
+                context,
+                fonts,
+                title = "COLLECTIONS",
+                actionLabel = "+ New",
+                animLevel = anim
+            ) {
+                playNavSound()
+                PortalCollectionsAndSystem.promptCreateCollection(context, portalStore) { created ->
+                    selectedCollectionName = created
+                    navigateToSection(PortalSection.COLLECTIONS)
+                }
+            }
+        )
         if (collections.isEmpty()) {
             col.addView(TextView(context).apply {
-                text = "No custom collections yet. Create one to group titles across your library."
+                text = "Create custom shelves to group titles across your library."
                 typeface = fonts.bodyRegular
                 setTextSize(TypedValue.COMPLEX_UNIT_SP, 12.5f)
-                setTextColor(inkMuted)
-                setPadding(2.dp(context), 4.dp(context), 2.dp(context), 8.dp(context))
+                setTextColor(PortalPalette.inkMuted)
+                setPadding(2.dp(context), 0, 2.dp(context), 14.dp(context))
             })
         } else {
             val rowScroll = HorizontalScrollView(context).apply { isHorizontalScrollBarEnabled = false }
             val row = LinearLayout(context).apply { orientation = LinearLayout.HORIZONTAL }
             collections.forEach { (name, uris) ->
                 val count = games.count { it.uri in uris }
-                val card = focusableSurfaceCard {
-                    activeCollection = name
-                    filter = PortalFilter.ALL
-                    section = PortalSection.LIBRARY
-                    renderActiveSection(animate = true)
+                val card = PortalUi.focusableCard(context, anim, radiusDp = 14f) {
+                    playNavSound()
+                    selectedCollectionName = name
+                    navigateToSection(PortalSection.COLLECTIONS)
                 }.apply {
-                    setPadding(16.dp(context), 12.dp(context), 16.dp(context), 12.dp(context))
+                    setPadding(18.dp(context), 14.dp(context), 18.dp(context), 14.dp(context))
                     addView(TextView(context).apply {
                         text = name
                         typeface = fonts.bodyBold
-                        setTextSize(TypedValue.COMPLEX_UNIT_SP, 13.5f)
-                        setTextColor(inkWhite)
+                        setTextSize(TypedValue.COMPLEX_UNIT_SP, 14f)
+                        setTextColor(PortalPalette.inkWhite)
                     })
                     addView(TextView(context).apply {
-                        text = "$count game(s)"
+                        text = "$count title(s)"
                         typeface = fonts.monoRegular
-                        setTextSize(TypedValue.COMPLEX_UNIT_SP, 10.5f)
-                        setTextColor(gold)
+                        setTextSize(TypedValue.COMPLEX_UNIT_SP, 11f)
+                        setTextColor(PortalPalette.gold)
+                        setPadding(0, 3.dp(context), 0, 0)
                     })
                 }
-                row.addView(card, LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply {
+                row.addView(card, LinearLayout.LayoutParams(170.dp(context), LinearLayout.LayoutParams.WRAP_CONTENT).apply {
                     marginEnd = 10.dp(context)
                 })
             }
             rowScroll.addView(row)
             col.addView(rowScroll)
+            col.addView(PortalUi.spacer(context, 20))
         }
+
+        // Quick Access Shortcuts
+        col.addView(PortalUi.sectionHeader(context, fonts, "QUICK ACCESS"))
+        val qaScroll = HorizontalScrollView(context).apply { isHorizontalScrollBarEnabled = false }
+        val qaRow = LinearLayout(context).apply { orientation = LinearLayout.HORIZONTAL }
+        listOf(
+            "Browse Library" to { navigateToSection(PortalSection.LIBRARY) },
+            "Add GameMaker Folder" to { onImportGameRequested(GameEngine.GAMEMAKER) },
+            "Add Unity Folder" to { onImportGameRequested(GameEngine.UNITY) },
+            "Backends" to { navigateToSection(PortalSection.BACKENDS) },
+            "System Info" to { navigateToSection(PortalSection.PERFORMANCE) },
+            "Portal Settings" to { navigateToSection(PortalSection.SETTINGS) },
+            "Standard Mode" to { onExitPortal() }
+        ).forEachIndexed { idx, (label, action) ->
+            qaRow.addView(PortalUi.silverPillButton(context, fonts, label, anim) {
+                playNavSound()
+                action()
+            }, LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, 48.dp(context)).apply {
+                if (idx > 0) marginStart = 8.dp(context)
+            })
+        }
+        qaScroll.addView(qaRow)
+        col.addView(qaScroll)
+        col.addView(PortalUi.spacer(context, 20))
+
+        // Compact System Status Footer (unobtrusive)
+        col.addView(buildSystemStatusBar(anim))
 
         scroll.addView(col)
         return scroll
     }
 
-    private fun buildBackendStatusStrip(): View {
+    private fun buildSystemStatusBar(anim: PortalAnimationLevel): View {
         val snaps = CrossworldsBackendManager.snapshotAll(context)
-        val scroll = HorizontalScrollView(context).apply { isHorizontalScrollBarEnabled = false }
+        val caps = DeviceGraphicsCapabilities.probe(context)
+        val strip = HorizontalScrollView(context).apply { isHorizontalScrollBarEnabled = false }
         val row = LinearLayout(context).apply { orientation = LinearLayout.HORIZONTAL }
+
         snaps.forEach { snap ->
             val dotColor = when (snap.availability) {
-                com.cyndyr.crossworlds.runtime.BackendAvailability.READY -> okEmerald
-                com.cyndyr.crossworlds.runtime.BackendAvailability.OPTIONAL_NOT_INSTALLED -> inkMuted
-                com.cyndyr.crossworlds.runtime.BackendAvailability.PACKAGE_MISSING -> warnAmber
-                else -> errRed
+                BackendAvailability.READY -> PortalPalette.okEmerald
+                BackendAvailability.OPTIONAL_NOT_INSTALLED -> PortalPalette.inkMuted
+                BackendAvailability.PACKAGE_MISSING -> PortalPalette.warnAmber
+                else -> PortalPalette.errRed
             }
-            val pill = LinearLayout(context).apply {
+            val pill = PortalUi.focusableCard(context, anim, radiusDp = 10f) {
+                playNavSound()
+                navigateToSection(PortalSection.BACKENDS)
+            }.apply {
                 orientation = LinearLayout.HORIZONTAL
                 gravity = Gravity.CENTER_VERTICAL
-                background = SurfaceStyle.rounded(context, bgCharcoal, borderSubtle, 1f, radiusDp = 10f)
                 setPadding(12.dp(context), 8.dp(context), 12.dp(context), 8.dp(context))
-                isClickable = true
-                isFocusable = true
-                setOnClickListener {
-                    section = PortalSection.BACKENDS
-                    playNavSound()
-                    renderActiveSection(animate = true)
-                }
+                addView(TextView(context).apply {
+                    text = "● "
+                    setTextColor(dotColor)
+                    setTextSize(TypedValue.COMPLEX_UNIT_SP, 10f)
+                })
+                addView(TextView(context).apply {
+                    text = "${snap.id.shortName} · ${snap.availability.label}"
+                    typeface = fonts.monoRegular
+                    setTextSize(TypedValue.COMPLEX_UNIT_SP, 11f)
+                    setTextColor(PortalPalette.inkSilver)
+                })
             }
-            pill.addView(TextView(context).apply {
-                text = "●"
-                setTextColor(dotColor)
-                setTextSize(TypedValue.COMPLEX_UNIT_SP, 10f)
-                setPadding(0, 0, 6.dp(context), 0)
-            })
-            pill.addView(TextView(context).apply {
-                val ver = snap.version?.let { " $it" }.orEmpty()
-                text = "${snap.id.shortName}$ver · ${snap.availability.label}"
-                typeface = fonts.monoRegular
-                setTextSize(TypedValue.COMPLEX_UNIT_SP, 10.5f)
-                setTextColor(inkSilver)
-            })
             row.addView(pill, LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, 48.dp(context)).apply {
                 marginEnd = 8.dp(context)
             })
         }
-        scroll.addView(row)
-        return scroll
+
+        val hwPill = PortalUi.focusableCard(context, anim, radiusDp = 10f) {
+            playNavSound()
+            navigateToSection(PortalSection.PERFORMANCE)
+        }.apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            setPadding(12.dp(context), 8.dp(context), 12.dp(context), 8.dp(context))
+            addView(TextView(context).apply {
+                text = "${caps.glesLabel} · ${caps.availableRamMb} MB free · ${caps.cpuCores} cores"
+                typeface = fonts.monoRegular
+                setTextSize(TypedValue.COMPLEX_UNIT_SP, 11f)
+                setTextColor(PortalPalette.inkSilver)
+            })
+        }
+        row.addView(hwPill, LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, 48.dp(context)))
+
+        strip.addView(row)
+        return strip
     }
 
-    private fun buildEmptyLibraryHero(): View {
+    private fun buildEmptyLibraryHero(anim: PortalAnimationLevel): View {
         val card = LinearLayout(context).apply {
             orientation = LinearLayout.VERTICAL
-            gravity = Gravity.CENTER
-            background = SurfaceStyle.rounded(context, bgCharcoal, gold, 1f, radiusDp = 20f)
-            setPadding(28.dp(context), 44.dp(context), 28.dp(context), 44.dp(context))
+            gravity = Gravity.CENTER_HORIZONTAL
+            background = SurfaceStyle.rounded(context, PortalPalette.surfaceTranslucent, PortalPalette.gold, 1.2f, radiusDp = 22f)
+            setPadding(28.dp(context), 40.dp(context), 28.dp(context), 40.dp(context))
         }
         card.addView(TextView(context).apply {
-            text = "CROSSWORLDS PORTAL"
+            text = "WELCOME TO CROSSWORLDS PORTAL"
             typeface = fonts.orbitronBlack
-            setTextSize(TypedValue.COMPLEX_UNIT_SP, 20f)
-            setTextColor(gold)
-            letterSpacing = 0.14f
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, if (currentWideLayout) 22f else 17f)
+            setTextColor(PortalPalette.goldSoft)
+            letterSpacing = 0.12f
             gravity = Gravity.CENTER
         })
         card.addView(TextView(context).apply {
-            text = "Your library is empty.\nExit Portal to import GameMaker or Unity titles from Main Storage/Crossworlds/Games/."
+            text = "Your library is ready for its first title.\nImport a GameMaker or Unity folder from Main Storage/Crossworlds/Games/ to unlock featured artwork, shelves, and Game Hubs."
             typeface = fonts.bodyRegular
             setTextSize(TypedValue.COMPLEX_UNIT_SP, 13.5f)
-            setTextColor(inkSilver)
+            setTextColor(PortalPalette.inkSilver)
             gravity = Gravity.CENTER
-            setLineSpacing(3f.dpF(context), 1.15f)
+            setLineSpacing(3f.dpF(context), 1.2f)
             setPadding(0, 12.dp(context), 0, 22.dp(context))
         })
-        card.addView(focusableGoldFillButton("Return to Standard Mode") {
+        val btnRow = LinearLayout(context).apply {
+            orientation = if (currentWideLayout) LinearLayout.HORIZONTAL else LinearLayout.VERTICAL
+            gravity = Gravity.CENTER
+        }
+        btnRow.addView(PortalUi.goldPrimaryButton(context, fonts, "+ Import GameMaker Folder", anim) {
+            playNavSound()
+            onImportGameRequested(GameEngine.GAMEMAKER)
+        }, LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, 48.dp(context)).apply {
+            if (currentWideLayout) marginEnd = 10.dp(context) else bottomMargin = 8.dp(context)
+        })
+        btnRow.addView(PortalUi.silverPillButton(context, fonts, "Return to Standard Mode", anim) {
             playNavSound()
             onExitPortal()
         }, LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, 48.dp(context)))
+        card.addView(btnRow)
         return card
     }
 
-    private fun buildFeaturedHero(game: GameEntry, playtimeMs: Long, isFav: Boolean): View {
+    private fun buildFeaturedHero(
+        game: GameEntry,
+        playtimeMs: Long,
+        launchCount: Int,
+        isFav: Boolean,
+        settings: PortalSettings
+    ): View {
+        val anim = settings.animationLevel
         val profile = GameProfileStore.load(context, game.uri)
         val displayTitle = profile.customName.ifBlank { game.title }
         val validation = validationProvider(game.uri)
         val engine = profile.resolveEngine(validation?.engine?.takeIf { it != GameEngine.UNKNOWN } ?: game.engine)
         val backend = CrossworldsBackendManager.forEngine(engine)
         val backendSnap = backend.availability(context)
-        val settings = portalStore.loadSettings()
+        val hasChapters = chapterOptionsProvider(game)?.any { it.available } == true
+        val launchKind = PortalUi.resolveLaunchAction(context, game, validation, profile, hasChapters)
 
         val hero = FrameLayout(context).apply {
-            background = SurfaceStyle.rounded(context, bgCharcoal, gold, 1.5f, radiusDp = 18f)
+            background = SurfaceStyle.rounded(context, PortalPalette.bgCharcoal, PortalPalette.gold, 1.4f, radiusDp = 20f)
             clipToOutline = true
         }
         val artworkPath = if (settings.showArtworkBackdrops) {
             iconStore.getGameHeroBanner(game.uri)?.takeIf { File(it).exists() }
                 ?: iconStore.getGameGrid(game.uri)?.takeIf { File(it).exists() }
         } else null
-        if (artworkPath != null) {
-            val bmp = BitmapFactory.decodeFile(artworkPath)
-            if (bmp != null) {
-                hero.addView(ImageView(context).apply {
-                    setImageBitmap(bmp)
-                    scaleType = ImageView.ScaleType.CENTER_CROP
-                    importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
-                }, FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT))
-            }
+        val bmp = artworkPath?.let { BitmapFactory.decodeFile(it) }
+        if (bmp != null) {
+            hero.addView(ImageView(context).apply {
+                setImageBitmap(bmp)
+                scaleType = ImageView.ScaleType.CENTER_CROP
+                importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
+            }, FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT))
         }
         hero.addView(View(context).apply {
             background = GradientDrawable(
                 GradientDrawable.Orientation.LEFT_RIGHT,
-                intArrayOf(0xF006070A.toInt(), 0xCC0E1117.toInt(), 0x8006070A.toInt())
+                intArrayOf(0xF206070A.toInt(), 0xCC0E1117.toInt(), 0x7806070A.toInt())
             )
         }, FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT))
 
         val body = LinearLayout(context).apply {
             orientation = LinearLayout.VERTICAL
-            setPadding(22.dp(context), 22.dp(context), 22.dp(context), 20.dp(context))
+            val pad = if (currentWideLayout) 26.dp(context) else 20.dp(context)
+            setPadding(pad, pad, pad, 22.dp(context))
         }
         body.addView(TextView(context).apply {
             text = if (engine == GameEngine.UNITY) {
@@ -650,14 +1046,14 @@ internal class CrossworldsPortalController(
             }
             typeface = fonts.orbitronBold
             setTextSize(TypedValue.COMPLEX_UNIT_SP, 10.5f)
-            setTextColor(gold)
+            setTextColor(PortalPalette.gold)
             letterSpacing = 0.14f
         })
         body.addView(TextView(context).apply {
             text = displayTitle
             typeface = fonts.orbitronBlack
-            setTextSize(TypedValue.COMPLEX_UNIT_SP, 24f)
-            setTextColor(inkWhite)
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, if (currentWideLayout) 28f else 22f)
+            setTextColor(PortalPalette.inkWhite)
             maxLines = 2
             ellipsize = TextUtils.TruncateAt.END
             setPadding(0, 6.dp(context), 0, 6.dp(context))
@@ -665,56 +1061,86 @@ internal class CrossworldsPortalController(
         val metaText = buildString {
             append(validation?.summary ?: engine.displayName)
             if (playtimeMs > 0L) append(" · Played ${GameStatsStore.formatDuration(playtimeMs)}")
-            if (engine != GameEngine.UNITY) append(" · ${backendSnap.availability.label}")
+            if (profile.description.isNotBlank()) append(" — ${profile.description}")
         }
         body.addView(TextView(context).apply {
             text = metaText
             typeface = fonts.bodyRegular
-            setTextSize(TypedValue.COMPLEX_UNIT_SP, 12.5f)
-            setTextColor(inkSilver)
-            setPadding(0, 0, 0, 16.dp(context))
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 13f)
+            setTextColor(PortalPalette.inkSilver)
+            maxLines = 2
+            ellipsize = TextUtils.TruncateAt.END
+            setPadding(0, 0, 0, 18.dp(context))
         })
 
+        val btnScroll = HorizontalScrollView(context).apply { isHorizontalScrollBarEnabled = false }
         val btnRow = LinearLayout(context).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
         }
-        val playLabel = if (engine == GameEngine.UNITY) "INSPECT" else "▶  PLAY"
-        btnRow.addView(focusableGoldFillButton(playLabel) {
+        when (launchKind) {
+            GameLaunchActionKind.PLAY -> {
+                val playLabel = if (launchCount > 0) "▶  CONTINUE" else "▶  PLAY"
+                btnRow.addView(PortalUi.goldPrimaryButton(context, fonts, playLabel, anim) {
+                    playNavSound()
+                    onLaunchGame(game, null)
+                }, LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, 48.dp(context)).apply { marginEnd = 10.dp(context) })
+            }
+            GameLaunchActionKind.INSPECT_UNITY, GameLaunchActionKind.INSPECT_ONLY -> {
+                btnRow.addView(PortalUi.goldOutlineButton(context, fonts, "INSPECT BUILD", anim) {
+                    playNavSound()
+                    onLaunchGame(game, null)
+                }, LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, 48.dp(context)).apply { marginEnd = 10.dp(context) })
+            }
+            GameLaunchActionKind.NEEDS_VERIFICATION -> {
+                btnRow.addView(PortalUi.goldOutlineButton(context, fonts, "VERIFY FOLDER", anim) {
+                    playNavSound()
+                    onRescanGame(game)
+                }, LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, 48.dp(context)).apply { marginEnd = 10.dp(context) })
+            }
+            GameLaunchActionKind.BACKEND_UNAVAILABLE -> {
+                btnRow.addView(PortalUi.silverPillButton(context, fonts, "Backend Unavailable", anim) {
+                    playNavSound()
+                    navigateToSection(PortalSection.BACKENDS)
+                }, LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, 48.dp(context)).apply { marginEnd = 10.dp(context) })
+            }
+        }
+        btnRow.addView(PortalUi.silverPillButton(context, fonts, "Game Hub", anim) {
             playNavSound()
-            onLaunchGame(game)
-        }, LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, 48.dp(context)).apply {
-            marginEnd = 10.dp(context)
-        })
-        btnRow.addView(focusableGoldOutlineButton("DETAILS") {
-            playNavSound()
-            onOpenDetails(game)
-        }, LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, 48.dp(context)).apply {
-            marginEnd = 10.dp(context)
-        })
-        btnRow.addView(focusableGoldOutlineButton(if (isFav) "★ FAV" else "☆ FAV") {
+            openGameHub(game)
+        }, LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, 48.dp(context)).apply { marginEnd = 10.dp(context) })
+        btnRow.addView(PortalUi.silverPillButton(context, fonts, if (isFav) "★ Favorited" else "☆ Favorite", anim) {
             playNavSound()
             portalStore.toggleFavorite(game.uri)
-            renderActiveSection(animate = false)
-        }, LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, 48.dp(context)))
-        body.addView(btnRow)
+            renderActiveContent(animate = false)
+        })
+        btnScroll.addView(btnRow)
+        body.addView(btnScroll)
 
         hero.addView(body, FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.WRAP_CONTENT))
         return hero
     }
 
-    private fun portalSectionRow(title: String, games: List<GameEntry>, favorites: Set<String>): View {
+    private fun buildGameShelf(
+        title: String,
+        games: List<GameEntry>,
+        favorites: Set<String>,
+        anim: PortalAnimationLevel
+    ): View {
         val wrap = LinearLayout(context).apply { orientation = LinearLayout.VERTICAL }
-        wrap.addView(sectionHeaderWithAction(title, "${games.size}") {
-            section = PortalSection.LIBRARY
-            renderActiveSection(animate = true)
-        })
+        wrap.addView(
+            PortalUi.sectionHeader(context, fonts, title, actionLabel = "View All (${games.size})", animLevel = anim) {
+                playNavSound()
+                navigateToSection(PortalSection.LIBRARY)
+            }
+        )
         val scroll = HorizontalScrollView(context).apply { isHorizontalScrollBarEnabled = false }
         val row = LinearLayout(context).apply { orientation = LinearLayout.HORIZONTAL }
+        val cardWidth = if (currentWideLayout) 216 else 184
         games.forEach { game ->
             row.addView(
-                buildPortalArtworkCard(game, isFav = game.uri in favorites, widthDp = 196),
-                LinearLayout.LayoutParams(196.dp(context), LinearLayout.LayoutParams.WRAP_CONTENT).apply {
+                buildPortalArtworkCard(game, isFav = game.uri in favorites, widthDp = cardWidth, anim = anim),
+                LinearLayout.LayoutParams(cardWidth.dp(context), LinearLayout.LayoutParams.WRAP_CONTENT).apply {
                     marginEnd = 12.dp(context)
                 }
             )
@@ -724,26 +1150,43 @@ internal class CrossworldsPortalController(
         return wrap
     }
 
-    private fun buildLibraryView(): View {
-        val settings = portalStore.loadSettings()
-        val scroll = ScrollView(context).apply {
-            isVerticalScrollBarEnabled = false
-            setBackgroundColor(bgDeep)
-        }
+    // =====================================================================
+    // 2. LIBRARY — Steam Big Picture Collection Browser
+    // =====================================================================
+
+    private fun buildLibraryView(games: List<GameEntry>, settings: PortalSettings): View {
+        val anim = settings.animationLevel
+        val hPad = if (currentWideLayout) 28.dp(context) else 18.dp(context)
+        val scroll = ScrollView(context).apply { isVerticalScrollBarEnabled = false }
         val col = LinearLayout(context).apply {
             orientation = LinearLayout.VERTICAL
-            setPadding(20.dp(context), 12.dp(context), 20.dp(context), 24.dp(context))
+            setPadding(hPad, 14.dp(context), hPad, 28.dp(context))
         }
 
-        // Search input + Filter + Sort controls
+        col.addView(
+            PortalUi.sectionHeader(
+                context,
+                fonts,
+                title = "LIBRARY (${games.size})",
+                subtitle = "Filter, sort, browse, and open full Game Hubs",
+                actionLabel = "+ Add Game",
+                animLevel = anim
+            ) {
+                playNavSound()
+                promptImportGameType()
+            }
+        )
+
         val searchBox = EditText(context).apply {
-            hint = "Search library…"
+            hint = "Search titles…"
             setText(searchQuery)
-            setTextColor(inkWhite)
-            setHintTextColor(inkMuted)
+            setTextColor(PortalPalette.inkWhite)
+            setHintTextColor(PortalPalette.inkMuted)
+            typeface = fonts.bodyRegular
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 14f)
             isSingleLine = true
-            background = SurfaceStyle.rounded(context, bgCharcoal, borderSubtle, 1f, radiusDp = 12f)
-            setPadding(14.dp(context), 10.dp(context), 14.dp(context), 10.dp(context))
+            background = SurfaceStyle.rounded(context, PortalPalette.bgCharcoal, PortalPalette.borderSubtle, 1f, radiusDp = 12f)
+            setPadding(16.dp(context), 12.dp(context), 16.dp(context), 12.dp(context))
         }
         val gridContainer = LinearLayout(context).apply { orientation = LinearLayout.VERTICAL }
 
@@ -751,8 +1194,6 @@ internal class CrossworldsPortalController(
             gridContainer.removeAllViews()
             val allGames = gamesProvider()
             val favs = portalStore.getFavorites()
-            val collections = portalStore.getCollections()
-            val activeColUris = activeCollection?.let { collections[it] }
             val filtered = allGames.filter { g ->
                 val profile = GameProfileStore.load(context, g.uri)
                 val title = profile.customName.ifBlank { g.title }
@@ -765,12 +1206,11 @@ internal class CrossworldsPortalController(
                     PortalFilter.UNITY -> eng == GameEngine.UNITY
                     PortalFilter.FAVORITES -> g.uri in favs
                 }
-                val matchesCol = activeColUris == null || g.uri in activeColUris
-                matchesSearch && matchesFilter && matchesCol
+                matchesSearch && matchesFilter
             }
             val stats = filtered.associate { it.uri to GameStatsStore.getGameStats(context, it.uri) }
             val sorted = when (sort) {
-                PortalSort.TITLE -> filtered.sortedBy { it.title.lowercase() }
+                PortalSort.TITLE -> filtered.sortedBy { it.title.lowercase(Locale.US) }
                 PortalSort.RECENT_PLAYED -> filtered.sortedByDescending { stats[it.uri]?.lastPlayedMs ?: 0L }
                 PortalSort.MOST_PLAYED -> filtered.sortedByDescending { stats[it.uri]?.totalPlaytimeMs ?: 0L }
                 PortalSort.ENGINE -> filtered.sortedBy { it.engine.displayName }
@@ -779,51 +1219,72 @@ internal class CrossworldsPortalController(
 
             if (sorted.isEmpty()) {
                 gridContainer.addView(TextView(context).apply {
-                    text = "No matching games in your library."
+                    text = if (allGames.isEmpty()) {
+                        "No games imported yet. Tap + Add Game above to pick a folder."
+                    } else {
+                        "No titles match your current search or filter."
+                    }
                     typeface = fonts.bodyRegular
                     setTextSize(TypedValue.COMPLEX_UNIT_SP, 13.5f)
-                    setTextColor(inkMuted)
+                    setTextColor(PortalPalette.inkMuted)
                     gravity = Gravity.CENTER
-                    setPadding(0, 32.dp(context), 0, 32.dp(context))
+                    setPadding(0, 36.dp(context), 0, 36.dp(context))
                 })
                 return
             }
 
-            if (settings.defaultLayout == PortalLibraryLayout.SHELF) {
-                val hScroll = HorizontalScrollView(context).apply { isHorizontalScrollBarEnabled = false }
-                val row = LinearLayout(context).apply { orientation = LinearLayout.HORIZONTAL }
-                sorted.forEach { g ->
-                    row.addView(
-                        buildPortalArtworkCard(g, g.uri in favs, widthDp = 220),
-                        LinearLayout.LayoutParams(220.dp(context), LinearLayout.LayoutParams.WRAP_CONTENT).apply {
-                            marginEnd = 14.dp(context)
-                        }
-                    )
-                }
-                hScroll.addView(row)
-                gridContainer.addView(hScroll)
-            } else {
-                val dm = context.resources.displayMetrics
-                val widthDp = dm.widthPixels / dm.density
-                val cols = if (widthDp >= 780f) 3 else 2
-                sorted.chunked(cols).forEach { chunk ->
+            when (portalStore.loadSettings().defaultLayout) {
+                PortalLibraryLayout.SHELF -> {
+                    val hScroll = HorizontalScrollView(context).apply { isHorizontalScrollBarEnabled = false }
                     val row = LinearLayout(context).apply { orientation = LinearLayout.HORIZONTAL }
-                    chunk.forEachIndexed { idx, g ->
+                    sorted.forEach { g ->
                         row.addView(
-                            buildPortalArtworkCard(g, g.uri in favs, widthDp = 0),
-                            LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f).apply {
-                                if (idx > 0) marginStart = 12.dp(context)
+                            buildPortalArtworkCard(g, g.uri in favs, widthDp = 224, anim = anim),
+                            LinearLayout.LayoutParams(224.dp(context), LinearLayout.LayoutParams.WRAP_CONTENT).apply {
+                                marginEnd = 14.dp(context)
                             }
                         )
                     }
-                    repeat(cols - chunk.size) {
-                        row.addView(View(context), LinearLayout.LayoutParams(0, 1, 1f).apply {
-                            marginStart = 12.dp(context)
+                    hScroll.addView(row)
+                    gridContainer.addView(hScroll)
+                }
+                PortalLibraryLayout.COMPACT -> {
+                    sorted.forEach { g ->
+                        gridContainer.addView(
+                            buildCompactListRow(g, g.uri in favs, stats[g.uri]?.totalPlaytimeMs ?: 0L, anim),
+                            LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply {
+                                bottomMargin = 8.dp(context)
+                            }
+                        )
+                    }
+                }
+                PortalLibraryLayout.GRID -> {
+                    val dm = context.resources.displayMetrics
+                    val widthDp = dm.widthPixels / dm.density
+                    val cols = when {
+                        widthDp >= 1020f -> 4
+                        widthDp >= 680f -> 3
+                        else -> 2
+                    }
+                    sorted.chunked(cols).forEach { chunk ->
+                        val row = LinearLayout(context).apply { orientation = LinearLayout.HORIZONTAL }
+                        chunk.forEachIndexed { idx, g ->
+                            row.addView(
+                                buildPortalArtworkCard(g, g.uri in favs, widthDp = 0, anim = anim),
+                                LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f).apply {
+                                    if (idx > 0) marginStart = 12.dp(context)
+                                }
+                            )
+                        }
+                        repeat(cols - chunk.size) {
+                            row.addView(View(context), LinearLayout.LayoutParams(0, 1, 1f).apply {
+                                marginStart = 12.dp(context)
+                            })
+                        }
+                        gridContainer.addView(row, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply {
+                            bottomMargin = 12.dp(context)
                         })
                     }
-                    gridContainer.addView(row, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply {
-                        bottomMargin = 12.dp(context)
-                    })
                 }
             }
         }
@@ -837,86 +1298,70 @@ internal class CrossworldsPortalController(
             override fun afterTextChanged(s: Editable?) {}
         })
         col.addView(searchBox, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, 48.dp(context)))
-        col.addView(spacer(10))
+        col.addView(PortalUi.spacer(context, 10))
 
-        // Filter & sort chips
         val chipScroll = HorizontalScrollView(context).apply { isHorizontalScrollBarEnabled = false }
         val chipRow = LinearLayout(context).apply { orientation = LinearLayout.HORIZONTAL }
         PortalFilter.entries.forEach { f ->
-            chipRow.addView(focusableFilterChip(f.label, active = filter == f && activeCollection == null) {
-                activeCollection = null
+            chipRow.addView(PortalUi.focusableChip(context, fonts, f.label, active = filter == f, animLevel = anim) {
                 filter = f
                 playNavSound()
-                renderActiveSection(animate = false)
+                renderActiveContent(animate = false)
             }, LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, 48.dp(context)).apply {
                 marginEnd = 8.dp(context)
             })
         }
-        chipRow.addView(focusableFilterChip("Sort: ${sort.label}", active = false) {
+        chipRow.addView(PortalUi.focusableChip(context, fonts, "Sort: ${sort.label}", active = false, animLevel = anim) {
             val all = PortalSort.entries
             sort = all[(all.indexOf(sort) + 1) % all.size]
             playNavSound()
-            renderActiveSection(animate = false)
+            renderActiveContent(animate = false)
         }, LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, 48.dp(context)).apply {
             marginEnd = 8.dp(context)
         })
-        chipRow.addView(focusableFilterChip(if (settings.defaultLayout == PortalLibraryLayout.GRID) "View: Grid" else "View: Shelf", active = false) {
-            val next = if (settings.defaultLayout == PortalLibraryLayout.GRID) PortalLibraryLayout.SHELF else PortalLibraryLayout.GRID
-            portalStore.saveSettings(settings.copy(defaultLayout = next))
+        val currentLayout = portalStore.loadSettings().defaultLayout
+        chipRow.addView(PortalUi.focusableChip(context, fonts, "View: ${currentLayout.label}", active = false, animLevel = anim) {
+            val all = PortalLibraryLayout.entries
+            val next = all[(all.indexOf(currentLayout) + 1) % all.size]
+            portalStore.saveSettings(portalStore.loadSettings().copy(defaultLayout = next))
             playNavSound()
-            renderActiveSection(animate = false)
+            renderActiveContent(animate = false)
         }, LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, 48.dp(context)))
         chipScroll.addView(chipRow)
         col.addView(chipScroll)
-        if (activeCollection != null) {
-            col.addView(TextView(context).apply {
-                text = "Collection: $activeCollection (tap any filter to clear)"
-                typeface = fonts.monoRegular
-                setTextSize(TypedValue.COMPLEX_UNIT_SP, 11f)
-                setTextColor(gold)
-                setPadding(2.dp(context), 8.dp(context), 2.dp(context), 0)
-            })
-        }
-        col.addView(spacer(14))
+        col.addView(PortalUi.spacer(context, 16))
         rebuildGrid()
         col.addView(gridContainer)
         scroll.addView(col)
         return scroll
     }
 
-    private fun buildPortalArtworkCard(game: GameEntry, isFav: Boolean, widthDp: Int): View {
+    private fun buildPortalArtworkCard(
+        game: GameEntry,
+        isFav: Boolean,
+        widthDp: Int,
+        anim: PortalAnimationLevel
+    ): View {
         val profile = GameProfileStore.load(context, game.uri)
         val displayTitle = profile.customName.ifBlank { game.title }
         val validation = validationProvider(game.uri)
         val eng = profile.resolveEngine(validation?.engine?.takeIf { it != GameEngine.UNKNOWN } ?: game.engine)
-        val backend = CrossworldsBackendManager.forEngine(eng)
-        val ver = backend.reportVersion(context)
+        val stats = GameStatsStore.getGameStats(context, game.uri)
+        val hasChapters = chapterOptionsProvider(game)?.any { it.available } == true
+        val launchKind = PortalUi.resolveLaunchAction(context, game, validation, profile, hasChapters)
 
-        val card = LinearLayout(context).apply {
-            orientation = LinearLayout.VERTICAL
-            isClickable = true
-            isFocusable = true
-            background = SurfaceStyle.rounded(context, surfaceCard, borderSubtle, 1f, radiusDp = 14f)
-            clipToOutline = true
-            setOnFocusChangeListener { v, hasFocus ->
-                if (hasFocus) {
-                    selectedGameUri = game.uri
-                    portalStore.saveSettings(portalStore.loadSettings().copy(lastSelectedGameUri = game.uri))
-                }
-                v.background = SurfaceStyle.rounded(
-                    context,
-                    if (hasFocus) surfaceFocus else surfaceCard,
-                    if (hasFocus) gold else borderSubtle,
-                    if (hasFocus) 2f else 1f,
-                    radiusDp = 14f
-                )
-            }
-            setOnClickListener {
+        val card = PortalUi.focusableCard(context, anim, radiusDp = 16f, onFocusChanged = { hasFocus ->
+            if (hasFocus) {
                 selectedGameUri = game.uri
                 portalStore.saveSettings(portalStore.loadSettings().copy(lastSelectedGameUri = game.uri))
-                playNavSound()
-                onOpenDetails(game)
             }
+        }) {
+            selectedGameUri = game.uri
+            portalStore.saveSettings(portalStore.loadSettings().copy(lastSelectedGameUri = game.uri))
+            playNavSound()
+            openGameHub(game)
+        }.apply {
+            clipToOutline = true
             setOnLongClickListener {
                 playNavSound()
                 showGameQuickActions(game)
@@ -924,9 +1369,7 @@ internal class CrossworldsPortalController(
             }
         }
 
-        val artBox = FrameLayout(context).apply {
-            setBackgroundColor(bgCharcoal)
-        }
+        val artBox = FrameLayout(context).apply { setBackgroundColor(PortalPalette.bgCharcoal) }
         val cover = iconStore.getGameGrid(game.uri)?.takeIf { File(it).exists() }
             ?: iconStore.getGameHeroBanner(game.uri)?.takeIf { File(it).exists() }
         val bmp = cover?.let { BitmapFactory.decodeFile(it) }
@@ -937,25 +1380,23 @@ internal class CrossworldsPortalController(
                 importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
             }, FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT))
         } else {
-            val iconView = ImageView(context).apply {
-                importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
-            }
-            iconStore.getGameIcon(game.uri, displayTitle).applyTo(iconView, padPx = 18.dp(context), accentColor = gold)
+            val iconView = ImageView(context).apply { importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO }
+            iconStore.getGameIcon(game.uri, displayTitle).applyTo(iconView, padPx = 18.dp(context), accentColor = PortalPalette.gold)
             artBox.addView(iconView, FrameLayout.LayoutParams(72.dp(context), 72.dp(context), Gravity.CENTER))
         }
         if (isFav) {
             artBox.addView(TextView(context).apply {
                 text = "★"
-                setTextColor(gold)
-                setTextSize(TypedValue.COMPLEX_UNIT_SP, 16f)
-                setPadding(8.dp(context), 6.dp(context), 8.dp(context), 6.dp(context))
-                background = SurfaceStyle.rounded(context, 0xCC06070A.toInt(), gold, 1f, radiusDp = 8f)
+                setTextColor(PortalPalette.gold)
+                setTextSize(TypedValue.COMPLEX_UNIT_SP, 15f)
+                setPadding(8.dp(context), 4.dp(context), 8.dp(context), 4.dp(context))
+                background = SurfaceStyle.rounded(context, 0xCC06070A.toInt(), PortalPalette.gold, 1f, radiusDp = 8f)
             }, FrameLayout.LayoutParams(FrameLayout.LayoutParams.WRAP_CONTENT, FrameLayout.LayoutParams.WRAP_CONTENT, Gravity.TOP or Gravity.END).apply {
                 topMargin = 8.dp(context)
                 marginEnd = 8.dp(context)
             })
         }
-        val artHeight = if (widthDp == 0) 140.dp(context) else 128.dp(context)
+        val artHeight = if (widthDp == 0) 144.dp(context) else 128.dp(context)
         card.addView(artBox, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, artHeight))
 
         val info = LinearLayout(context).apply {
@@ -965,356 +1406,152 @@ internal class CrossworldsPortalController(
         info.addView(TextView(context).apply {
             text = displayTitle
             typeface = fonts.bodyBold
-            setTextSize(TypedValue.COMPLEX_UNIT_SP, 13.5f)
-            setTextColor(inkWhite)
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 14f)
+            setTextColor(PortalPalette.inkWhite)
             maxLines = 1
             ellipsize = TextUtils.TruncateAt.END
         })
+        val sub = buildString {
+            append(eng.displayName)
+            if (stats.totalPlaytimeMs > 0L) append(" · ${GameStatsStore.formatDuration(stats.totalPlaytimeMs)}")
+        }
         info.addView(TextView(context).apply {
-            text = if (eng == GameEngine.UNITY) {
-                "Unity · Inspector"
-            } else {
-                "${backend.id.shortName}${ver?.let { " · $it" }.orEmpty()}"
-            }
+            text = sub
             typeface = fonts.monoRegular
             setTextSize(TypedValue.COMPLEX_UNIT_SP, 10.5f)
-            setTextColor(gold)
+            setTextColor(PortalPalette.gold)
             maxLines = 1
             ellipsize = TextUtils.TruncateAt.END
-            setPadding(0, 2.dp(context), 0, 8.dp(context))
+            setPadding(0, 2.dp(context), 0, 10.dp(context))
         })
-        info.addView(focusableGoldFillButton(if (eng == GameEngine.UNITY) "INSPECT" else "PLAY") {
-            playNavSound()
-            onLaunchGame(game)
-        }, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, 48.dp(context)))
+
+        when (launchKind) {
+            GameLaunchActionKind.PLAY -> {
+                info.addView(PortalUi.goldPrimaryButton(context, fonts, "▶  PLAY", anim) {
+                    playNavSound()
+                    onLaunchGame(game, null)
+                }, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, 48.dp(context)))
+            }
+            GameLaunchActionKind.INSPECT_UNITY, GameLaunchActionKind.INSPECT_ONLY -> {
+                info.addView(PortalUi.silverPillButton(context, fonts, "INSPECT", anim) {
+                    playNavSound()
+                    onLaunchGame(game, null)
+                }, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, 48.dp(context)))
+            }
+            GameLaunchActionKind.NEEDS_VERIFICATION -> {
+                info.addView(PortalUi.silverPillButton(context, fonts, "VERIFY", anim) {
+                    playNavSound()
+                    onRescanGame(game)
+                }, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, 48.dp(context)))
+            }
+            GameLaunchActionKind.BACKEND_UNAVAILABLE -> {
+                info.addView(PortalUi.silverPillButton(context, fonts, "DETAILS", anim) {
+                    playNavSound()
+                    openGameHub(game)
+                }, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, 48.dp(context)))
+            }
+        }
         card.addView(info)
         return card
     }
 
-    private fun buildBackendsView(): View {
-        val scroll = ScrollView(context).apply {
-            isVerticalScrollBarEnabled = false
-            setBackgroundColor(bgDeep)
-        }
-        val col = LinearLayout(context).apply {
-            orientation = LinearLayout.VERTICAL
-            setPadding(20.dp(context), 14.dp(context), 20.dp(context), 28.dp(context))
+    private fun buildCompactListRow(
+        game: GameEntry,
+        isFav: Boolean,
+        playtimeMs: Long,
+        anim: PortalAnimationLevel
+    ): View {
+        val profile = GameProfileStore.load(context, game.uri)
+        val displayTitle = profile.customName.ifBlank { game.title }
+        val validation = validationProvider(game.uri)
+        val eng = profile.resolveEngine(validation?.engine?.takeIf { it != GameEngine.UNKNOWN } ?: game.engine)
+        val hasChapters = chapterOptionsProvider(game)?.any { it.available } == true
+        val launchKind = PortalUi.resolveLaunchAction(context, game, validation, profile, hasChapters)
+
+        val row = PortalUi.focusableCard(context, anim, radiusDp = 12f, onFocusChanged = { hasFocus ->
+            if (hasFocus) {
+                selectedGameUri = game.uri
+                portalStore.saveSettings(portalStore.loadSettings().copy(lastSelectedGameUri = game.uri))
+            }
+        }) {
+            playNavSound()
+            openGameHub(game)
+        }.apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            setPadding(12.dp(context), 10.dp(context), 12.dp(context), 10.dp(context))
         }
 
-        val caps = DeviceGraphicsCapabilities.probe(context)
-        val deviceCard = LinearLayout(context).apply {
-            orientation = LinearLayout.VERTICAL
-            background = SurfaceStyle.rounded(context, bgCharcoal, borderSubtle, 1f, radiusDp = 16f)
-            setPadding(16.dp(context), 14.dp(context), 16.dp(context), 14.dp(context))
+        val thumb = FrameLayout(context).apply {
+            background = SurfaceStyle.rounded(context, PortalPalette.bgCharcoal, PortalPalette.borderSubtle, 1f, radiusDp = 10f)
+            clipToOutline = true
         }
-        deviceCard.addView(TextView(context).apply {
-            text = "DEVICE CAPABILITIES"
-            typeface = fonts.orbitronBold
-            setTextSize(TypedValue.COMPLEX_UNIT_SP, 11f)
-            setTextColor(gold)
-            letterSpacing = 0.12f
+        val cover = iconStore.getGameGrid(game.uri)?.takeIf { File(it).exists() }
+        val bmp = cover?.let { BitmapFactory.decodeFile(it) }
+        if (bmp != null) {
+            thumb.addView(ImageView(context).apply {
+                setImageBitmap(bmp)
+                scaleType = ImageView.ScaleType.CENTER_CROP
+                importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
+            }, FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT))
+        } else {
+            val iv = ImageView(context).apply { importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO }
+            iconStore.getGameIcon(game.uri, displayTitle).applyTo(iv, padPx = 8.dp(context), accentColor = PortalPalette.gold)
+            thumb.addView(iv, FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT))
+        }
+        row.addView(thumb, LinearLayout.LayoutParams(48.dp(context), 48.dp(context)).apply { marginEnd = 12.dp(context) })
+
+        val info = LinearLayout(context).apply { orientation = LinearLayout.VERTICAL }
+        info.addView(TextView(context).apply {
+            text = if (isFav) "★ $displayTitle" else displayTitle
+            typeface = fonts.bodyBold
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 14f)
+            setTextColor(PortalPalette.inkWhite)
+            maxLines = 1
+            ellipsize = TextUtils.TruncateAt.END
         })
-        deviceCard.addView(TextView(context).apply {
-            text = "${Build.MANUFACTURER} ${Build.MODEL} · Android ${Build.VERSION.RELEASE} (API ${Build.VERSION.SDK_INT})\n" +
-                "ABIs: ${caps.supportedAbis.joinToString()} (ARM64: ${if (caps.isArm64) "Yes" else "No"})\n" +
-                "GPU: ${caps.glesLabel} · ${caps.vulkanLabel}\n" +
-                "CPU Cores: ${caps.cpuCores} · RAM: ${caps.availableRamMb} MB free / ${caps.totalRamMb} MB total"
+        info.addView(TextView(context).apply {
+            val pt = if (playtimeMs > 0L) " · ${GameStatsStore.formatDuration(playtimeMs)}" else ""
+            text = "${eng.displayName}$pt"
             typeface = fonts.monoRegular
             setTextSize(TypedValue.COMPLEX_UNIT_SP, 11f)
-            setTextColor(inkSilver)
-            setLineSpacing(2.5f.dpF(context), 1.15f)
-            setPadding(0, 6.dp(context), 0, 0)
+            setTextColor(PortalPalette.gold)
         })
-        col.addView(deviceCard)
-        col.addView(spacer(16))
+        row.addView(info, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f).apply { marginEnd = 8.dp(context) })
 
-        col.addView(TextView(context).apply {
-            text = "BACKENDS (MANDATORY + OPTIONAL)"
-            typeface = fonts.orbitronBold
-            setTextSize(TypedValue.COMPLEX_UNIT_SP, 11f)
-            setTextColor(gold)
-            letterSpacing = 0.12f
-            setPadding(0, 0, 0, 8.dp(context))
-        })
-
-        CrossworldsBackendManager.snapshotAll(context).forEach { snap ->
-            val card = LinearLayout(context).apply {
-                orientation = LinearLayout.VERTICAL
-                background = SurfaceStyle.rounded(context, surfaceCard, borderSubtle, 1f, radiusDp = 14f)
-                setPadding(16.dp(context), 14.dp(context), 16.dp(context), 14.dp(context))
+        val btn = when (launchKind) {
+            GameLaunchActionKind.PLAY -> PortalUi.goldPrimaryButton(context, fonts, "▶ Play", anim) {
+                playNavSound()
+                onLaunchGame(game, null)
             }
-            val dotColor = when (snap.availability) {
-                com.cyndyr.crossworlds.runtime.BackendAvailability.READY -> okEmerald
-                com.cyndyr.crossworlds.runtime.BackendAvailability.OPTIONAL_NOT_INSTALLED -> inkMuted
-                else -> warnAmber
-            }
-            card.addView(TextView(context).apply {
-                val role = if (snap.isMandatory) "MANDATORY" else "OPTIONAL"
-                text = "${snap.displayName}  ·  $role"
-                typeface = fonts.bodyBold
-                setTextSize(TypedValue.COMPLEX_UNIT_SP, 14f)
-                setTextColor(inkWhite)
-            })
-            card.addView(TextView(context).apply {
-                text = "${snap.availability.label}${snap.version?.let { " · $it" }.orEmpty()} · ${snap.runtimeState.label}"
-                typeface = fonts.monoRegular
-                setTextSize(TypedValue.COMPLEX_UNIT_SP, 11f)
-                setTextColor(dotColor)
-                setPadding(0, 3.dp(context), 0, 4.dp(context))
-            })
-            card.addView(TextView(context).apply {
-                text = snap.statusDetail
-                typeface = fonts.bodyRegular
-                setTextSize(TypedValue.COMPLEX_UNIT_SP, 12.5f)
-                setTextColor(inkSilver)
-            })
-            if (snap.missingComponents.isNotEmpty()) {
-                card.addView(TextView(context).apply {
-                    text = "Missing: ${snap.missingComponents.joinToString(", ")}"
-                    typeface = fonts.monoRegular
-                    setTextSize(TypedValue.COMPLEX_UNIT_SP, 10.5f)
-                    setTextColor(warnAmber)
-                    setPadding(0, 4.dp(context), 0, 0)
-                })
-            }
-            col.addView(card, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply {
-                bottomMargin = 10.dp(context)
-            })
-        }
-
-        // Package Manager section
-        col.addView(spacer(6))
-        col.addView(sectionHeaderWithAction("PACKAGE MANAGER", "Import Manifest") {
-            onImportManifestRequested()
-        })
-        val installed = BackendPackageManager.listInstalled(context)
-        val trustedKeyStatus = if (BackendPackageManager.hasTrustedSigningKeys()) {
-            "Trusted signing keys pinned"
-        } else {
-            "Fail-closed: no trusted publisher keys pinned yet (unsigned remote binaries blocked)"
-        }
-        col.addView(TextView(context).apply {
-            text = "Storage: app-private noBackupFilesDir/backend_packages/\nSecurity: HTTPS · SHA-256 · ECDSA · $trustedKeyStatus"
-            typeface = fonts.monoRegular
-            setTextSize(TypedValue.COMPLEX_UNIT_SP, 10.5f)
-            setTextColor(inkMuted)
-            setPadding(0, 0, 0, 8.dp(context))
-        })
-        if (installed.isEmpty()) {
-            col.addView(TextView(context).apply {
-                text = "0 downloadable backend packages installed. Bundled Butterscotch native runtime remains active."
-                typeface = fonts.bodyRegular
-                setTextSize(TypedValue.COMPLEX_UNIT_SP, 12.5f)
-                setTextColor(inkSilver)
-                setPadding(0, 0, 0, 12.dp(context))
-            })
-        } else {
-            installed.forEach { pkg ->
-                val row = LinearLayout(context).apply {
-                    orientation = LinearLayout.VERTICAL
-                    background = SurfaceStyle.rounded(context, surfaceCard, borderSubtle, 1f, radiusDp = 12f)
-                    setPadding(14.dp(context), 12.dp(context), 14.dp(context), 12.dp(context))
-                }
-                row.addView(TextView(context).apply {
-                    text = "${pkg.packageId} · v${pkg.version} (${pkg.packageType.label})"
-                    typeface = fonts.bodyBold
-                    setTextSize(TypedValue.COMPLEX_UNIT_SP, 13f)
-                    setTextColor(inkWhite)
-                })
-                row.addView(TextView(context).apply {
-                    text = "License: ${pkg.licenseId} · SHA-256: ${pkg.sha256.take(12)}…"
-                    typeface = fonts.monoRegular
-                    setTextSize(TypedValue.COMPLEX_UNIT_SP, 10.5f)
-                    setTextColor(inkSilver)
-                })
-                val actRow = LinearLayout(context).apply { orientation = LinearLayout.HORIZONTAL }
-                if (pkg.previousVersion != null) {
-                    actRow.addView(focusableGoldOutlineButton("Rollback (${pkg.previousVersion})") {
-                        val res = BackendPackageManager.rollbackPackage(context, pkg.packageId)
-                        Toast.makeText(context, if (res is com.cyndyr.crossworlds.runtime.PackageInstallResult.Installed) "Rolled back." else (res as com.cyndyr.crossworlds.runtime.PackageInstallResult.Rejected).reason, Toast.LENGTH_LONG).show()
-                        renderActiveSection(animate = false)
-                    }, LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, 48.dp(context)).apply {
-                        topMargin = 8.dp(context)
-                        marginEnd = 8.dp(context)
-                    })
-                }
-                actRow.addView(focusableGoldOutlineButton("Remove") {
-                    val res = BackendPackageManager.removePackage(context, pkg.packageId)
-                    Toast.makeText(context, if (res is com.cyndyr.crossworlds.runtime.PackageInstallResult.Installed) "Package removed." else (res as com.cyndyr.crossworlds.runtime.PackageInstallResult.Rejected).reason, Toast.LENGTH_LONG).show()
-                    renderActiveSection(animate = false)
-                }, LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, 48.dp(context)).apply {
-                    topMargin = 8.dp(context)
-                })
-                row.addView(actRow)
-                col.addView(row, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply {
-                    bottomMargin = 8.dp(context)
-                })
-            }
-        }
-
-        // Open-source licensing notices
-        col.addView(spacer(6))
-        col.addView(TextView(context).apply {
-            text = "THIRD-PARTY LICENSES & NOTICES"
-            typeface = fonts.orbitronBold
-            setTextSize(TypedValue.COMPLEX_UNIT_SP, 11f)
-            setTextColor(gold)
-            letterSpacing = 0.12f
-            setPadding(0, 0, 0, 6.dp(context))
-        })
-        BackendPackageManager.licenseNotices.forEach { notice ->
-            col.addView(TextView(context).apply {
-                text = "• ${notice.componentName} (${notice.licenseId}) — ${notice.redistributionNotes}"
-                typeface = fonts.bodyRegular
-                setTextSize(TypedValue.COMPLEX_UNIT_SP, 11.5f)
-                setTextColor(inkMuted)
-                setPadding(0, 0, 0, 5.dp(context))
-            })
-        }
-
-        scroll.addView(col)
-        return scroll
-    }
-
-    private fun buildSettingsView(): View {
-        var s = portalStore.loadSettings()
-        val scroll = ScrollView(context).apply {
-            isVerticalScrollBarEnabled = false
-            setBackgroundColor(bgDeep)
-        }
-        val col = LinearLayout(context).apply {
-            orientation = LinearLayout.VERTICAL
-            setPadding(20.dp(context), 14.dp(context), 20.dp(context), 28.dp(context))
-        }
-        col.addView(TextView(context).apply {
-            text = "PORTAL SETTINGS"
-            typeface = fonts.orbitronBold
-            setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f)
-            setTextColor(gold)
-            letterSpacing = 0.14f
-            setPadding(0, 0, 0, 12.dp(context))
-        })
-
-        fun addToggle(label: String, value: String, onClick: () -> Unit) {
-            val row = LinearLayout(context).apply {
-                orientation = LinearLayout.HORIZONTAL
-                gravity = Gravity.CENTER_VERTICAL
-                isClickable = true
-                isFocusable = true
-                background = SurfaceStyle.rounded(context, surfaceCard, borderSubtle, 1f, radiusDp = 12f)
-                setPadding(16.dp(context), 12.dp(context), 16.dp(context), 12.dp(context))
-                setOnFocusChangeListener { v, hasFocus ->
-                    v.background = SurfaceStyle.rounded(
-                        context,
-                        if (hasFocus) surfaceFocus else surfaceCard,
-                        if (hasFocus) gold else borderSubtle,
-                        if (hasFocus) 2f else 1f,
-                        radiusDp = 12f
-                    )
-                }
-                setOnClickListener {
+            GameLaunchActionKind.INSPECT_UNITY, GameLaunchActionKind.INSPECT_ONLY ->
+                PortalUi.silverPillButton(context, fonts, "Inspect", anim) {
                     playNavSound()
-                    onClick()
+                    onLaunchGame(game, null)
                 }
-            }
-            row.addView(TextView(context).apply {
-                text = label
-                typeface = fonts.bodyBold
-                setTextSize(TypedValue.COMPLEX_UNIT_SP, 13.5f)
-                setTextColor(inkWhite)
-            }, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
-            row.addView(TextView(context).apply {
-                text = value
-                typeface = fonts.monoBold
-                setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f)
-                setTextColor(gold)
-            })
-            col.addView(row, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, 52.dp(context)).apply {
-                bottomMargin = 8.dp(context)
-            })
+            GameLaunchActionKind.NEEDS_VERIFICATION ->
+                PortalUi.silverPillButton(context, fonts, "Verify", anim) {
+                    playNavSound()
+                    onRescanGame(game)
+                }
+            GameLaunchActionKind.BACKEND_UNAVAILABLE ->
+                PortalUi.silverPillButton(context, fonts, "Hub", anim) {
+                    playNavSound()
+                    openGameHub(game)
+                }
         }
-
-        addToggle("Fullscreen mode", if (s.fullscreen) "ON" else "OFF") {
-            s = s.copy(fullscreen = !s.fullscreen)
-            portalStore.saveSettings(s)
-            onPortalSettingsChanged?.invoke()
-            renderActiveSection(animate = false)
-        }
-        addToggle("UI scale", "${s.uiScalePercent}%") {
-            val next = when (s.uiScalePercent) {
-                85 -> 100
-                100 -> 115
-                115 -> 125
-                else -> 85
-            }
-            s = s.copy(uiScalePercent = next)
-            portalStore.saveSettings(s)
-            renderActiveSection(animate = false)
-        }
-        addToggle("Artwork backdrops", if (s.showArtworkBackdrops) "ON" else "OFF") {
-            s = s.copy(showArtworkBackdrops = !s.showArtworkBackdrops)
-            portalStore.saveSettings(s)
-            renderActiveSection(animate = false)
-        }
-        addToggle("Animation intensity", s.animationLevel.label) {
-            val all = PortalAnimationLevel.entries
-            s = s.copy(animationLevel = all[(all.indexOf(s.animationLevel) + 1) % all.size])
-            portalStore.saveSettings(s)
-            renderActiveSection(animate = false)
-        }
-        addToggle("Navigation sounds", if (s.navSoundsEnabled) "ON" else "OFF") {
-            s = s.copy(navSoundsEnabled = !s.navSoundsEnabled)
-            portalStore.saveSettings(s)
-            renderActiveSection(animate = false)
-        }
-        addToggle("Default library layout", s.defaultLayout.label) {
-            val next = if (s.defaultLayout == PortalLibraryLayout.GRID) PortalLibraryLayout.SHELF else PortalLibraryLayout.GRID
-            s = s.copy(defaultLayout = next)
-            portalStore.saveSettings(s)
-            renderActiveSection(animate = false)
-        }
-        addToggle("Controller button hints", if (s.showControllerHints) "ON" else "OFF") {
-            s = s.copy(showControllerHints = !s.showControllerHints)
-            portalStore.saveSettings(s)
-            renderActiveSection(animate = false)
-        }
-        addToggle("Prefer landscape in Portal", if (s.landscapePreferred) "ON" else "OFF") {
-            s = s.copy(landscapePreferred = !s.landscapePreferred)
-            portalStore.saveSettings(s)
-            onPortalSettingsChanged?.invoke()
-            renderActiveSection(animate = false)
-        }
-
-        col.addView(spacer(10))
-        col.addView(focusableGoldOutlineButton("Open Standard Crossworlds Settings (Storage / Keys / Backups)") {
-            playNavSound()
-            onOpenStandardSettings()
-        }, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, 48.dp(context)).apply {
-            bottomMargin = 10.dp(context)
-        })
-        col.addView(focusableGoldFillButton("Exit Crossworlds Portal") {
-            playNavSound()
-            onExitPortal()
-        }, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, 48.dp(context)))
-
-        scroll.addView(col)
-        return scroll
+        row.addView(btn)
+        return row
     }
 
-    private fun showQuickMenu() {
-        val items = arrayOf("Home", "Library", "Backends & Packages", "Portal Settings", "Standard Settings", "Exit Portal")
+    private fun promptImportGameType() {
+        val options = arrayOf("GameMaker Folder (Undertale / Deltarune / Custom)", "Unity PC Folder (Inspector)")
         AlertDialog.Builder(context)
-            .setTitle("Crossworlds Portal")
-            .setItems(items) { _, which ->
-                when (which) {
-                    0 -> { section = PortalSection.HOME; renderActiveSection(animate = true) }
-                    1 -> { section = PortalSection.LIBRARY; renderActiveSection(animate = true) }
-                    2 -> { section = PortalSection.BACKENDS; renderActiveSection(animate = true) }
-                    3 -> { section = PortalSection.SETTINGS; renderActiveSection(animate = true) }
-                    4 -> onOpenStandardSettings()
-                    5 -> onExitPortal()
-                }
+            .setTitle("Import Game Folder")
+            .setItems(options) { _, which ->
+                onImportGameRequested(if (which == 0) GameEngine.GAMEMAKER else GameEngine.UNITY)
             }
+            .setNegativeButton("Cancel", null)
             .show()
     }
 
@@ -1322,9 +1559,10 @@ internal class CrossworldsPortalController(
         val isFav = game.uri in portalStore.getFavorites()
         val collections = portalStore.getCollections()
         val items = mutableListOf(
+            "Open Game Hub",
             "Launch / Inspect",
-            "Game Details",
-            "Configure Profile (Controls / Display)",
+            "Game Profile (Controls / Display)",
+            "Save Manager",
             if (isFav) "Remove from Favorites" else "Add to Favorites"
         )
         collections.keys.forEach { name ->
@@ -1335,160 +1573,19 @@ internal class CrossworldsPortalController(
             .setTitle(game.title)
             .setItems(items.toTypedArray()) { _, which ->
                 when (which) {
-                    0 -> onLaunchGame(game)
-                    1 -> onOpenDetails(game)
+                    0 -> openGameHub(game)
+                    1 -> onLaunchGame(game, null)
                     2 -> onOpenProfile(game)
-                    3 -> { portalStore.toggleFavorite(game.uri); renderActiveSection(animate = false) }
+                    3 -> onOpenSaves(game)
+                    4 -> { portalStore.toggleFavorite(game.uri); refresh() }
                     else -> {
-                        val name = collections.keys.toList()[which - 4]
+                        val name = collections.keys.toList()[which - 5]
                         portalStore.toggleGameInCollection(name, game.uri)
-                        renderActiveSection(animate = false)
+                        refresh()
                     }
                 }
             }
             .show()
-    }
-
-    private fun promptCreateCollection() {
-        val input = EditText(context).apply {
-            hint = "Collection name (e.g. Indies, Favorites)"
-            setPadding(16.dp(context), 12.dp(context), 16.dp(context), 12.dp(context))
-        }
-        AlertDialog.Builder(context)
-            .setTitle("New Collection")
-            .setView(input)
-            .setPositiveButton("Create") { _, _ ->
-                val ok = portalStore.createCollection(input.text?.toString().orEmpty())
-                if (ok) renderActiveSection(animate = false)
-                else Toast.makeText(context, "Collection name empty or already exists.", Toast.LENGTH_SHORT).show()
-            }
-            .setNegativeButton("Cancel", null)
-            .show()
-    }
-
-    private fun sectionHeaderWithAction(title: String, actionLabel: String, onAction: () -> Unit): View {
-        return LinearLayout(context).apply {
-            orientation = LinearLayout.HORIZONTAL
-            gravity = Gravity.CENTER_VERTICAL
-            setPadding(2.dp(context), 0, 2.dp(context), 8.dp(context))
-            addView(TextView(context).apply {
-                text = title
-                typeface = fonts.orbitronBold
-                setTextSize(TypedValue.COMPLEX_UNIT_SP, 11.5f)
-                setTextColor(gold)
-                letterSpacing = 0.14f
-            }, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
-            addView(TextView(context).apply {
-                text = actionLabel
-                typeface = fonts.monoBold
-                setTextSize(TypedValue.COMPLEX_UNIT_SP, 11f)
-                setTextColor(inkSilver)
-                minHeight = 48.dp(context)
-                gravity = Gravity.CENTER
-                setPadding(10.dp(context), 0, 4.dp(context), 0)
-                isClickable = true
-                isFocusable = true
-                setOnClickListener { onAction() }
-            })
-        }
-    }
-
-    private fun focusableSurfaceCard(onClick: () -> Unit): LinearLayout = LinearLayout(context).apply {
-        orientation = LinearLayout.VERTICAL
-        isClickable = true
-        isFocusable = true
-        background = SurfaceStyle.rounded(context, surfaceCard, borderSubtle, 1f, radiusDp = 12f)
-        setOnFocusChangeListener { v, hasFocus ->
-            v.background = SurfaceStyle.rounded(
-                context,
-                if (hasFocus) surfaceFocus else surfaceCard,
-                if (hasFocus) gold else borderSubtle,
-                if (hasFocus) 2f else 1f,
-                radiusDp = 12f
-            )
-        }
-        setOnClickListener { onClick() }
-    }
-
-    private fun focusableFilterChip(label: String, active: Boolean, onClick: () -> Unit): TextView = TextView(context).apply {
-        text = label
-        typeface = fonts.bodyBold
-        setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f)
-        setTextColor(if (active) bgDeep else inkSilver)
-        gravity = Gravity.CENTER
-        minHeight = 48.dp(context)
-        setPadding(14.dp(context), 0, 14.dp(context), 0)
-        isClickable = true
-        isFocusable = true
-        background = SurfaceStyle.rounded(
-            context,
-            if (active) gold else bgCharcoal,
-            if (active) gold else borderSubtle,
-            1f,
-            radiusDp = 10f
-        )
-        setOnFocusChangeListener { v, hasFocus ->
-            v.background = SurfaceStyle.rounded(
-                context,
-                if (active) gold else if (hasFocus) surfaceFocus else bgCharcoal,
-                if (hasFocus || active) gold else borderSubtle,
-                if (hasFocus) 2f else 1f,
-                radiusDp = 10f
-            )
-        }
-        setOnClickListener { onClick() }
-    }
-
-    private fun focusableGoldFillButton(label: String, onClick: () -> Unit): TextView = TextView(context).apply {
-        text = label
-        typeface = fonts.orbitronBold
-        setTextSize(TypedValue.COMPLEX_UNIT_SP, 11.5f)
-        setTextColor(bgDeep)
-        letterSpacing = 0.08f
-        gravity = Gravity.CENTER
-        minHeight = 48.dp(context)
-        setPadding(18.dp(context), 0, 18.dp(context), 0)
-        isClickable = true
-        isFocusable = true
-        background = SurfaceStyle.rounded(context, gold, goldSoft, 1f, radiusDp = 10f)
-        setOnFocusChangeListener { v, hasFocus ->
-            v.background = SurfaceStyle.rounded(
-                context,
-                if (hasFocus) goldSoft else gold,
-                inkWhite,
-                if (hasFocus) 2f else 0f,
-                radiusDp = 10f
-            )
-        }
-        setOnClickListener { onClick() }
-    }
-
-    private fun focusableGoldOutlineButton(label: String, onClick: () -> Unit): TextView = TextView(context).apply {
-        text = label
-        typeface = fonts.orbitronBold
-        setTextSize(TypedValue.COMPLEX_UNIT_SP, 10.5f)
-        setTextColor(goldSoft)
-        letterSpacing = 0.06f
-        gravity = Gravity.CENTER
-        minHeight = 48.dp(context)
-        setPadding(14.dp(context), 0, 14.dp(context), 0)
-        isClickable = true
-        isFocusable = true
-        background = SurfaceStyle.rounded(context, bgCharcoal, gold, 1f, radiusDp = 10f)
-        setOnFocusChangeListener { v, hasFocus ->
-            v.background = SurfaceStyle.rounded(
-                context,
-                if (hasFocus) goldDim else bgCharcoal,
-                if (hasFocus) goldSoft else gold,
-                if (hasFocus) 2f else 1f,
-                radiusDp = 10f
-            )
-        }
-        setOnClickListener { onClick() }
-    }
-
-    private fun spacer(heightDp: Int): View = View(context).apply {
-        layoutParams = LinearLayout.LayoutParams(1, heightDp.dp(context))
     }
 
     @Suppress("DEPRECATION")

@@ -433,7 +433,12 @@ class MainActivity : ComponentActivity() {
         apiKeyStore = ApiKeyStore(this)
         appearanceStore = AppearanceStore(this)
         portalStore = PortalPreferencesStore(this)
-        isPortalMode = portalStore.loadSettings().portalModeActive
+        val initialPortalSettings = portalStore.loadSettings()
+        isPortalMode = if (savedInstanceState == null) {
+            initialPortalSettings.portalModeActive || initialPortalSettings.startInPortalMode
+        } else {
+            initialPortalSettings.portalModeActive
+        }
         portalBackCallback = object : OnBackPressedCallback(isPortalMode) {
             override fun handleOnBackPressed() {
                 if (isPortalMode) {
@@ -510,13 +515,27 @@ class MainActivity : ComponentActivity() {
             portalStore = portalStore,
             gamesProvider = { importedGames.toList() },
             validationProvider = { uri -> validationCache[uri] },
-            onLaunchGame = { game ->
-                launchGame(game)?.let { err ->
+            chapterOptionsProvider = { game ->
+                val displayTitle = GameProfileStore.load(this, game.uri).customName.ifBlank { game.title }
+                buildDeltaruneChapterOptions(game, displayTitle)
+            },
+            onLaunchGame = { game, chapter ->
+                launchGame(game, chapterNumber = chapter)?.let { err ->
                     Toast.makeText(this, err, Toast.LENGTH_LONG).show()
                 }
             },
-            onOpenDetails = { game -> openGameDetails(game) },
+            onOpenStandardDetails = { game -> openGameDetails(game) },
             onOpenProfile = { game -> openGameProfile(game) },
+            onOpenSaves = { game -> openSaveManager(game) },
+            onOpenAchievements = { game -> openAchievementsDialog(game) },
+            onOpenArtwork = { game -> openSteamGridDbForGame(game, SgdbAssetType.HERO) },
+            onRescanGame = { game -> inspectGameAsync(game, showRescanToast = true) },
+            onSelectChapterFolder = { game, ch -> pickDeltaruneChapterFolder(game, ch) },
+            onClearChapterFolder = { game, ch -> clearDeltaruneChapterFolder(game, ch) },
+            onImportGameRequested = { engine ->
+                val target = importTargets.lastOrNull { it.engine == engine } ?: importTargets.first()
+                chooseGame(target)
+            },
             onImportManifestRequested = {
                 manifestImportLauncher.launch(arrayOf("application/json", "text/plain", "*/*"))
             },
@@ -1340,6 +1359,10 @@ class MainActivity : ComponentActivity() {
     }
 
     private fun buildInterface(animateIn: Boolean) {
+        if (isPortalMode) {
+            portalController?.refresh()
+            return
+        }
         val baseBgColor = ContextCompat.getColor(this, R.color.cw_bg)
         val inkMuted = ContextCompat.getColor(this, R.color.cw_ink_muted)
         val appearance = appearanceStore.load()
