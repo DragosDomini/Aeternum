@@ -207,7 +207,7 @@ class CrossworldsPortalTest {
     fun mainActivityTogglesPortalAndHonorsStartInPortalPreference() {
         val activity = Robolectric.buildActivity(MainActivity::class.java).setup().get()
         val initialDecor = activity.window.decorView
-        val portalBanner = findViewWithText(initialDecor, "CROSSWORLDS PORTAL")
+        val portalBanner = findViewWithText(initialDecor, "AETERNUM PORTAL")
         assertTrue(portalBanner != null)
 
         // Enter Portal via the standard mode banner
@@ -222,7 +222,7 @@ class CrossworldsPortalTest {
         // Back exits Portal back to Standard mode
         activity.onBackPressedDispatcher.onBackPressed()
         assertFalse(PortalPreferencesStore(activity).loadSettings().portalModeActive)
-        assertTrue(findViewWithText(activity.window.decorView, "CROSSWORLDS PORTAL") != null)
+        assertTrue(findViewWithText(activity.window.decorView, "AETERNUM PORTAL") != null)
         activity.finish()
 
         // Enabling startInPortalMode boots cold start directly into Portal
@@ -238,12 +238,16 @@ class CrossworldsPortalTest {
     @Test
     @Config(sdk = [36], qualifiers = "w900dp-h540dp-land")
     fun portalControllerRendersWideNavigationRailOnLandscapeOrTablet() {
+        val games = listOf(
+            GameEntry("Undertale", "content://games/ut", GameEngine.GAMEMAKER),
+            GameEntry("DELTARUNE", "content://games/dr", GameEngine.GAMEMAKER)
+        )
         val controller = CrossworldsPortalController(
             context = context,
             fonts = CwFonts(context),
             iconStore = IconStore(context),
             portalStore = PortalPreferencesStore(context),
-            gamesProvider = { emptyList() },
+            gamesProvider = { games },
             validationProvider = { null },
             onLaunchGame = { _, _ -> },
             onOpenStandardDetails = {},
@@ -256,6 +260,64 @@ class CrossworldsPortalTest {
         val texts = collectAllText(root)
         assertTrue(texts.any { it == "EXIT PORTAL" })
         assertTrue(texts.any { it.contains("Control Center") })
+        assertTrue(texts.any { it == "LIBRARY SHELF" })
+        assertTrue(texts.any { it == "COMMAND DECK" })
+        assertTrue(texts.any { it == "BACKENDS" })
+        assertTrue(texts.any { it == "SYSTEM TELEMETRY" })
+        assertTrue(texts.any { it.startsWith("QUICK SWITCH") })
+        assertTrue(texts.any { it.startsWith("FOCUS ·") })
+
+        controller.openGameHub(games.first())
+        val hubTexts = collectAllText(root)
+        assertTrue(hubTexts.any { it.startsWith("HUB ·") })
+    }
+
+    @Test
+    fun portalControllerRendersCompactDrawersAndCanonicalConstants() {
+        val games = listOf(
+            GameEntry("Undertale", "content://games/ut", GameEngine.GAMEMAKER),
+            GameEntry("DELTARUNE", "content://games/dr", GameEngine.GAMEMAKER)
+        )
+        val controller = CrossworldsPortalController(
+            context = context,
+            fonts = CwFonts(context),
+            iconStore = IconStore(context),
+            portalStore = PortalPreferencesStore(context),
+            gamesProvider = { games },
+            validationProvider = { null },
+            onLaunchGame = { _, _ -> },
+            onOpenStandardDetails = {},
+            onOpenProfile = {},
+            onImportManifestRequested = {},
+            onOpenStandardSettings = {},
+            onExitPortal = {}
+        )
+        val root = controller.buildRootView()
+        val texts = collectAllText(root)
+        assertTrue(texts.any { it == "LIBRARY SHELF" })
+        assertTrue(texts.any { it == "COLLECTIONS & FAVORITES" })
+        assertTrue(texts.any { it == "BACKENDS & TELEMETRY" })
+        assertEquals("Crossworlds", com.cyndyr.crossworlds.data.CrossworldsStorage.LEGACY_ROOT_DIR_NAME)
+        assertEquals(
+            "extra_skip_initial_backup",
+            com.cyndyr.crossworlds.runtime.GameRuntimeActivity.EXTRA_SKIP_INITIAL_BACKUP
+        )
+    }
+
+    @Test
+    fun deltaruneBaseTitleStripsActiveChapterSuffix() {
+        assertEquals(
+            "DELTARUNE",
+            com.cyndyr.crossworlds.runtime.GameRuntimeActivity.stripChapterSuffix("DELTARUNE — Chapter 2")
+        )
+        assertEquals(
+            "DELTARUNE",
+            com.cyndyr.crossworlds.runtime.GameRuntimeActivity.stripChapterSuffix("DELTARUNE - chapter 4")
+        )
+        assertEquals(
+            "Undertale",
+            com.cyndyr.crossworlds.runtime.GameRuntimeActivity.stripChapterSuffix("Undertale")
+        )
     }
 
     private fun collectAllText(view: View): List<String> {

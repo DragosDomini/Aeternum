@@ -346,7 +346,7 @@ internal object BackendPackageManager {
         val trustedPubKeyB64 = trustedPublisherPublicKeys[manifest.publisher]
             ?: return PackageInstallResult.Rejected(
                 "No trusted public signing key is pinned for publisher \"${manifest.publisher}\". " +
-                    "Crossworlds refuses to download or execute unverified native binaries."
+                    "Aeternum refuses to download or execute unverified native binaries."
             )
 
         val stageRoot = File(context.cacheDir, "pkg_dl_${System.currentTimeMillis()}").apply { mkdirs() }

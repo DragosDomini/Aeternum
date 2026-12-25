@@ -33,7 +33,7 @@ import java.io.File
 
 /**
  * Secondary Portal sections: Collections, Discover / Backends, Performance / System, and Settings.
- * Connected directly to real Crossworlds stores with zero fabricated data.
+ * Connected directly to real Aeternum stores with zero fabricated data.
  */
 internal object PortalCollectionsAndSystem {
 
@@ -677,7 +677,7 @@ internal object PortalCollectionsAndSystem {
             })
         }
 
-        addSettingRow("Start Crossworlds in Portal Mode", if (s.startInPortalMode) "ON" else "OFF") {
+        addSettingRow("Start Aeternum in Portal Mode", if (s.startInPortalMode) "ON" else "OFF") {
             s = s.copy(startInPortalMode = !s.startInPortalMode)
             portalStore.saveSettings(s)
             onRefresh()
@@ -748,13 +748,13 @@ internal object PortalCollectionsAndSystem {
         }
 
         col.addView(PortalUi.spacer(context, 12))
-        col.addView(PortalUi.silverPillButton(context, fonts, "Open Standard Crossworlds Settings (Storage / Keys / Backups)", anim) {
+        col.addView(PortalUi.silverPillButton(context, fonts, "Open Standard Aeternum Settings (Storage / Keys / Backups)", anim) {
             onPlaySound()
             onOpenStandardSettings()
         }, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, 48.dp(context)).apply {
             bottomMargin = 10.dp(context)
         })
-        col.addView(PortalUi.goldPrimaryButton(context, fonts, "Exit Crossworlds Portal", anim) {
+        col.addView(PortalUi.goldPrimaryButton(context, fonts, "Exit Aeternum Portal", anim) {
             onPlaySound()
             onExitPortal()
         }, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, 48.dp(context)))

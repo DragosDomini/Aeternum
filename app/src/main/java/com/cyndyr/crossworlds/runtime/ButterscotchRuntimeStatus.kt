@@ -216,7 +216,7 @@ internal object ButterscotchRuntimeStatus {
     fun formatDiagnosticsText(context: Context): String {
         val s = snapshot(context, attemptLoad = false)
         return buildString {
-            appendLine("Crossworlds — Butterscotch Runtime Diagnostics")
+            appendLine("Aeternum — Butterscotch Runtime Diagnostics")
             appendLine("Device: ${Build.MANUFACTURER} ${Build.MODEL} (Android ${Build.VERSION.RELEASE}, API ${Build.VERSION.SDK_INT})")
             appendLine("Supported ABIs: ${Build.SUPPORTED_ABIS.joinToString(", ")}")
             appendLine("Library packaged (libbutterscotch.so): ${if (s.libraryInstalled) "Yes" else "No"}")

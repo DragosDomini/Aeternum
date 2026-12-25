@@ -53,7 +53,10 @@ import com.cyndyr.crossworlds.data.SaveResult
 import com.cyndyr.crossworlds.data.StorageAccessState
 import com.cyndyr.crossworlds.data.StorageFolderRole
 import com.cyndyr.crossworlds.runtime.ButterscotchRuntimeStatus
+import com.cyndyr.crossworlds.runtime.DeltaruneChapterState
+import com.cyndyr.crossworlds.runtime.DiscoveredDeltaruneChapter
 import com.cyndyr.crossworlds.runtime.GameRuntimeActivity
+import com.cyndyr.crossworlds.runtime.GameRuntimeStaging
 import com.cyndyr.crossworlds.ui.AchievementsDialog
 import com.cyndyr.crossworlds.ui.CrossworldsComponents
 import com.cyndyr.crossworlds.ui.CrossworldsHeroBuilder
@@ -148,7 +151,8 @@ class MainActivity : ComponentActivity() {
 
     private val importedGames = mutableListOf<GameEntry>()
     private val validationCache = mutableMapOf<String, GameValidationInfo>()
-    private val deltaruneChaptersCache = mutableMapOf<String, Set<Int>>()
+    private val deltaruneChaptersCache = mutableMapOf<String, Map<Int, DiscoveredDeltaruneChapter>>()
+    private val deltaruneScansInFlight = mutableSetOf<String>()
     private var pendingGameTitle = "GameMaker Game"
     private var pendingGameEngine = GameEngine.GAMEMAKER
     private var pendingAutoName = false
@@ -472,9 +476,39 @@ class MainActivity : ComponentActivity() {
 
     override fun onResume() {
         super.onResume()
+        refreshDeltaruneChaptersOnResume()
         if (isPortalMode) {
             applyPortalWindowPreferences()
             portalController?.refresh()
+        }
+    }
+
+    private fun refreshDeltaruneChaptersOnResume() {
+        val snapshot = importedGames.toList()
+        if (snapshot.isEmpty()) return
+        snapshot.forEach { game ->
+            val profile = GameProfileStore.load(this, game.uri)
+            val displayTitle = profile.customName.ifBlank { game.title }
+            val shouldScan = GameRuntimeStaging.isDeltaruneTitle(displayTitle) ||
+                GameRuntimeStaging.isDeltaruneTitle(game.title) ||
+                deltaruneChaptersCache[game.uri]?.isNotEmpty() == true ||
+                profile.chapterFolderUris.isNotEmpty()
+            if (!shouldScan) return@forEach
+            ioExecutor.execute {
+                val discovered = GameRuntimeStaging.discoverDeltaruneChapters(
+                    context = applicationContext,
+                    gameUriString = game.uri,
+                    customChapterUris = profile.chapterFolderUris,
+                    includeStorageFallback = true
+                ).associateBy { it.number }
+                runOnUiThread {
+                    if (isFinishing || isDestroyed) return@runOnUiThread
+                    val prev = deltaruneChaptersCache.put(game.uri, discovered)
+                    if (prev != discovered) {
+                        if (isPortalMode) portalController?.refresh() else buildInterface(animateIn = false)
+                    }
+                }
+            }
         }
     }
 
@@ -640,15 +674,22 @@ class MainActivity : ComponentActivity() {
     private fun inspectGameAsync(game: GameEntry, showRescanToast: Boolean = false) {
         ioExecutor.execute {
             val info = GameDataInspector.inspectEntry(applicationContext, game.uri, game.engine)
+            val customChapters = GameProfileStore.load(applicationContext, game.uri).chapterFolderUris
             val chapters = if (
                 info.engine == GameEngine.GAMEMAKER ||
                 game.engine == GameEngine.GAMEMAKER ||
-                com.cyndyr.crossworlds.runtime.GameRuntimeStaging.isDeltaruneTitle(game.title) ||
-                com.cyndyr.crossworlds.runtime.GameRuntimeStaging.isDeltaruneTitle(info.detectedTitle.orEmpty())
+                GameRuntimeStaging.isDeltaruneTitle(game.title) ||
+                GameRuntimeStaging.isDeltaruneTitle(info.detectedTitle.orEmpty()) ||
+                customChapters.isNotEmpty()
             ) {
-                com.cyndyr.crossworlds.runtime.GameRuntimeStaging.detectAvailableDeltaruneChapters(applicationContext, game.uri)
+                GameRuntimeStaging.discoverDeltaruneChapters(
+                    context = applicationContext,
+                    gameUriString = game.uri,
+                    customChapterUris = customChapters,
+                    includeStorageFallback = true
+                ).associateBy { it.number }
             } else {
-                emptySet()
+                emptyMap()
             }
             runOnUiThread {
                 if (isFinishing || isDestroyed) return@runOnUiThread
@@ -783,7 +824,7 @@ class MainActivity : ComponentActivity() {
                 if (isFinishing || isDestroyed) return@runOnUiThread
                 Toast.makeText(
                     this,
-                    "Select Chapter $chapterNumber folder in Main Storage/Crossworlds/Games/DELTARUNE/",
+                    "Select Chapter $chapterNumber folder in Main Storage/Aeternum/Games/DELTARUNE/",
                     Toast.LENGTH_SHORT
                 ).show()
                 chapterFolderPicker.launch(hintUri)
@@ -854,43 +895,62 @@ class MainActivity : ComponentActivity() {
         val profile = GameProfileStore.load(this, game.uri)
         val customFolders = profile.chapterFolderUris
         val cached = deltaruneChaptersCache[game.uri]
-        val available = cached ?: com.cyndyr.crossworlds.runtime.GameRuntimeStaging.detectAvailableDeltaruneChaptersFromCache(this, game.uri)
-        val isDeltarune = com.cyndyr.crossworlds.runtime.GameRuntimeStaging.isDeltaruneTitle(displayTitle) ||
-            com.cyndyr.crossworlds.runtime.GameRuntimeStaging.isDeltaruneTitle(game.title) ||
-            available.isNotEmpty() ||
+        val initialReadyFromCache = if (cached == null) {
+            GameRuntimeStaging.detectAvailableDeltaruneChaptersFromCache(this, game.uri)
+        } else {
+            emptySet()
+        }
+        val discoveredMap: Map<Int, DiscoveredDeltaruneChapter> = cached ?: buildMap {
+            initialReadyFromCache.forEach { ch ->
+                put(
+                    ch,
+                    DiscoveredDeltaruneChapter(
+                        number = ch,
+                        folderName = "chapter${ch}_windows",
+                        state = DeltaruneChapterState.READY
+                    )
+                )
+            }
+        }
+        val isDeltarune = GameRuntimeStaging.isDeltaruneTitle(displayTitle) ||
+            GameRuntimeStaging.isDeltaruneTitle(game.title) ||
+            discoveredMap.isNotEmpty() ||
             customFolders.isNotEmpty()
         if (!isDeltarune) return null
-        if (cached == null) {
+        if (cached == null && deltaruneScansInFlight.add(game.uri)) {
             ioExecutor.execute {
-                val detected = com.cyndyr.crossworlds.runtime.GameRuntimeStaging.detectAvailableDeltaruneChapters(applicationContext, game.uri)
-                    .toMutableSet()
-                if (detected.isEmpty()) {
-                    val chapterRegex = Regex("""^(?:chapter|ch)[\s_-]?([1-9])\b""", RegexOption.IGNORE_CASE)
-                    CrossworldsStorage.listDeltaruneSubfolders(applicationContext).forEach { (name, _) ->
-                        chapterRegex.find(name)?.groupValues?.getOrNull(1)?.toIntOrNull()?.let {
-                            detected.add(it)
-                        }
-                    }
-                }
+                val detectedMap = GameRuntimeStaging.discoverDeltaruneChapters(
+                    context = applicationContext,
+                    gameUriString = game.uri,
+                    customChapterUris = customFolders,
+                    includeStorageFallback = true
+                ).associateBy { it.number }
                 runOnUiThread {
+                    deltaruneScansInFlight.remove(game.uri)
                     if (isFinishing || isDestroyed) return@runOnUiThread
-                    val prev = deltaruneChaptersCache.put(game.uri, detected)
-                    if (prev == null && detected.isNotEmpty()) {
-                        buildInterface(animateIn = false)
+                    val prev = deltaruneChaptersCache.put(game.uri, detectedMap)
+                    if (prev != detectedMap && (prev != null || detectedMap.isNotEmpty())) {
+                        if (isPortalMode) portalController?.refresh() else buildInterface(animateIn = false)
                     }
                 }
             }
         }
-        return (1..5).map { ch ->
-            val customUri = customFolders[ch]
+        val chapterNumbers = ((1..5) + discoveredMap.keys + customFolders.keys)
+            .filter { it > 0 }
+            .distinct()
+            .sorted()
+        return chapterNumbers.map { ch ->
+            val discovered = discoveredMap[ch]
+            val customUri = customFolders[ch]?.takeIf { it.isNotBlank() }
+            val ready = discovered?.isReady ?: (ch in initialReadyFromCache)
             com.cyndyr.crossworlds.ui.DeltaruneChapterOption(
                 number = ch,
                 label = "Chapter $ch",
-                available = (ch in available) || !customUri.isNullOrBlank(),
+                available = ready,
                 customFolderUri = customUri,
-                customFolderName = customUri?.let {
-                    com.cyndyr.crossworlds.runtime.GameRuntimeStaging.folderDisplayName(it)
-                }
+                customFolderName = customUri?.let { GameRuntimeStaging.folderDisplayName(it) },
+                statusLabel = discovered?.state?.statusLabel,
+                detailMessage = discovered?.detailMessage
             )
         }
     }
@@ -903,8 +963,23 @@ class MainActivity : ComponentActivity() {
         val customChapterUri = chapterNumber?.let { profile.chapterFolderUris[it] }?.takeIf { it.isNotBlank() }
         val detectedEngine = validation?.engine?.takeIf { it != GameEngine.UNKNOWN } ?: game.engine
         val engine = profile.resolveEngine(detectedEngine)
-        val autoDetectedChapter = chapterNumber != null && deltaruneChaptersCache[game.uri]?.contains(chapterNumber) == true
-        if (customChapterUri == null && !autoDetectedChapter && validation?.status?.isVerified != true && profile.engineOverrideKey == "auto") {
+        if (chapterNumber != null) {
+            if (chapterNumber <= 0) {
+                return "Invalid chapter number: $chapterNumber."
+            }
+            val discovered = deltaruneChaptersCache[game.uri]?.get(chapterNumber)
+                ?: GameRuntimeStaging.discoverDeltaruneChapter(
+                    context = this,
+                    gameUriString = game.uri,
+                    chapterNumber = chapterNumber,
+                    customChapterUriString = customChapterUri,
+                    includeStorageFallback = true
+                )
+            if (discovered?.isReady != true) {
+                return discovered?.detailMessage
+                    ?: "Chapter $chapterNumber was not found in Main Storage/Aeternum/Games/DELTARUNE/ or the imported folder."
+            }
+        } else if (validation?.status?.isVerified != true && profile.engineOverrideKey == "auto") {
             return getString(R.string.detail_launch_invalid)
         }
         lastLaunchMs = now
@@ -913,6 +988,7 @@ class MainActivity : ComponentActivity() {
         val intent = Intent(this, GameRuntimeActivity::class.java).apply {
             putExtra(GameRuntimeActivity.EXTRA_GAME_URI, game.uri)
             putExtra(GameRuntimeActivity.EXTRA_GAME_TITLE, launchTitle)
+            putExtra(GameRuntimeActivity.EXTRA_GAME_BASE_TITLE, baseTitle)
             putExtra(GameRuntimeActivity.EXTRA_GAME_ENGINE, engine.storageKey)
             if (chapterNumber != null) {
                 putExtra(GameRuntimeActivity.EXTRA_GAME_CHAPTER_NUM, chapterNumber)
@@ -1194,7 +1270,7 @@ class MainActivity : ComponentActivity() {
                 val stamp = SimpleDateFormat("yyyy-MM-dd", Locale.US).format(Date())
                 val backupsHint = CrossworldsStorage.lastKnownStatus()?.appBackupsDir?.resolvedUri
                 backupExportLauncher.launch(
-                    CreateDocRequest("crossworlds-backup-$stamp.zip", "application/zip", backupsHint)
+                    CreateDocRequest("aeternum-backup-$stamp.zip", "application/zip", backupsHint)
                 )
             },
             onRestoreBackup = {
@@ -1205,7 +1281,7 @@ class MainActivity : ComponentActivity() {
             },
             onExportAllSaves = {
                 val stamp = SimpleDateFormat("yyyy-MM-dd", Locale.US).format(Date())
-                collectionSaveExportLauncher.launch("crossworlds-saves-$stamp.zip")
+                collectionSaveExportLauncher.launch("aeternum-saves-$stamp.zip")
             },
             initialStorageStatus = currentStorageStatus,
             onAuthorizeStorage = { promptStorageAuthorization() },
@@ -1232,7 +1308,7 @@ class MainActivity : ComponentActivity() {
         val hint = CrossworldsStorage.buildPrimaryRootPickerHint(this)
         Toast.makeText(
             this,
-            "Select Main Storage or your Crossworlds folder to grant directory access.",
+            "Select Main Storage or your Aeternum folder to grant directory access.",
             Toast.LENGTH_LONG
         ).show()
         storageTreeLauncher.launch(hint)
@@ -1449,7 +1525,7 @@ class MainActivity : ComponentActivity() {
         val cardGap = appearance.density.cardGapDp
         val sectionGap = appearance.density.sectionGapDp
 
-        // Seamless 1-tap switch into CROSSWORLDS PORTAL (fullscreen, controller-first mode)
+        // Seamless 1-tap switch into AETERNUM PORTAL (fullscreen, controller-first mode)
         val goldAccent = Color.rgb(230, 184, 77)
         val portalBanner = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
@@ -1462,7 +1538,7 @@ class MainActivity : ComponentActivity() {
             addView(LinearLayout(this@MainActivity).apply {
                 orientation = LinearLayout.VERTICAL
                 addView(TextView(this@MainActivity).apply {
-                    text = "CROSSWORLDS PORTAL"
+                    text = "AETERNUM PORTAL"
                     typeface = fonts.orbitronBold
                     setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f)
                     setTextColor(goldAccent)
@@ -1515,7 +1591,7 @@ class MainActivity : ComponentActivity() {
                     setTextColor(stInk)
                 })
                 addView(TextView(this@MainActivity).apply {
-                    text = "${stStatus.message}\nLayout: Crossworlds/Games/ · Crossworlds Backups/Game Archives/ · Crossworlds Backups/Backups/"
+                    text = "${stStatus.message}\nLayout: Aeternum/Games/ · Aeternum/Aeternum Backups/Game Archives/ · Aeternum/Aeternum Backups/Backups/"
                     typeface = fonts.bodyRegular
                     setTextSize(TypedValue.COMPLEX_UNIT_SP, 11.5f)
                     setTextColor(stSec)

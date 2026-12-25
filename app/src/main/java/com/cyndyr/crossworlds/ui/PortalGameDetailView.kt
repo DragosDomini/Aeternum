@@ -315,7 +315,7 @@ internal object PortalGameDetailView {
 
         // Deltarune Chapters hub section if applicable
         if (!chapterOptions.isNullOrEmpty()) {
-            content.addView(PortalUi.sectionHeader(context, fonts, "CHAPTERS (1–5)", "Direct launch or link per-chapter folders"))
+            content.addView(PortalUi.sectionHeader(context, fonts, "CHAPTERS", "Direct launch or link per-chapter folders"))
             val chapScroll = HorizontalScrollView(context).apply { isHorizontalScrollBarEnabled = false }
             val chapRow = LinearLayout(context).apply { orientation = LinearLayout.HORIZONTAL }
             chapterOptions.forEach { ch ->
@@ -336,8 +336,10 @@ internal object PortalGameDetailView {
                     })
                     addView(TextView(context).apply {
                         text = when {
-                            !ch.customFolderName.isNullOrBlank() -> ch.customFolderName
+                            !ch.customFolderName.isNullOrBlank() && ch.available -> ch.customFolderName
+                            !ch.customFolderName.isNullOrBlank() -> "${ch.customFolderName} · ${ch.statusLabel ?: "Unavailable"}"
                             ch.available -> "Ready to play"
+                            !ch.statusLabel.isNullOrBlank() && ch.statusLabel != "Not found" -> ch.statusLabel
                             else -> "Select folder"
                         }
                         typeface = fonts.bodyRegular

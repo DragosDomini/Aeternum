@@ -1,6 +1,5 @@
 package com.cyndyr.crossworlds.ui
 
-import android.animation.ObjectAnimator
 import android.animation.ValueAnimator
 import android.content.Context
 import android.graphics.Color
@@ -56,8 +55,12 @@ internal object PortalPalette {
     val surfaceCard = Color.rgb(20, 24, 34)
     val surfaceTranslucent = Color.argb(216, 15, 19, 28)
     val surfaceOverlay = Color.argb(238, 11, 14, 21)
+    val wingGlass = Color.argb(214, 9, 12, 18)
+    val stageGlass = Color.argb(188, 13, 17, 25)
     val surfaceFocus = Color.rgb(31, 36, 50)
     val borderSubtle = Color.rgb(44, 52, 69)
+    val silverHairline = Color.argb(64, 168, 179, 199)
+    val goldHairline = Color.argb(110, 230, 184, 77)
     val silverAccent = Color.rgb(168, 179, 199)
     val silverDim = Color.rgb(30, 36, 48)
     val gold = Color.rgb(230, 184, 77)
@@ -116,62 +119,40 @@ internal object PortalUi {
     }
 
     /**
-     * PS5-inspired layered atmospheric backdrop with optional subtle ambient glow drift.
-     * Returns any running ObjectAnimator so callers can cancel cleanly on teardown.
+     * Panoramic obsidian-and-charcoal cosmic window backdrop with subtle architectural
+     * silver framing and restrained celestial-gold luminescence.
+     * Returns any running ValueAnimator so callers can cancel cleanly on teardown.
      */
     fun createAtmosphericBackdrop(
         context: Context,
         settings: PortalSettings
-    ): Pair<FrameLayout, ObjectAnimator?> {
+    ): Pair<FrameLayout, ValueAnimator?> {
         val frame = FrameLayout(context).apply {
             setBackgroundColor(PortalPalette.bgDeep)
         }
-        if (!settings.backgroundEffectsEnabled) {
+        val cosmicView = PortalCosmicBackdropView(
+            context = context,
+            backgroundEffectsEnabled = settings.backgroundEffectsEnabled,
+            animLevel = settings.animationLevel
+        )
+        frame.addView(
+            cosmicView,
+            FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT)
+        )
+
+        if (!settings.backgroundEffectsEnabled || settings.animationLevel != PortalAnimationLevel.FULL) {
             return frame to null
         }
 
-        // Upper-right subtle celestial-gold atmospheric aura
-        val goldAura = View(context).apply {
-            background = GradientDrawable(
-                GradientDrawable.Orientation.TR_BL,
-                intArrayOf(
-                    Color.argb(40, 230, 184, 77),
-                    Color.argb(14, 168, 179, 199),
-                    Color.TRANSPARENT
-                )
-            )
-            alpha = 0.78f
-        }
-        frame.addView(
-            goldAura,
-            FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT)
-        )
-
-        // Bottom-left silver-charcoal ambient depth gradient
-        frame.addView(
-            View(context).apply {
-                background = GradientDrawable(
-                    GradientDrawable.Orientation.BL_TR,
-                    intArrayOf(
-                        Color.argb(54, 30, 38, 56),
-                        Color.argb(12, 20, 24, 34),
-                        Color.TRANSPARENT
-                    )
-                )
-            },
-            FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT)
-        )
-
-        val animator = if (settings.animationLevel == PortalAnimationLevel.FULL) {
-            ObjectAnimator.ofFloat(goldAura, View.ALPHA, 0.52f, 0.92f).apply {
-                duration = 4600L
-                repeatMode = ValueAnimator.REVERSE
-                repeatCount = ValueAnimator.INFINITE
-                interpolator = AccelerateDecelerateInterpolator()
-                start()
+        val animator = ValueAnimator.ofFloat(0f, 1f).apply {
+            duration = 11000L
+            repeatCount = ValueAnimator.INFINITE
+            repeatMode = ValueAnimator.RESTART
+            interpolator = android.view.animation.LinearInterpolator()
+            addUpdateListener { anim ->
+                cosmicView.setAuraPhase(anim.animatedValue as Float)
             }
-        } else {
-            null
+            start()
         }
         return frame to animator
     }

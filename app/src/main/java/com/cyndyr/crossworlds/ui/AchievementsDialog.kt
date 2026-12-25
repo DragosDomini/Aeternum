@@ -590,7 +590,7 @@ internal class AchievementsDialog(
         val cb = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
         val clip = cb.primaryClip?.getItemAt(0)?.coerceToText(context)?.toString().orEmpty()
         val input = EditText(context).apply {
-            hint = "Paste Crossworlds achievements JSON…"
+            hint = "Paste Aeternum achievements JSON…"
             setText(clip)
             minLines = 4
             maxLines = 8

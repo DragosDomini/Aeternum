@@ -98,23 +98,24 @@ data class CrossworldsStorageStatus(
 
 /**
  * Centralized storage-path resolver and non-destructive directory initializer
- * for Crossworlds' authoritative primary shared storage layout:
+ * for Aeternum's authoritative primary shared storage layout:
  *
- *   Main Storage/Crossworlds/
- *   Main Storage/Crossworlds/Games/
- *   Main Storage/Crossworlds/Crossworlds Backups/
- *   Main Storage/Crossworlds/Crossworlds Backups/Game Archives/
- *   Main Storage/Crossworlds/Crossworlds Backups/Backups/
+ *   Main Storage/Aeternum/
+ *   Main Storage/Aeternum/Games/
+ *   Main Storage/Aeternum/Aeternum Backups/
+ *   Main Storage/Aeternum/Aeternum Backups/Game Archives/
+ *   Main Storage/Aeternum/Aeternum Backups/Backups/
  *
  * Respects Android scoped storage (no MANAGE_EXTERNAL_STORAGE, no hardcoded
  * device paths, no destructive migration of existing/legacy files).
  */
 object CrossworldsStorage {
 
-    const val ROOT_DIR_NAME = "Crossworlds"
+    const val ROOT_DIR_NAME = "Aeternum"
+    const val LEGACY_ROOT_DIR_NAME = "Crossworlds"
     const val GAMES_DIR_NAME = "Games"
     const val DELTARUNE_DIR_NAME = "DELTARUNE"
-    const val BACKUPS_ROOT_NAME = "Crossworlds Backups"
+    const val BACKUPS_ROOT_NAME = "Aeternum Backups"
     const val GAME_ARCHIVES_DIR_NAME = "Game Archives"
     const val APP_BACKUPS_DIR_NAME = "Backups"
 
@@ -140,7 +141,7 @@ object CrossworldsStorage {
         val dir: File?
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
             val sm = context.getSystemService(Context.STORAGE_SERVICE) as? StorageManager
-            val primary = sm?.primaryStorageVolume
+            val primary = runCatching { sm?.primaryStorageVolume }.getOrNull()
             label = primary?.getDescription(context)?.takeIf { it.isNotBlank() } ?: "Main Storage"
             dir = primary?.directory
         } else {
@@ -178,7 +179,7 @@ object CrossworldsStorage {
 
     /**
      * Persists a user-selected SAF tree URI after verifying it targets either the
-     * primary storage root or the Crossworlds directory itself, then creates only
+     * primary storage root or the Aeternum directory itself, then creates only
      * missing authoritative directories.
      */
     fun saveAuthorizedTreeAndInitialize(context: Context, treeUri: Uri): CrossworldsStorageStatus {
@@ -186,7 +187,16 @@ object CrossworldsStorage {
         try {
             val appCtx = context.applicationContext
             val resolver = appCtx.contentResolver
+            val prefs = appCtx.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+            val previousRaw = prefs.getString(KEY_TREE_URI, null)
             val flags = Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_WRITE_URI_PERMISSION
+            val alreadyPersisted = try {
+                resolver.persistedUriPermissions.any {
+                    it.uri == treeUri && it.isReadPermission && it.isWritePermission
+                }
+            } catch (_: Exception) {
+                false
+            }
             try {
                 resolver.takePersistableUriPermission(treeUri, flags)
             } catch (e: SecurityException) {
@@ -197,17 +207,25 @@ object CrossworldsStorage {
                 ).also { cachedStatus = it }
             }
 
+            fun releaseIfNewlyTaken() {
+                if (!alreadyPersisted && treeUri.toString() != previousRaw) {
+                    runCatching { resolver.releasePersistableUriPermission(treeUri, flags) }
+                }
+            }
+
             if (!DocumentsContract.isTreeUri(treeUri)) {
+                releaseIfNewlyTaken()
                 return buildFailureStatus(
                     appCtx,
                     StorageAccessState.NEEDS_AUTHORIZATION,
-                    "Selected location is not a folder tree. Select Main Storage or the Crossworlds folder."
+                    "Selected location is not a folder tree. Select Main Storage or the Aeternum folder."
                 ).also { cachedStatus = it }
             }
 
             val rootDocId = try {
                 DocumentsContract.getTreeDocumentId(treeUri)
             } catch (e: Exception) {
+                releaseIfNewlyTaken()
                 return buildFailureStatus(
                     appCtx,
                     StorageAccessState.UNAVAILABLE,
@@ -216,11 +234,31 @@ object CrossworldsStorage {
             }
 
             val treeMode = classifyTreeRoot(resolver, treeUri, rootDocId)
-            if (treeMode == TreeRootKind.INVALID) {
+            if (treeMode == TreeRootKind.LEGACY_ROOT) {
+                val (volumeLabel, _) = resolvePrimaryVolume(appCtx)
+                val legacyChildren = queryChildDocs(resolver, treeUri, rootDocId)
+                releaseIfNewlyTaken()
+                val safLegacy = listOf(
+                    LegacyLocationInfo(
+                        label = "Legacy $LEGACY_ROOT_DIR_NAME folder (preserved untouched — safe to rename to $ROOT_DIR_NAME or re-import)",
+                        path = "$volumeLabel/$LEGACY_ROOT_DIR_NAME/",
+                        fileCount = legacyChildren.size,
+                        totalBytes = 0L
+                    )
+                )
                 return buildFailureStatus(
                     appCtx,
                     StorageAccessState.NEEDS_AUTHORIZATION,
-                    "Please select Main Storage (or an existing \"$ROOT_DIR_NAME\" folder) so Crossworlds keeps its exact directory layout."
+                    "You selected the legacy \"$LEGACY_ROOT_DIR_NAME\" folder. No files were moved or modified. Select Main Storage (or rename that folder to \"$ROOT_DIR_NAME\" in your file manager, then re-select it) to use the Aeternum directory layout.",
+                    extraLegacyLocations = safLegacy
+                ).also { cachedStatus = it }
+            }
+            if (treeMode == TreeRootKind.INVALID) {
+                releaseIfNewlyTaken()
+                return buildFailureStatus(
+                    appCtx,
+                    StorageAccessState.NEEDS_AUTHORIZATION,
+                    "Please select Main Storage (or an existing \"$ROOT_DIR_NAME\" folder) so Aeternum keeps its exact directory layout."
                 ).also { cachedStatus = it }
             }
 
@@ -318,7 +356,7 @@ object CrossworldsStorage {
     }
 
     /**
-     * Resolves a subfolder inside Main Storage/Crossworlds/Games/ (for example, "DELTARUNE")
+     * Resolves a subfolder inside Main Storage/Aeternum/Games/ (for example, "DELTARUNE")
      * using the authorized SAF tree. Matches exact capitalization first, then falls back
      * to a case-insensitive match. Returns a document URI suitable for EXTRA_INITIAL_URI,
      * or null if the folder does not exist or storage is not authorized.
@@ -342,8 +380,8 @@ object CrossworldsStorage {
     }
 
     /**
-     * Returns an initial SAF picker URI targeting Main Storage/Crossworlds/Games/DELTARUNE/
-     * when present, otherwise falling back to Main Storage/Crossworlds/Games/.
+     * Returns an initial SAF picker URI targeting Main Storage/Aeternum/Games/DELTARUNE/
+     * when present, otherwise falling back to Main Storage/Aeternum/Games/.
      */
     fun buildDeltarunePickerHint(context: Context): Uri? {
         return resolveGameSubdirUri(context, DELTARUNE_DIR_NAME)
@@ -352,7 +390,7 @@ object CrossworldsStorage {
     }
 
     /**
-     * Scans immediate child folders of Main Storage/Crossworlds/Games/DELTARUNE/ (via the
+     * Scans immediate child folders of Main Storage/Aeternum/Games/DELTARUNE/ (via the
      * authorized SAF tree) and returns their display names. Returns empty list if not
      * authorized or if the folder is absent.
      */
@@ -371,9 +409,10 @@ object CrossworldsStorage {
 
     /**
      * Resolves (authorizedTreeUri, chapterFolderDocId) for a Deltarune chapter folder
-     * inside Main Storage/Crossworlds/Games/DELTARUNE/ (e.g. chapter1_windows/).
+     * inside Main Storage/Aeternum/Games/DELTARUNE/ (e.g. chapter1_windows/).
      */
     fun resolveDeltaruneChapterTreeAndDocId(context: Context, chapterNumber: Int): Pair<Uri, String>? {
+        if (chapterNumber <= 0) return null
         val deltaruneUri = resolveGameSubdirUri(context, DELTARUNE_DIR_NAME) ?: return null
         val treeUri = getAuthorizedTreeUri(context) ?: return null
         val deltaruneDocId = try {
@@ -381,13 +420,20 @@ object CrossworldsStorage {
         } catch (_: Exception) {
             return null
         }
-        val chapterRegex = Regex("""^(?:chapter|ch)[\s_-]?([1-9])\b""", RegexOption.IGNORE_CASE)
-        val match = queryChildDocs(context.contentResolver, treeUri, deltaruneDocId)
-            .firstOrNull { entry ->
+        val matches = queryChildDocs(context.contentResolver, treeUri, deltaruneDocId)
+            .filter { entry ->
                 entry.isDirectory &&
-                    chapterRegex.find(entry.name)?.groupValues?.getOrNull(1)?.toIntOrNull() == chapterNumber
-            } ?: return null
-        return treeUri to match.id
+                    com.cyndyr.crossworlds.runtime.GameRuntimeStaging.parseDeltaruneChapterNumber(entry.name) == chapterNumber
+            }
+        val readyMatch = matches.firstOrNull { entry ->
+            com.cyndyr.crossworlds.runtime.GameRuntimeStaging.findGameMakerDataFileInTree(
+                context = context,
+                treeUri = treeUri,
+                parentDocId = entry.id,
+                depth = 1
+            ) != null
+        } ?: return null
+        return treeUri to readyMatch.id
     }
 
     /**
@@ -460,7 +506,7 @@ object CrossworldsStorage {
 
     /**
      * Non-destructively detects existing app-private durable storage directories
-     * used by earlier Crossworlds releases. Never moves, renames, or deletes them.
+     * used by earlier Aeternum releases. Never moves, renames, or deletes them.
      */
     fun detectLegacyLocations(context: Context): List<LegacyLocationInfo> {
         val candidates = listOf(
@@ -471,13 +517,33 @@ object CrossworldsStorage {
             "Play statistics" to File(context.filesDir, "stats"),
             "Game profiles" to File(context.filesDir, "profiles")
         )
-        return candidates.mapNotNull { (label, dir) ->
+        val results = candidates.mapNotNull { (label, dir) ->
             if (!dir.exists() || !dir.isDirectory) return@mapNotNull null
             val files = SafeFileOps.collectRegularFiles(dir)
             if (files.isEmpty()) return@mapNotNull null
             val bytes = files.sumOf { it.length() }
             LegacyLocationInfo(label, dir.absolutePath, files.size, bytes)
+        }.toMutableList()
+
+        // Non-destructively detect a legacy Main Storage/Crossworlds/ directory if readable
+        val (volumeLabel, primaryDir) = resolvePrimaryVolume(context)
+        if (primaryDir != null) {
+            runCatching {
+                val legacyRoot = File(primaryDir, LEGACY_ROOT_DIR_NAME)
+                if (legacyRoot.exists() && legacyRoot.isDirectory && legacyRoot.canRead()) {
+                    val children = legacyRoot.listFiles().orEmpty()
+                    results.add(
+                        LegacyLocationInfo(
+                            label = "Legacy $LEGACY_ROOT_DIR_NAME folder (preserved untouched — safe to rename to $ROOT_DIR_NAME or re-import)",
+                            path = "$volumeLabel/$LEGACY_ROOT_DIR_NAME/",
+                            fileCount = children.size,
+                            totalBytes = 0L
+                        )
+                    )
+                }
+            }
         }
+        return results
     }
 
     fun getLastVerifiedTimestampMs(context: Context): Long =
@@ -506,7 +572,8 @@ object CrossworldsStorage {
 
     private enum class TreeRootKind {
         STORAGE_ROOT,
-        CROSSWORLDS_ROOT,
+        AETERNUM_ROOT,
+        LEGACY_ROOT,
         INVALID
     }
 
@@ -517,7 +584,10 @@ object CrossworldsStorage {
     ): TreeRootKind {
         val displayName = queryDocDisplayName(resolver, treeUri, rootDocId)
         if (displayName == ROOT_DIR_NAME) {
-            return TreeRootKind.CROSSWORLDS_ROOT
+            return TreeRootKind.AETERNUM_ROOT
+        }
+        if (displayName == LEGACY_ROOT_DIR_NAME) {
+            return TreeRootKind.LEGACY_ROOT
         }
         // Standard Android DocumentsUI primary storage root IDs end with ":" (e.g. "primary:")
         if (rootDocId.endsWith(":")) {
@@ -544,6 +614,23 @@ object CrossworldsStorage {
         }
 
         val kind = classifyTreeRoot(resolver, treeUri, treeRootId)
+        if (kind == TreeRootKind.LEGACY_ROOT) {
+            val legacyChildren = queryChildDocs(resolver, treeUri, treeRootId)
+            val safLegacy = listOf(
+                LegacyLocationInfo(
+                    label = "Legacy $LEGACY_ROOT_DIR_NAME folder (preserved untouched — safe to rename to $ROOT_DIR_NAME or re-import)",
+                    path = "$volumeLabel/$LEGACY_ROOT_DIR_NAME/",
+                    fileCount = legacyChildren.size,
+                    totalBytes = 0L
+                )
+            )
+            return buildFailureStatus(
+                context,
+                StorageAccessState.NEEDS_AUTHORIZATION,
+                "Stored folder grant still points to legacy $volumeLabel/$LEGACY_ROOT_DIR_NAME/. Existing files are untouched. Re-authorize $volumeLabel (or rename to $ROOT_DIR_NAME/ first) to initialize the Aeternum layout.",
+                extraLegacyLocations = safLegacy
+            )
+        }
         if (kind == TreeRootKind.INVALID) {
             return buildFailureStatus(
                 context,
@@ -552,9 +639,31 @@ object CrossworldsStorage {
             )
         }
 
+        // Detect a sibling legacy Crossworlds/ folder when authorized at primary storage root
+        val mergedLegacy = legacy.toMutableList()
+        if (kind == TreeRootKind.STORAGE_ROOT &&
+            mergedLegacy.none { it.path == "$volumeLabel/$LEGACY_ROOT_DIR_NAME/" }
+        ) {
+            runCatching {
+                val rootChildren = queryChildDocs(resolver, treeUri, treeRootId)
+                val legacyDoc = rootChildren.firstOrNull { it.isDirectory && it.name == LEGACY_ROOT_DIR_NAME }
+                if (legacyDoc != null) {
+                    val legacyChildren = queryChildDocs(resolver, treeUri, legacyDoc.id)
+                    mergedLegacy.add(
+                        LegacyLocationInfo(
+                            label = "Legacy $LEGACY_ROOT_DIR_NAME folder (preserved untouched — safe to rename to $ROOT_DIR_NAME or re-import)",
+                            path = "$volumeLabel/$LEGACY_ROOT_DIR_NAME/",
+                            fileCount = legacyChildren.size,
+                            totalBytes = 0L
+                        )
+                    )
+                }
+            }
+        }
+
         var createdCount = 0
 
-        val rootRes = if (kind == TreeRootKind.CROSSWORLDS_ROOT) {
+        val rootRes = if (kind == TreeRootKind.AETERNUM_ROOT) {
             inspectSafDir(resolver, treeUri, treeRootId, StorageFolderRole.ROOT, volumeLabel, createdNow = false)
         } else {
             ensureSafChildDir(resolver, treeUri, treeRootId, StorageFolderRole.ROOT, volumeLabel)
@@ -603,7 +712,7 @@ object CrossworldsStorage {
             state == StorageAccessState.READY && createdCount > 0 ->
                 "Storage ready · Created $createdCount missing folder(s) under $volumeLabel/$ROOT_DIR_NAME/."
             state == StorageAccessState.READY ->
-                "Storage verified · All Crossworlds folders are ready."
+                "Storage verified · All Aeternum folders are ready."
             state == StorageAccessState.PARTIAL ->
                 "Partially ready · Missing or inaccessible: ${missing.joinToString { it.displayName }}."
             else ->
@@ -623,7 +732,7 @@ object CrossworldsStorage {
             appBackupsDir = appBackupsRes,
             createdCount = createdCount,
             missingRoles = missing,
-            legacyLocations = legacy,
+            legacyLocations = mergedLegacy,
             message = message,
             checkedAtMs = System.currentTimeMillis()
         )
@@ -792,7 +901,7 @@ object CrossworldsStorage {
             state == StorageAccessState.READY && createdCount > 0 ->
                 "Storage ready · Created $createdCount missing folder(s) under $volumeLabel/$ROOT_DIR_NAME/."
             state == StorageAccessState.READY ->
-                "Storage verified · All Crossworlds folders are ready."
+                "Storage verified · All Aeternum folders are ready."
             else ->
                 "Missing or inaccessible: ${missing.joinToString { it.displayName }}."
         }
@@ -819,9 +928,16 @@ object CrossworldsStorage {
     private fun buildFailureStatus(
         context: Context,
         state: StorageAccessState,
-        message: String
+        message: String,
+        extraLegacyLocations: List<LegacyLocationInfo> = emptyList()
     ): CrossworldsStorageStatus {
         val (volumeLabel, _) = resolvePrimaryVolume(context)
+        val mergedLegacy = detectLegacyLocations(context).toMutableList()
+        extraLegacyLocations.forEach { extra ->
+            if (mergedLegacy.none { it.path == extra.path }) {
+                mergedLegacy.add(extra)
+            }
+        }
         return CrossworldsStorageStatus(
             state = state,
             accessMode = StorageAccessMode.NONE,
@@ -835,7 +951,7 @@ object CrossworldsStorage {
             appBackupsDir = unresolvedStatus(StorageFolderRole.APP_BACKUPS, volumeLabel, message),
             createdCount = 0,
             missingRoles = StorageFolderRole.entries.toList(),
-            legacyLocations = detectLegacyLocations(context),
+            legacyLocations = mergedLegacy,
             message = message,
             checkedAtMs = System.currentTimeMillis()
         )

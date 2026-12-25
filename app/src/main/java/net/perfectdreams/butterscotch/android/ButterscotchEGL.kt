@@ -17,7 +17,7 @@ import android.view.Surface
 internal class ButterscotchEGL {
 
     companion object {
-        private const val TAG = "CrossworldsEGL"
+        private const val TAG = "AeternumEGL"
         private const val EGL_OPENGL_ES3_BIT = 0x0040
     }
 

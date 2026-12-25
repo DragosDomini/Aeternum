@@ -31,6 +31,18 @@ Aeternum brings them together without requiring a separate interface for every g
 - **Save & Backup Manager**: Robust local save management and full ZIP backup/restore with safe filesystem protections (`SafeFileOps`).
 - **Customization**: Appearance themes, custom artwork via SteamGridDB, game profiles, and configurable touchscreen controls.
 
+## Storage Layout
+
+Aeternum uses one authoritative directory tree under primary shared storage:
+
+- `Main Storage/Aeternum/`
+- `Main Storage/Aeternum/Games/`
+- `Main Storage/Aeternum/Aeternum Backups/`
+- `Main Storage/Aeternum/Aeternum Backups/Game Archives/`
+- `Main Storage/Aeternum/Aeternum Backups/Backups/`
+
+Legacy `Main Storage/Crossworlds/` folders are never silently moved, overwritten, or deleted.
+
 ## Disclaimer
 
 Aeternum is an independent, community-developed software project. It is not affiliated with, endorsed by, sponsored by, or officially connected to any game developer, publisher, engine developer, or trademark owner.

@@ -28,6 +28,13 @@
             android:theme="@style/AppTheme"
             android:exported="false" />
 
+        <activity
+            android:name="com.cyndyr.crossworlds.portal3d.Portal3dPrototypeActivity"
+            android:configChanges="orientation|screenSize|screenLayout|keyboardHidden|keyboard"
+            android:hardwareAccelerated="true"
+            android:theme="@style/AppTheme"
+            android:exported="false" />
+
     </application>
 
 </manifest>

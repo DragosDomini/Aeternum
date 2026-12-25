@@ -49,13 +49,40 @@ class GameRuntimeActivity : ComponentActivity() {
     companion object {
         const val EXTRA_GAME_URI = "extra_game_uri"
         const val EXTRA_GAME_TITLE = "extra_game_title"
+        const val EXTRA_GAME_BASE_TITLE = "extra_game_base_title"
         const val EXTRA_GAME_ENGINE = "extra_game_engine"
         const val EXTRA_GAME_CHAPTER_NUM = "extra_game_chapter_num"
         const val EXTRA_GAME_CHAPTER_URI = "extra_game_chapter_uri"
+        const val EXTRA_SKIP_INITIAL_BACKUP = "extra_skip_initial_backup"
 
         private const val STATE_SESSION_STARTED_AT = "crossworlds_session_started_at"
         private const val STATE_SESSION_STARTED_ELAPSED = "crossworlds_session_started_elapsed"
         private const val STATE_SESSION_ID = "crossworlds_session_id"
+
+        private val CHAPTER_SUFFIX_REGEX = Regex("""\s*[—-]\s*Chapter\s+\d+\s*$""", RegexOption.IGNORE_CASE)
+
+        internal fun stripChapterSuffix(title: String): String {
+            return title.replace(CHAPTER_SUFFIX_REGEX, "").trim().ifBlank { title }
+        }
+
+        internal fun buildSwitcherChapterEntries(
+            discovered: List<DiscoveredDeltaruneChapter>,
+            activeChapterNumber: Int?
+        ): List<DiscoveredDeltaruneChapter> {
+            val byNum = discovered.associateBy { it.number }.toMutableMap()
+            val allNumbers = ((1..5) + byNum.keys + listOfNotNull(activeChapterNumber))
+                .filter { it > 0 }
+                .distinct()
+                .sorted()
+            return allNumbers.map { num ->
+                byNum[num] ?: DiscoveredDeltaruneChapter(
+                    number = num,
+                    folderName = "chapter${num}_windows",
+                    state = DeltaruneChapterState.MISSING,
+                    detailMessage = "Chapter $num was not found in Main Storage/Aeternum/Games/DELTARUNE/ or linked in game details."
+                )
+            }
+        }
     }
 
     private var renderController: ButterscotchRenderController? = null
@@ -69,6 +96,9 @@ class GameRuntimeActivity : ComponentActivity() {
     private lateinit var cheatsStore: CheatsStore
     private var gameUri: String = ""
     private var gameTitle: String = "Game"
+    private var baseGameTitle: String = "Game"
+    private var activeChapterNumber: Int? = null
+    private var isSwitchingChapter: Boolean = false
     private var currentEngine: GameEngine = GameEngine.GAMEMAKER
     private var activeGameProfile: GameProfile = GameProfile()
     private var accentColor: Int = Color.parseColor("#A78BFA")
@@ -129,7 +159,13 @@ class GameRuntimeActivity : ComponentActivity() {
 
         onBackPressedDispatcher.addCallback(this, object : OnBackPressedCallback(true) {
             override fun handleOnBackPressed() {
-                if (virtualGamepad?.editMode == true) {
+                if (isSwitchingChapter) {
+                    Toast.makeText(
+                        this@GameRuntimeActivity,
+                        "Saving and switching chapters…",
+                        Toast.LENGTH_SHORT
+                    ).show()
+                } else if (virtualGamepad?.editMode == true) {
                     virtualGamepad?.editMode = false
                     editBanner?.visibility = View.GONE
                     applyGamepadVisibility()
@@ -144,9 +180,12 @@ class GameRuntimeActivity : ComponentActivity() {
 
         gameUri = intent.getStringExtra(EXTRA_GAME_URI).orEmpty()
         gameTitle = intent.getStringExtra(EXTRA_GAME_TITLE) ?: "Game"
+        baseGameTitle = intent.getStringExtra(EXTRA_GAME_BASE_TITLE)?.takeIf { it.isNotBlank() }
+            ?: stripChapterSuffix(gameTitle)
         val engineKey = intent.getStringExtra(EXTRA_GAME_ENGINE) ?: GameEngine.GAMEMAKER.storageKey
         val engine = GameEngine.fromStorageKey(engineKey)
-        val targetChapter = intent.getIntExtra(EXTRA_GAME_CHAPTER_NUM, -1).takeIf { it in 1..9 }
+        val targetChapter = intent.getIntExtra(EXTRA_GAME_CHAPTER_NUM, -1).takeIf { it > 0 }
+        activeChapterNumber = targetChapter
         val customChapterUri = intent.getStringExtra(EXTRA_GAME_CHAPTER_URI)?.takeIf { it.isNotBlank() }
         currentEngine = engine
 
@@ -181,9 +220,11 @@ class GameRuntimeActivity : ComponentActivity() {
 
         ButterscotchRuntimeStatus.recordLaunchStart(gameTitle)
 
+        val skipInitialBackup = intent.getBooleanExtra(EXTRA_SKIP_INITIAL_BACKUP, false)
+
         // Stage files off the main UI thread so large game folders never block the UI.
         stagingExecutor.execute {
-            if (activeGameProfile.autoBackupBeforeLaunch) {
+            if (activeGameProfile.autoBackupBeforeLaunch && !skipInitialBackup) {
                 SaveManager.createBackup(
                     applicationContext,
                     gameUri,
@@ -196,12 +237,14 @@ class GameRuntimeActivity : ComponentActivity() {
             var lastUpdateMs = 0L
             var effectiveChapterUri = customChapterUri
             var effectiveChapterDocId: String? = null
-            if (effectiveChapterUri == null && targetChapter != null &&
-                com.cyndyr.crossworlds.runtime.GameRuntimeStaging.isDeltaruneTitle(gameTitle)
-            ) {
-                val inGameRoot = com.cyndyr.crossworlds.runtime.GameRuntimeStaging
-                    .detectAvailableDeltaruneChapters(applicationContext, gameUri)
-                if (targetChapter !in inGameRoot) {
+            if (effectiveChapterUri == null && targetChapter != null) {
+                val inGameRoot = GameRuntimeStaging.discoverDeltaruneChapter(
+                    context = applicationContext,
+                    gameUriString = gameUri,
+                    chapterNumber = targetChapter,
+                    includeStorageFallback = false
+                )
+                if (inGameRoot == null || inGameRoot.state == DeltaruneChapterState.MISSING) {
                     val resolved = com.cyndyr.crossworlds.data.CrossworldsStorage
                         .resolveDeltaruneChapterTreeAndDocId(applicationContext, targetChapter)
                     if (resolved != null) {
@@ -237,7 +280,7 @@ class GameRuntimeActivity : ComponentActivity() {
                         targetChapter != null && effectiveChapterUri != null ->
                             "No valid GameMaker data file was found in the selected folder for Chapter $targetChapter.\nTap the folder button next to Chapter $targetChapter to pick a different folder."
                         targetChapter != null ->
-                            "Chapter $targetChapter was not found in Main Storage/Crossworlds/Games/DELTARUNE/ or the imported folder.\nUse Select Folder on Chapter $targetChapter to choose its folder directly."
+                            "Chapter $targetChapter was not found in Main Storage/Aeternum/Games/DELTARUNE/ or the imported folder.\nUse Select Folder on Chapter $targetChapter to choose its folder directly."
                         else ->
                             "Failed to stage game files for $gameTitle.\nCheck that the folder contains valid GameMaker data files."
                     }
@@ -507,7 +550,11 @@ class GameRuntimeActivity : ComponentActivity() {
                     CheatsStore.resolveAspectRatio(effectiveWidescreenMode(), width, height)
                 )
             },
-            onSurfaceDestroyed = { controller.surfaceDestroyed() }
+            onSurfaceDestroyed = {
+                if (!isSwitchingChapter && renderController === controller) {
+                    controller.surfaceDestroyed()
+                }
+            }
         )
 
         val root = FrameLayout(this).apply { setBackgroundColor(Color.BLACK) }
@@ -899,6 +946,10 @@ class GameRuntimeActivity : ComponentActivity() {
                 if (isPausedByMenu) renderController?.pause() else renderController?.resume()
             }
         )
+        if (isDeltaruneGame()) {
+            val chLabel = activeChapterNumber?.let { "Switch Chapter (Ch $it)…" } ?: "Switch Chapter…"
+            actions.add(chLabel to { showChapterSwitcherDialog() })
+        }
         if (cheatsStore.isCheatsEnabled()) {
             actions.add("Cheats…" to { showCheatsMenu() })
         }
@@ -972,6 +1023,133 @@ class GameRuntimeActivity : ComponentActivity() {
                 actions[which].second.invoke()
             }
             .show()
+    }
+
+    private fun isDeltaruneGame(): Boolean {
+        return GameRuntimeStaging.isDeltaruneTitle(baseGameTitle) ||
+            GameRuntimeStaging.isDeltaruneTitle(gameTitle) ||
+            activeChapterNumber != null ||
+            activeGameProfile.chapterFolderUris.isNotEmpty()
+    }
+
+    private fun showChapterSwitcherDialog() {
+        if (isSwitchingChapter || isFinishing || isDestroyed) return
+        Toast.makeText(this, "Scanning Deltarune chapters…", Toast.LENGTH_SHORT).show()
+        val uriSnapshot = gameUri
+        val customChapterUris = activeGameProfile.chapterFolderUris
+        stagingExecutor.execute {
+            val discovered = GameRuntimeStaging.discoverDeltaruneChapters(
+                context = applicationContext,
+                gameUriString = uriSnapshot,
+                customChapterUris = customChapterUris,
+                includeStorageFallback = true
+            )
+            val entries = buildSwitcherChapterEntries(discovered, activeChapterNumber)
+            runOnUiThread {
+                if (isSwitchingChapter || isFinishing || isDestroyed) return@runOnUiThread
+                val labels = entries.map { ch ->
+                    val status = when {
+                        ch.number == activeChapterNumber -> "Current"
+                        else -> ch.state.statusLabel
+                    }
+                    "Chapter ${ch.number} — $status"
+                }.toTypedArray()
+
+                AlertDialog.Builder(this)
+                    .setTitle("Switch Deltarune Chapter")
+                    .setItems(labels) { _, which ->
+                        val chosen = entries[which]
+                        when {
+                            chosen.number == activeChapterNumber -> {
+                                Toast.makeText(this, "Already playing Chapter ${chosen.number}.", Toast.LENGTH_SHORT).show()
+                            }
+                            !chosen.isReady -> {
+                                Toast.makeText(
+                                    this,
+                                    chosen.detailMessage,
+                                    Toast.LENGTH_LONG
+                                ).show()
+                            }
+                            else -> switchToChapter(chosen.number)
+                        }
+                    }
+                    .setNegativeButton("Cancel", null)
+                    .show()
+            }
+        }
+    }
+
+    private fun switchToChapter(targetChapter: Int) {
+        if (isSwitchingChapter || isFinishing || isDestroyed) return
+        isSwitchingChapter = true
+        isPausedByMenu = false
+
+        hudUpdatesActive = false
+        hudHandler.removeCallbacks(hudRunnable)
+        unregisterClockReceiver()
+        stopStatsCheckpoints()
+        checkpointSessionStats()
+
+        virtualGamepad?.releaseAllInputs()
+        GameRuntimeInput.detach()
+        val controllerToShutdown = renderController
+        renderController = null
+
+        // Replace SurfaceView before shutdown so onSurfaceDestroyed never calls a quit HandlerThread.
+        showStagingProgressView("Saving and switching to Chapter $targetChapter…")
+        controllerToShutdown?.shutdown()
+
+        val uriSnapshot = gameUri
+        val titleSnapshot = gameTitle
+        val baseTitleSnapshot = baseGameTitle
+        val engineKeySnapshot = currentEngine.storageKey
+        val customChapterUri = activeGameProfile.chapterFolderUris[targetChapter]?.takeIf { it.isNotBlank() }
+
+        stagingExecutor.execute {
+            var backupError: String? = null
+            if (uriSnapshot.isNotBlank()) {
+                val backupRes = SaveManager.createBackup(
+                    applicationContext,
+                    uriSnapshot,
+                    titleSnapshot,
+                    reason = "pre-chapter-switch",
+                    isManual = false
+                )
+                if (backupRes is com.cyndyr.crossworlds.data.SaveResult.Err) {
+                    backupError = backupRes.message
+                }
+                if (com.cyndyr.crossworlds.data.AchievementsStore.isAutosaveEnabled(applicationContext)) {
+                    com.cyndyr.crossworlds.data.AchievementsStore.createBackupSnapshot(
+                        applicationContext,
+                        uriSnapshot,
+                        titleSnapshot
+                    )
+                }
+            }
+            runOnUiThread {
+                if (isDestroyed || isFinishing) return@runOnUiThread
+                if (backupError != null) {
+                    Toast.makeText(
+                        this@GameRuntimeActivity,
+                        "Chapter backup warning: $backupError",
+                        Toast.LENGTH_LONG
+                    ).show()
+                }
+                val nextIntent = Intent(this@GameRuntimeActivity, GameRuntimeActivity::class.java).apply {
+                    putExtra(EXTRA_GAME_URI, uriSnapshot)
+                    putExtra(EXTRA_GAME_TITLE, "$baseTitleSnapshot — Chapter $targetChapter")
+                    putExtra(EXTRA_GAME_BASE_TITLE, baseTitleSnapshot)
+                    putExtra(EXTRA_GAME_ENGINE, engineKeySnapshot)
+                    putExtra(EXTRA_GAME_CHAPTER_NUM, targetChapter)
+                    putExtra(EXTRA_SKIP_INITIAL_BACKUP, true)
+                    if (customChapterUri != null) {
+                        putExtra(EXTRA_GAME_CHAPTER_URI, customChapterUri)
+                    }
+                }
+                startActivity(nextIntent)
+                finish()
+            }
+        }
     }
 
     private fun showQuickDisplayDialog() {
@@ -1613,6 +1791,7 @@ class GameRuntimeActivity : ComponentActivity() {
 
     override fun onResume() {
         super.onResume()
+        if (isSwitchingChapter) return
         hideSystemUI()
 
         registerClockReceiver()
@@ -1632,7 +1811,9 @@ class GameRuntimeActivity : ComponentActivity() {
         unregisterClockReceiver()
 
         // Checkpoint before the Activity becomes inactive.
-        checkpointSessionStats()
+        if (!isSwitchingChapter) {
+            checkpointSessionStats()
+        }
 
         virtualGamepad?.releaseAllInputs()
         renderController?.pause()
@@ -1645,7 +1826,9 @@ class GameRuntimeActivity : ComponentActivity() {
         unregisterClockReceiver()
 
         stopStatsCheckpoints()
-        checkpointSessionStats()
+        if (!isSwitchingChapter) {
+            checkpointSessionStats()
+        }
 
         virtualGamepad?.releaseAllInputs()
         GameRuntimeInput.detach()
@@ -1656,7 +1839,7 @@ class GameRuntimeActivity : ComponentActivity() {
         val uriSnapshot = gameUri
         val titleSnapshot = gameTitle
 
-        if (uriSnapshot.isNotBlank() && !isChangingConfigurations) {
+        if (uriSnapshot.isNotBlank() && !isChangingConfigurations && !isSwitchingChapter) {
             stagingExecutor.execute {
                 SaveManager.createBackup(
                     applicationContext,

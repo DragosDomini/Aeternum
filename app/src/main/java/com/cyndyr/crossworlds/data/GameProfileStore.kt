@@ -104,7 +104,7 @@ internal object GameProfileStore {
                     val k = keys.next()
                     val num = k.toIntOrNull()
                     val uri = chObj.optString(k, "").trim()
-                    if (num != null && num in 1..9 && uri.isNotEmpty()) {
+                    if (num != null && num > 0 && uri.isNotEmpty()) {
                         chaptersMap[num] = uri
                     }
                 }
@@ -152,7 +152,7 @@ internal object GameProfileStore {
             if (profile.chapterFolderUris.isNotEmpty()) {
                 val chObj = JSONObject()
                 profile.chapterFolderUris.toSortedMap().forEach { (num, uri) ->
-                    if (num in 1..9 && uri.isNotBlank()) {
+                    if (num > 0 && uri.isNotBlank()) {
                         chObj.put(num.toString(), uri.trim())
                     }
                 }

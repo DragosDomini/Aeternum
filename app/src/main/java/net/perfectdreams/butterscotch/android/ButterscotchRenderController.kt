@@ -27,7 +27,7 @@ internal class ButterscotchRenderController(
 ) {
 
     companion object {
-        private const val TAG = "CrossworldsRuntime"
+        private const val TAG = "AeternumRuntime"
         const val OS_WINDOWS = 0
         const val OS_ANDROID = 4
         const val OS_LINUX = 6
@@ -35,7 +35,7 @@ internal class ButterscotchRenderController(
         private const val MAX_DELTA_SECONDS = 0.1f
     }
 
-    private val renderThread = HandlerThread("Crossworlds-Render")
+    private val renderThread = HandlerThread("Aeternum-Render")
     private val mainHandler = Handler(Looper.getMainLooper())
     private val inputQueue = ConcurrentLinkedQueue<() -> Unit>()
 

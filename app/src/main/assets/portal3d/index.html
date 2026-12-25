@@ -1,0 +1,545 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no" />
+<title>Aeternum 3D Portal Prototype</title>
+<style>
+  :root {
+    --obsidian: #06070a;
+    --charcoal: #0e1118;
+    --glass: rgba(11, 14, 22, 0.78);
+    --silver: #a8b3c7;
+    --silver-line: rgba(168, 179, 199, 0.28);
+    --gold: #e6b84d;
+    --gold-soft: #f5d57c;
+    --gold-line: rgba(230, 184, 77, 0.45);
+    --ink: #f4f6fa;
+    --muted: #7f8ca6;
+    --ok: #34d399;
+    --warn: #eab308;
+  }
+  * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
+  html, body {
+    margin: 0; padding: 0; width: 100%; height: 100%;
+    overflow: hidden; background: var(--obsidian); color: var(--ink);
+    font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+    user-select: none;
+  }
+  #glCanvas {
+    position: fixed; inset: 0; width: 100%; height: 100%; display: block;
+    background: radial-gradient(circle at 50% 42%, #181f2e 0%, #090c13 55%, #050609 100%);
+  }
+  .hud-shell {
+    position: fixed; inset: 0; display: flex; flex-direction: column;
+    pointer-events: none; z-index: 2;
+  }
+  .top-strip {
+    display: flex; align-items: center; gap: 8px;
+    padding: 8px 92px 4px 12px; pointer-events: auto;
+  }
+  .proto-badge {
+    font-size: 9.5px; letter-spacing: 0.14em; font-weight: 700;
+    color: var(--gold-soft); background: rgba(44, 36, 17, 0.84);
+    border: 1px solid var(--gold-line); border-radius: 6px; padding: 4px 8px;
+  }
+  .gl-badge {
+    font-size: 9.5px; letter-spacing: 0.08em; font-family: monospace;
+    color: var(--silver); background: var(--glass);
+    border: 1px solid var(--silver-line); border-radius: 6px; padding: 4px 8px;
+  }
+  .lounge {
+    flex: 1; min-height: 0; display: grid;
+    grid-template-columns: minmax(190px, 21vw) 1fr minmax(190px, 21vw);
+    gap: 12px; padding: 8px 12px 10px;
+    perspective: 1100px;
+  }
+  .wing {
+    background: var(--glass); backdrop-filter: blur(8px);
+    border: 1px solid var(--silver-line); border-radius: 14px;
+    padding: 12px; display: flex; flex-direction: column; gap: 8px;
+    overflow-y: auto; pointer-events: auto;
+    transition: transform 0.25s ease, border-color 0.25s ease;
+  }
+  .wing-left { transform: rotateY(4deg); transform-origin: left center; }
+  .wing-right { transform: rotateY(-4deg); transform-origin: right center; }
+  .wing-title {
+    font-size: 10px; letter-spacing: 0.18em; font-weight: 700; color: var(--gold);
+    border-bottom: 1px solid var(--gold-line); padding-bottom: 6px;
+  }
+  .nav-btn, .game-row, .action-btn, .carousel-item {
+    border: 1px solid transparent; background: rgba(255,255,255,0.03);
+    color: var(--ink); border-radius: 10px; padding: 9px 10px;
+    text-align: left; cursor: pointer; min-height: 44px;
+    display: flex; align-items: center; gap: 8px; font-size: 12px;
+    transition: transform 0.14s ease, border-color 0.14s ease, background 0.14s ease;
+  }
+  .nav-btn.active, .game-row.active, .carousel-item.active {
+    background: rgba(230, 184, 77, 0.14); border-color: var(--gold);
+    color: var(--gold-soft);
+  }
+  .nav-btn:active, .action-btn:active, .carousel-item:active { transform: scale(0.98); }
+  .stage {
+    display: flex; flex-direction: column; justify-content: flex-end; gap: 10px;
+    padding: 10px 4px 2px; pointer-events: none;
+  }
+  .hero-card {
+    margin: auto 0 0; pointer-events: auto;
+    background: linear-gradient(155deg, rgba(16, 21, 32, 0.72), rgba(7, 9, 14, 0.88));
+    border: 1px solid var(--gold-line); border-radius: 16px; padding: 16px 18px;
+    box-shadow: 0 18px 46px rgba(0, 0, 0, 0.55);
+    transition: transform 0.25s ease;
+  }
+  .hero-kicker { font-size: 10px; letter-spacing: 0.16em; color: var(--gold); }
+  .hero-title { font-size: 26px; font-weight: 800; letter-spacing: 0.04em; margin: 4px 0; }
+  .hero-meta { font-size: 12px; color: var(--silver); margin-bottom: 12px; }
+  .hero-actions { display: flex; flex-wrap: wrap; gap: 8px; }
+  .btn-gold {
+    background: var(--gold); color: #06070a; font-weight: 800; border-color: var(--gold-soft);
+    justify-content: center; padding: 10px 18px;
+  }
+  .btn-silver {
+    background: rgba(168, 179, 199, 0.12); color: var(--ink); border-color: var(--silver-line);
+    justify-content: center; padding: 10px 14px;
+  }
+  .carousel {
+    display: flex; gap: 8px; overflow-x: auto; pointer-events: auto; padding-bottom: 2px;
+  }
+  .carousel-item { min-width: 128px; flex-direction: column; align-items: flex-start; gap: 2px; }
+  .module {
+    background: rgba(255,255,255,0.03); border: 1px solid var(--silver-line);
+    border-radius: 10px; padding: 9px 10px; font-size: 11px;
+  }
+  .module-row { display: flex; justify-content: space-between; gap: 6px; padding: 2px 0; color: var(--silver); }
+  .ram-track { height: 5px; border-radius: 99px; background: rgba(255,255,255,0.08); margin-top: 6px; overflow: hidden; }
+  .ram-fill { height: 100%; background: linear-gradient(90deg, var(--silver), var(--gold)); width: 0%; }
+  .bottom-bar {
+    display: flex; align-items: center; gap: 10px; flex-wrap: nowrap; overflow-x: auto;
+    padding: 7px 12px; background: rgba(6, 7, 10, 0.88);
+    border-top: 1px solid var(--silver-line); pointer-events: auto;
+    font-size: 10.5px; color: var(--silver);
+  }
+  .focus-pill { font-family: monospace; font-weight: 700; color: var(--gold-soft); white-space: nowrap; }
+  .hint-chip {
+    display: inline-flex; gap: 4px; align-items: center; white-space: nowrap;
+  }
+  .hint-key {
+    font-family: monospace; font-size: 9.5px; color: var(--gold);
+    background: rgba(44, 36, 17, 0.9); border: 1px solid var(--gold-line);
+    border-radius: 4px; padding: 2px 5px;
+  }
+  .drawer-toggle { display: none; }
+  @media (max-width: 720px) {
+    .lounge {
+      display: flex; flex-direction: column; overflow-y: auto; perspective: none;
+    }
+    .wing-left, .wing-right { transform: none; }
+    .drawer-toggle { display: inline-flex; margin-left: auto; font-size: 10px; color: var(--gold-soft); }
+    .wing.collapsed .wing-body { display: none; }
+  }
+</style>
+</head>
+<body>
+<canvas id="glCanvas"></canvas>
+
+<div class="hud-shell">
+  <div class="top-strip">
+    <span class="proto-badge">PROTOTYPE · ISOLATED 3D SANDBOX</span>
+    <span class="gl-badge" id="glStatus">WebGL initializing…</span>
+  </div>
+
+  <div class="lounge">
+    <aside class="wing wing-left" id="leftWing">
+      <div class="wing-title" style="display:flex;align-items:center;">
+        AETERNUM PORTAL
+        <span class="drawer-toggle" data-toggle="leftWing">Toggle</span>
+      </div>
+      <div class="wing-body" id="leftBody" style="display:flex;flex-direction:column;gap:6px;">
+        <div id="sectionNav" style="display:flex;flex-direction:column;gap:4px;"></div>
+        <div class="wing-title" style="margin-top:6px;">LIBRARY SHELF</div>
+        <div id="wingShelf" style="display:flex;flex-direction:column;gap:4px;"></div>
+      </div>
+    </aside>
+
+    <main class="stage">
+      <section class="hero-card" id="heroCard">
+        <div class="hero-kicker" id="heroKicker">DEMO DATA · FEATURED</div>
+        <div class="hero-title" id="heroTitle">—</div>
+        <div class="hero-meta" id="heroMeta">—</div>
+        <div class="hero-actions">
+          <button class="action-btn btn-gold" id="btnPlay">▶ LAUNCH</button>
+          <button class="action-btn btn-silver" id="btnInspect">◎ INSPECT</button>
+          <button class="action-btn btn-silver" id="btnFav">☆ FAVORITE</button>
+        </div>
+      </section>
+      <div class="carousel" id="quickCarousel"></div>
+    </main>
+
+    <aside class="wing wing-right" id="rightWing">
+      <div class="wing-title" style="display:flex;align-items:center;">
+        COMMAND DECK
+        <span class="drawer-toggle" data-toggle="rightWing">Toggle</span>
+      </div>
+      <div class="wing-body" style="display:flex;flex-direction:column;gap:8px;">
+        <button class="action-btn btn-silver" id="btnControlCenter">◈ Control Center</button>
+        <div class="module" id="collectionsModule"></div>
+        <div class="module" id="backendsModule"></div>
+        <div class="module" id="telemetryModule"></div>
+        <button class="action-btn btn-silver" id="btnExitPortal" style="border-color:var(--gold-line);color:var(--gold-soft);justify-content:center;">EXIT PORTAL</button>
+      </div>
+    </aside>
+  </div>
+
+  <footer class="bottom-bar">
+    <span class="focus-pill" id="focusContext">FOCUS · —</span>
+    <span class="hint-chip"><span class="hint-key">D-PAD</span> Navigate</span>
+    <span class="hint-chip"><span class="hint-key">A</span> Launch</span>
+    <span class="hint-chip"><span class="hint-key">B</span> Back</span>
+    <span class="hint-chip"><span class="hint-key">X</span> Favorite</span>
+    <span class="hint-chip"><span class="hint-key">L1/R1</span> Sections</span>
+    <span class="hint-chip"><span class="hint-key">START</span> Control Center</span>
+  </footer>
+</div>
+
+<script>
+(function () {
+  "use strict";
+
+  // NOTE: Self-contained zero-CDN WebGL command-lounge renderer matching the
+  // AeternumHost / AeternumPortal3D bridge contract. If approved after device
+  // testing, a pinned offline three.module.min.js build can plug into this shell.
+  var state = {
+    isDemoData: true,
+    activeSection: "HOME",
+    selectedGameId: "demo_1",
+    sections: [],
+    games: [],
+    collectionsCount: 0,
+    favoritesCount: 0,
+    backends: [],
+    telemetry: { gles: "Unknown", ramUsedPercent: 0, ramSummary: "—", cpuCores: 0 }
+  };
+
+  function sendCommand(payload) {
+    try {
+      if (window.AeternumHost && typeof window.AeternumHost.onUserAction === "function") {
+        window.AeternumHost.onUserAction(JSON.stringify(payload));
+      }
+    } catch (_e) {}
+  }
+
+  function loadInitialState() {
+    try {
+      if (window.AeternumHost && typeof window.AeternumHost.getInitialStateJson === "function") {
+        var raw = window.AeternumHost.getInitialStateJson();
+        if (raw) state = JSON.parse(raw);
+      }
+    } catch (_e) {}
+    if (!state.sections || !state.sections.length) {
+      state.sections = [
+        { id: "HOME", label: "Home", glyph: "⌂" },
+        { id: "LIBRARY", label: "Library", glyph: "◫" },
+        { id: "COLLECTIONS", label: "Collections", glyph: "◈" },
+        { id: "BACKENDS", label: "Backends", glyph: "⚙" },
+        { id: "PERFORMANCE", label: "System", glyph: "◎" },
+        { id: "SETTINGS", label: "Settings", glyph: "☰" }
+      ];
+    }
+    if (!state.games || !state.games.length) {
+      state.games = [
+        { id: "demo_1", title: "DELTARUNE", engine: "GameMaker", status: "Prototype Demo", playtime: "Demo Slot", favorite: true, accent: "#E6B84D" },
+        { id: "demo_2", title: "Undertale", engine: "GameMaker", status: "Prototype Demo", playtime: "Demo Slot", favorite: true, accent: "#A8B3C7" }
+      ];
+      state.selectedGameId = "demo_1";
+    }
+  }
+
+  function currentGame() {
+    for (var i = 0; i < state.games.length; i++) {
+      if (state.games[i].id === state.selectedGameId) return state.games[i];
+    }
+    return state.games[0] || null;
+  }
+
+  function renderUi() {
+    var secRoot = document.getElementById("sectionNav");
+    secRoot.innerHTML = "";
+    state.sections.forEach(function (sec) {
+      var b = document.createElement("button");
+      b.className = "nav-btn" + (state.activeSection === sec.id ? " active" : "");
+      b.textContent = sec.glyph + "  " + sec.label;
+      b.onclick = function () {
+        state.activeSection = sec.id;
+        sendCommand({ type: "SELECT_SECTION", section: sec.id });
+        renderUi();
+      };
+      secRoot.appendChild(b);
+    });
+
+    var shelfRoot = document.getElementById("wingShelf");
+    shelfRoot.innerHTML = "";
+    state.games.forEach(function (g) {
+      var r = document.createElement("button");
+      r.className = "game-row" + (state.selectedGameId === g.id ? " active" : "");
+      r.textContent = (g.favorite ? "★ " : "· ") + g.title;
+      r.onclick = function () {
+        focusGame(g.id);
+      };
+      shelfRoot.appendChild(r);
+    });
+
+    var carRoot = document.getElementById("quickCarousel");
+    carRoot.innerHTML = "";
+    state.games.forEach(function (g) {
+      var c = document.createElement("button");
+      c.className = "carousel-item" + (state.selectedGameId === g.id ? " active" : "");
+      c.innerHTML = "<span style='font-weight:700'>" + escapeHtml(g.title) + "</span>" +
+                    "<span style='font-size:10px;color:#7f8ca6'>" + escapeHtml(g.engine) + "</span>";
+      c.onclick = function () { focusGame(g.id); };
+      carRoot.appendChild(c);
+    });
+
+    var g = currentGame();
+    if (g) {
+      document.getElementById("heroKicker").textContent =
+        (state.isDemoData ? "DEMO DATA · " : "") + state.activeSection + " · " + g.status.toUpperCase();
+      document.getElementById("heroTitle").textContent = g.title;
+      document.getElementById("heroMeta").textContent = g.engine + "  ·  " + g.playtime;
+      document.getElementById("btnFav").textContent = g.favorite ? "★ FAVORITED" : "☆ FAVORITE";
+      document.getElementById("focusContext").textContent =
+        "FOCUS · " + g.title.toUpperCase() + "  (" + state.activeSection + ")";
+    }
+
+    document.getElementById("collectionsModule").innerHTML =
+      "<div style='color:#e6b84d;font-weight:700;letter-spacing:0.12em;margin-bottom:4px'>COLLECTIONS</div>" +
+      "<div class='module-row'><span>Collections</span><span>" + state.collectionsCount + "</span></div>" +
+      "<div class='module-row'><span>Favorites</span><span>" + state.favoritesCount + "</span></div>";
+
+    var bHtml = "<div style='color:#e6b84d;font-weight:700;letter-spacing:0.12em;margin-bottom:4px'>BACKENDS</div>";
+    (state.backends || []).forEach(function (b) {
+      bHtml += "<div class='module-row'><span>" + escapeHtml(b.name) + "</span><span>" + escapeHtml(b.status) + "</span></div>";
+    });
+    document.getElementById("backendsModule").innerHTML = bHtml;
+
+    var t = state.telemetry || {};
+    document.getElementById("telemetryModule").innerHTML =
+      "<div style='color:#e6b84d;font-weight:700;letter-spacing:0.12em;margin-bottom:4px'>SYSTEM TELEMETRY</div>" +
+      "<div class='module-row'><span>Graphics</span><span>" + escapeHtml(t.gles || "—") + "</span></div>" +
+      "<div class='module-row'><span>CPU Cores</span><span>" + (t.cpuCores || 0) + "</span></div>" +
+      "<div class='module-row'><span>RAM</span><span>" + escapeHtml(t.ramSummary || "—") + "</span></div>" +
+      "<div class='ram-track'><div class='ram-fill' style='width:" + (t.ramUsedPercent || 0) + "%'></div></div>";
+  }
+
+  function escapeHtml(str) {
+    return String(str).replace(/[&<>"']/g, function (c) {
+      return ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", "\"": "&quot;", "'": "&#39;" })[c];
+    });
+  }
+
+  function focusGame(id) {
+    if (state.selectedGameId === id) return;
+    state.selectedGameId = id;
+    var idx = state.games.findIndex(function (x) { return x.id === id; });
+    targetYaw = ((idx - (state.games.length - 1) * 0.5) * 0.14);
+    sendCommand({ type: "FOCUS_GAME", gameId: id });
+    renderUi();
+  }
+
+  function shiftGame(delta) {
+    if (!state.games.length) return;
+    var idx = state.games.findIndex(function (x) { return x.id === state.selectedGameId; });
+    var next = (idx + delta + state.games.length) % state.games.length;
+    focusGame(state.games[next].id);
+  }
+
+  function shiftSection(delta) {
+    if (!state.sections.length) return;
+    var idx = state.sections.findIndex(function (x) { return x.id === state.activeSection; });
+    var next = (idx + delta + state.sections.length) % state.sections.length;
+    state.activeSection = state.sections[next].id;
+    sendCommand({ type: "SELECT_SECTION", section: state.activeSection });
+    renderUi();
+  }
+
+  // Bind buttons
+  document.getElementById("btnPlay").onclick = function () {
+    var g = currentGame(); if (g) sendCommand({ type: "LAUNCH_GAME", gameId: g.id });
+  };
+  document.getElementById("btnInspect").onclick = function () {
+    var g = currentGame(); if (g) sendCommand({ type: "INSPECT_GAME", gameId: g.id });
+  };
+  document.getElementById("btnFav").onclick = function () {
+    var g = currentGame(); if (g) sendCommand({ type: "TOGGLE_FAVORITE", gameId: g.id });
+  };
+  document.getElementById("btnControlCenter").onclick = function () {
+    sendCommand({ type: "OPEN_CONTROL_CENTER" });
+  };
+  document.getElementById("btnExitPortal").onclick = function () {
+    sendCommand({ type: "EXIT_PORTAL" });
+  };
+  document.querySelectorAll("[data-toggle]").forEach(function (el) {
+    el.onclick = function () {
+      var target = document.getElementById(el.getAttribute("data-toggle"));
+      if (target) target.classList.toggle("collapsed");
+    };
+  });
+
+  // Procedural WebGL 3D cosmic command lounge background (starfield + horizon arc + perspective observatory ribs)
+  var canvas = document.getElementById("glCanvas");
+  var gl = null;
+  var paused = false;
+  var yaw = 0, targetYaw = 0, pointerX = 0, pointerY = 0;
+
+  try {
+    gl = canvas.getContext("webgl2", { antialias: true, alpha: false }) ||
+         canvas.getContext("webgl", { antialias: true, alpha: false });
+  } catch (_e) { gl = null; }
+
+  var glStatusEl = document.getElementById("glStatus");
+  if (!gl) {
+    glStatusEl.textContent = "Fallback 2D (WebGL unavailable)";
+    glStatusEl.style.color = "#eab308";
+  } else {
+    var isWebGL2 = typeof WebGL2RenderingContext !== "undefined" && gl instanceof WebGL2RenderingContext;
+    glStatusEl.textContent = (isWebGL2 ? "WebGL2 Active" : "WebGL1 Active");
+    glStatusEl.style.color = "#34d399";
+
+    var vsSrc = "attribute vec2 aPos; void main(){ gl_Position = vec4(aPos, 0.0, 1.0); }";
+    var fsSrc = [
+      "precision mediump float;",
+      "uniform vec2 uRes;",
+      "uniform float uTime;",
+      "uniform vec2 uCam;",
+      "float hash(vec2 p){ return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }",
+      "void main(){",
+      "  vec2 uv = gl_FragCoord.xy / uRes;",
+      "  vec2 p = (uv - 0.5) * vec2(uRes.x / max(uRes.y, 1.0), 1.0);",
+      "  p.x += uCam.x * 0.16; p.y += uCam.y * 0.06;",
+      "  vec3 col = mix(vec3(0.024,0.030,0.045), vec3(0.068,0.086,0.125), smoothstep(-0.6, 0.55, p.y));",
+      "  // Starfield visible through panoramic window",
+      "  vec2 sg = floor((p + vec2(uCam.x * 0.05, 0.0)) * 52.0);",
+      "  float rnd = hash(sg);",
+      "  if (rnd > 0.986 && p.y > -0.18) {",
+      "    float tw = 0.65 + 0.35 * sin(uTime * 1.4 + rnd * 90.0);",
+      "    vec3 starCol = rnd > 0.994 ? vec3(0.96, 0.85, 0.58) : vec3(0.78, 0.84, 0.94);",
+      "    col += starCol * tw * 0.58;",
+      "  }",
+      "  // Celestial horizon glow + subtle gold rim arc",
+      "  float arcDist = abs(p.y + 0.12 + p.x * p.x * 0.34);",
+      "  col += vec3(0.90, 0.72, 0.30) * exp(-arcDist * 26.0) * 0.34;",
+      "  col += vec3(0.42, 0.49, 0.64) * exp(-arcDist * 6.5) * 0.16;",
+      "  // Symmetrical brushed-silver panoramic observatory ribs",
+      "  float ribL = abs(p.x + 0.58 + p.y * 0.16);",
+      "  float ribR = abs(p.x - 0.58 - p.y * 0.16);",
+      "  float ribs = smoothstep(0.012, 0.002, min(ribL, ribR));",
+      "  col = mix(col, vec3(0.56, 0.62, 0.72), ribs * 0.38);",
+      "  // Subtle vignette",
+      "  float vig = smoothstep(1.35, 0.35, length(p * vec2(0.82, 1.0)));",
+      "  col *= mix(0.42, 1.0, vig);",
+      "  gl_FragColor = vec4(col, 1.0);",
+      "}"
+    ].join("\n");
+
+    function compile(type, src) {
+      var s = gl.createShader(type);
+      gl.shaderSource(s, src);
+      gl.compileShader(s);
+      return gl.getShaderParameter(s, gl.COMPILE_STATUS) ? s : null;
+    }
+    var vs = compile(gl.VERTEX_SHADER, vsSrc);
+    var fs = compile(gl.FRAGMENT_SHADER, fsSrc);
+    if (vs && fs) {
+      var prog = gl.createProgram();
+      gl.attachShader(prog, vs); gl.attachShader(prog, fs);
+      gl.linkProgram(prog);
+      if (gl.getProgramParameter(prog, gl.LINK_STATUS)) {
+        gl.useProgram(prog);
+        var buf = gl.createBuffer();
+        gl.bindBuffer(gl.ARRAY_BUFFER, buf);
+        gl.bufferData(gl.ARRAY_BUFFER, new Float32Array([-1,-1, 1,-1, -1,1, 1,1]), gl.STATIC_DRAW);
+        var aPos = gl.getAttribLocation(prog, "aPos");
+        gl.enableVertexAttribArray(aPos);
+        gl.vertexAttribPointer(aPos, 2, gl.FLOAT, false, 0, 0);
+        var uRes = gl.getUniformLocation(prog, "uRes");
+        var uTime = gl.getUniformLocation(prog, "uTime");
+        var uCam = gl.getUniformLocation(prog, "uCam");
+
+        var startMs = Date.now();
+        function resize() {
+          var dpr = Math.min(window.devicePixelRatio || 1, 1.75);
+          var w = Math.max(1, Math.floor(window.innerWidth * dpr));
+          var h = Math.max(1, Math.floor(window.innerHeight * dpr));
+          if (canvas.width !== w || canvas.height !== h) {
+            canvas.width = w; canvas.height = h;
+            gl.viewport(0, 0, w, h);
+          }
+        }
+        window.addEventListener("resize", resize);
+        window.addEventListener("pointermove", function (ev) {
+          pointerX = (ev.clientX / Math.max(1, window.innerWidth) - 0.5) * 0.45;
+          pointerY = (ev.clientY / Math.max(1, window.innerHeight) - 0.5) * 0.45;
+        });
+
+        function frame() {
+          if (!paused) {
+            resize();
+            yaw += (targetYaw - yaw) * 0.08;
+            gl.uniform2f(uRes, canvas.width, canvas.height);
+            gl.uniform1f(uTime, (Date.now() - startMs) * 0.001);
+            gl.uniform2f(uCam, yaw + pointerX, -pointerY);
+            gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
+          }
+          requestAnimationFrame(frame);
+        }
+        requestAnimationFrame(frame);
+      }
+    }
+  }
+
+  window.AeternumPortal3D = {
+    applyState: function (next) {
+      if (next && typeof next === "object") {
+        state = next;
+        renderUi();
+      }
+    },
+    setPaused: function (flag) {
+      paused = !!flag;
+    },
+    handleInput: function (token) {
+      switch (token) {
+        case "LEFT": shiftGame(-1); break;
+        case "RIGHT": shiftGame(1); break;
+        case "UP": shiftSection(-1); break;
+        case "DOWN": shiftSection(1); break;
+        case "PREV_SECTION": shiftSection(-1); break;
+        case "NEXT_SECTION": shiftSection(1); break;
+        case "CONFIRM": {
+          var g = currentGame(); if (g) sendCommand({ type: "LAUNCH_GAME", gameId: g.id }); break;
+        }
+        case "INSPECT": {
+          var gi = currentGame(); if (gi) sendCommand({ type: "INSPECT_GAME", gameId: gi.id }); break;
+        }
+        case "FAVORITE": {
+          var gf = currentGame(); if (gf) sendCommand({ type: "TOGGLE_FAVORITE", gameId: gf.id }); break;
+        }
+        case "CONTROL_CENTER": sendCommand({ type: "OPEN_CONTROL_CENTER" }); break;
+        case "BACK":
+          if (state.activeSection !== "HOME") {
+            state.activeSection = "HOME";
+            sendCommand({ type: "SELECT_SECTION", section: "HOME" });
+            renderUi();
+          } else {
+            sendCommand({ type: "EXIT_PORTAL" });
+          }
+          break;
+      }
+    }
+  };
+
+  loadInitialState();
+  renderUi();
+})();
+</script>
+</body>
+</html>

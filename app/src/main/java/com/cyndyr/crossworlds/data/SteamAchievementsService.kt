@@ -386,7 +386,7 @@ internal object SteamAchievementsService {
             connectTimeout = TIMEOUT_MS
             readTimeout = TIMEOUT_MS
             setRequestProperty("Accept", "application/json")
-            setRequestProperty("User-Agent", "Crossworlds-Android")
+            setRequestProperty("User-Agent", "Aeternum-Android")
         }
         return try {
             val code = conn.responseCode

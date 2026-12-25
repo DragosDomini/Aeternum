@@ -295,7 +295,7 @@ internal object BackupManager {
 
             // Validate manifest
             val manifestRaw = jsonPayloads[ENTRY_MANIFEST]
-                ?: return BackupOutcome.Failure("Not a valid Crossworlds backup file.")
+                ?: return BackupOutcome.Failure("Not a valid Aeternum backup file.")
             val manifest = JSONObject(manifestRaw)
             if (manifest.optString("format") != BACKUP_FORMAT) {
                 return BackupOutcome.Failure("Unrecognized backup format.")

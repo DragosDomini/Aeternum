@@ -797,7 +797,7 @@ internal class SettingsDialog(
         )
         apiBody.addView(
             TextView(context).apply {
-                text = "GitHub Repository Check (DragosDomini/Crossworlds)"
+                text = "GitHub Repository Check (DragosDomini/Aeternum)"
                 typeface = fonts.bodyBold
                 setTextSize(TypedValue.COMPLEX_UNIT_SP, 13f)
                 setTextColor(ink)
@@ -805,7 +805,7 @@ internal class SettingsDialog(
         )
         apiBody.addView(
             TextView(context).apply {
-                text = "Read-only reachability check for the public Crossworlds repository on GitHub (no token required)."
+                text = "Read-only reachability check for the public Aeternum repository on GitHub (no token required)."
                 typeface = fonts.bodyRegular
                 setTextSize(TypedValue.COMPLEX_UNIT_SP, 11.5f)
                 setTextColor(inkSecondary)
@@ -814,7 +814,7 @@ internal class SettingsDialog(
         )
 
         val ghCheckStatus = TextView(context).apply {
-            text = "Ready to check DragosDomini/Crossworlds on api.github.com."
+            text = "Ready to check DragosDomini/Aeternum on api.github.com."
             typeface = fonts.monoRegular
             setTextSize(TypedValue.COMPLEX_UNIT_SP, 11f)
             setTextColor(inkMuted)
@@ -822,7 +822,7 @@ internal class SettingsDialog(
             setPadding(10.dp(context), 8.dp(context), 10.dp(context), 8.dp(context))
         }
         val checkGhBtn = TextView(context).apply {
-            text = "Check Crossworlds Repository"
+            text = "Check Aeternum Repository"
             typeface = fonts.bodyBold
             setTextSize(TypedValue.COMPLEX_UNIT_SP, 12.5f)
             setTextColor(CrossworldsComponents.contrastTextOn(draft.accentColor))
@@ -837,7 +837,7 @@ internal class SettingsDialog(
         checkGhBtn.setOnClickListener {
             checkGhBtn.isEnabled = false
             checkGhBtn.text = "Checking Repository…"
-            ghCheckStatus.text = "Checking public repository DragosDomini/Crossworlds…"
+            ghCheckStatus.text = "Checking public repository DragosDomini/Aeternum…"
             ghCheckStatus.setTextColor(inkSecondary)
             val mainHandler = android.os.Handler(android.os.Looper.getMainLooper())
             Thread {
@@ -845,7 +845,7 @@ internal class SettingsDialog(
                 mainHandler.post {
                     if (dialog?.isShowing != true) return@post
                     checkGhBtn.isEnabled = true
-                    checkGhBtn.text = "Check Crossworlds Repository"
+                    checkGhBtn.text = "Check Aeternum Repository"
                     when (res) {
                         is GitHubCheckResult.Success -> {
                             val status = if (res.repoReachable) {
@@ -1469,7 +1469,7 @@ internal class SettingsDialog(
             addFolderRow("Backups", status.appBackupsDir)
 
             storageDetailsContainer.addView(TextView(context).apply {
-                text = "Game Archives/ and Backups/ are always kept separate. App backups route to Crossworlds Backups/Backups/."
+                text = "Game Archives/ and Backups/ are always kept separate. App backups route to Aeternum/Aeternum Backups/Backups/."
                 typeface = fonts.bodyRegular
                 setTextSize(TypedValue.COMPLEX_UNIT_SP, 11f)
                 setTextColor(inkMuted)
@@ -1478,10 +1478,11 @@ internal class SettingsDialog(
 
             if (status.legacyLocations.isNotEmpty()) {
                 val legacyLines = status.legacyLocations.joinToString("\n") {
-                    "• ${it.label}: ${it.fileCount} file(s) (${SaveManager.formatBytes(it.totalBytes)})"
+                    val sizeText = if (it.totalBytes > 0L) " (${SaveManager.formatBytes(it.totalBytes)})" else ""
+                    "• ${it.label}: ${it.fileCount} item(s)$sizeText"
                 }
                 storageDetailsContainer.addView(TextView(context).apply {
-                    text = "Existing app-private data (preserved untouched):\n$legacyLines"
+                    text = "Existing / legacy data (preserved untouched):\n$legacyLines"
                     typeface = fonts.monoRegular
                     setTextSize(TypedValue.COMPLEX_UNIT_SP, 10.5f)
                     setTextColor(inkSecondary)
@@ -1633,7 +1634,7 @@ internal class SettingsDialog(
             setOnClickListener {
                 val json = ctrlStore.exportProfileJson(ctrlStore.getActiveProfile())
                 val cb = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
-                cb.setPrimaryClip(ClipData.newPlainText("Crossworlds Controller Layout", json))
+                cb.setPrimaryClip(ClipData.newPlainText("Aeternum Controller Layout", json))
                 Toast.makeText(context, "Controller layout JSON copied.", Toast.LENGTH_SHORT).show()
             }
         }
@@ -1653,7 +1654,7 @@ internal class SettingsDialog(
                 val cb = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
                 val clip = cb.primaryClip?.getItemAt(0)?.coerceToText(context)?.toString().orEmpty()
                 val input = android.widget.EditText(context).apply {
-                    hint = "Paste Crossworlds controller JSON…"
+                    hint = "Paste Aeternum controller JSON…"
                     setText(clip)
                     minLines = 4
                     maxLines = 8
@@ -2363,7 +2364,7 @@ internal class SettingsDialog(
             setOnClickListener {
                 val report = ButterscotchRuntimeStatus.formatDiagnosticsText(context)
                 val cb = context.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
-                cb?.setPrimaryClip(ClipData.newPlainText("Crossworlds Diagnostics", report))
+                cb?.setPrimaryClip(ClipData.newPlainText("Aeternum Diagnostics", report))
                 Toast.makeText(context, "Diagnostics copied.", Toast.LENGTH_SHORT).show()
             }
         }

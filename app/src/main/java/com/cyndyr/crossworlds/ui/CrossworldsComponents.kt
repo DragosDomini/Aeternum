@@ -41,7 +41,9 @@ internal data class DeltaruneChapterOption(
     val label: String,
     val available: Boolean,
     val customFolderUri: String? = null,
-    val customFolderName: String? = null
+    val customFolderName: String? = null,
+    val statusLabel: String? = null,
+    val detailMessage: String? = null
 )
 
 internal object CrossworldsComponents {
@@ -480,7 +482,7 @@ internal object CrossworldsComponents {
             setPadding(12.dp(context), 0, 12.dp(context), 0)
             isClickable = true
             isFocusable = true
-            contentDescription = "Toggle Deltarune chapters 1 to 5 dropdown"
+            contentDescription = "Toggle Deltarune chapters dropdown"
             background = SurfaceStyle.ripple(context, Color.TRANSPARENT, pressedColor, Color.TRANSPARENT, radiusDp = 10f)
             setOnClickListener {
                 expanded = !expanded
@@ -490,7 +492,7 @@ internal object CrossworldsComponents {
         }
         headerRow.addView(
             TextView(context).apply {
-                text = "Chapters (1–5)"
+                text = "Chapters"
                 typeface = fonts.bodyBold
                 setTextSize(TypedValue.COMPLEX_UNIT_SP, 12.5f)
                 setTextColor(ink)
@@ -558,12 +560,23 @@ internal object CrossworldsComponents {
             if (!ch.customFolderName.isNullOrBlank()) {
                 textCol.addView(
                     TextView(context).apply {
-                        text = ch.customFolderName
+                        text = if (ch.available) ch.customFolderName else "${ch.customFolderName} · ${ch.statusLabel ?: "Unavailable"}"
                         typeface = fonts.bodyRegular
                         setTextSize(TypedValue.COMPLEX_UNIT_SP, 10.5f)
-                        setTextColor(emerald)
+                        setTextColor(if (ch.available) emerald else inkMuted)
                         maxLines = 1
                         ellipsize = TextUtils.TruncateAt.MIDDLE
+                    }
+                )
+            } else if (!ch.available && !ch.statusLabel.isNullOrBlank() && ch.statusLabel != "Not found") {
+                textCol.addView(
+                    TextView(context).apply {
+                        text = ch.statusLabel
+                        typeface = fonts.bodyRegular
+                        setTextSize(TypedValue.COMPLEX_UNIT_SP, 10.5f)
+                        setTextColor(inkMuted)
+                        maxLines = 1
+                        ellipsize = TextUtils.TruncateAt.END
                     }
                 )
             }

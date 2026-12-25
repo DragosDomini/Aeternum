@@ -14,7 +14,7 @@
 #include <chrono>
 #include "butterscotch/butterscotch.h"
 
-#define LOG_TAG "CrossworldsNative"
+#define LOG_TAG "AeternumNative"
 #define LOGI(...) __android_log_print(ANDROID_LOG_INFO, LOG_TAG, __VA_ARGS__)
 #define LOGW(...) __android_log_print(ANDROID_LOG_WARN, LOG_TAG, __VA_ARGS__)
 #define LOGE(...) __android_log_print(ANDROID_LOG_ERROR, LOG_TAG, __VA_ARGS__)
@@ -264,7 +264,7 @@ Java_com_cyndyr_crossworlds_MainActivity_nativeRuntimeVersion(
     JNIEnv* env,
     jobject /* thiz */
 ) {
-    const std::string version = "Crossworlds Native Runtime 0.1.0 (Butterscotch GameMaker WAD8-17 + EGL + GLESv2)";
+    const std::string version = "Aeternum Native Runtime 0.1.0 (Butterscotch GameMaker WAD8-17 + EGL + GLESv2)";
     return env->NewStringUTF(version.c_str());
 }
 

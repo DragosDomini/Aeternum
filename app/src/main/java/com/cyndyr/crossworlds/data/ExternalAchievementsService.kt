@@ -63,7 +63,7 @@ internal object ExternalAchievementsService {
                 readTimeout = TIMEOUT_MS
                 instanceFollowRedirects = false
                 setRequestProperty("Accept", "application/json")
-                setRequestProperty("User-Agent", "Crossworlds-Android")
+                setRequestProperty("User-Agent", "Aeternum-Android")
                 if (cleanKey.isNotEmpty()) {
                     setRequestProperty("Authorization", "Bearer $cleanKey")
                 }
