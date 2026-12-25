@@ -6,6 +6,7 @@ import android.content.Context
 import android.content.Intent
 import android.content.IntentFilter
 import android.content.pm.ActivityInfo
+import android.content.res.Configuration
 import android.graphics.Color
 import android.graphics.Typeface
 import android.graphics.drawable.GradientDrawable
@@ -542,10 +543,10 @@ class GameRuntimeActivity : ComponentActivity() {
         val surfaceView = GameRuntimeSurfaceView(
             context = this,
             onSurfaceReady = { surface -> controller.surfaceAvailable(surface) },
-            onSurfaceChanged = { _, width, height ->
+            onSurfaceChanged = { surface, width, height ->
                 surfaceWidth = width
                 surfaceHeight = height
-                controller.surfaceSizeChanged(width, height)
+                controller.surfaceSizeChanged(surface, width, height)
                 controller.applyWidescreen(
                     CheatsStore.resolveAspectRatio(effectiveWidescreenMode(), width, height)
                 )
@@ -691,6 +692,22 @@ class GameRuntimeActivity : ComponentActivity() {
             ProfileOrientation.LANDSCAPE -> ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
             ProfileOrientation.PORTRAIT -> ActivityInfo.SCREEN_ORIENTATION_SENSOR_PORTRAIT
         }
+    }
+
+    override fun onConfigurationChanged(newConfig: Configuration) {
+        super.onConfigurationChanged(newConfig)
+        val dm = resources.displayMetrics
+        val newW = dm.widthPixels
+        val newH = dm.heightPixels
+        surfaceWidth = newW
+        surfaceHeight = newH
+        renderController?.let { ctrl ->
+            ctrl.surfaceSizeChanged(null, newW, newH)
+            ctrl.applyWidescreen(
+                CheatsStore.resolveAspectRatio(effectiveWidescreenMode(), newW, newH)
+            )
+        }
+        virtualGamepad?.postInvalidate()
     }
 
     private fun currentSurfaceDimensions(): Pair<Int, Int> {
@@ -1047,31 +1064,46 @@ class GameRuntimeActivity : ComponentActivity() {
             val entries = buildSwitcherChapterEntries(discovered, activeChapterNumber)
             runOnUiThread {
                 if (isSwitchingChapter || isFinishing || isDestroyed) return@runOnUiThread
-                val labels = entries.map { ch ->
+                val labels = mutableListOf<String>()
+                val actions = mutableListOf<() -> Unit>()
+
+                val mainGameStatus = if (activeChapterNumber == null) "Current" else "Ready"
+                labels.add("Main Game / Root (data.win) — $mainGameStatus")
+                actions.add {
+                    if (activeChapterNumber == null) {
+                        Toast.makeText(this, "Already playing Main Game (data.win).", Toast.LENGTH_SHORT).show()
+                    } else {
+                        switchToChapter(null)
+                    }
+                }
+
+                entries.forEach { ch ->
                     val status = when {
                         ch.number == activeChapterNumber -> "Current"
                         else -> ch.state.statusLabel
                     }
-                    "Chapter ${ch.number} — $status"
-                }.toTypedArray()
-
-                AlertDialog.Builder(this)
-                    .setTitle("Switch Deltarune Chapter")
-                    .setItems(labels) { _, which ->
-                        val chosen = entries[which]
+                    labels.add("Chapter ${ch.number} — $status")
+                    actions.add {
                         when {
-                            chosen.number == activeChapterNumber -> {
-                                Toast.makeText(this, "Already playing Chapter ${chosen.number}.", Toast.LENGTH_SHORT).show()
+                            ch.number == activeChapterNumber -> {
+                                Toast.makeText(this, "Already playing Chapter ${ch.number}.", Toast.LENGTH_SHORT).show()
                             }
-                            !chosen.isReady -> {
+                            !ch.isReady -> {
                                 Toast.makeText(
                                     this,
-                                    chosen.detailMessage,
+                                    ch.detailMessage,
                                     Toast.LENGTH_LONG
                                 ).show()
                             }
-                            else -> switchToChapter(chosen.number)
+                            else -> switchToChapter(ch.number)
                         }
+                    }
+                }
+
+                AlertDialog.Builder(this)
+                    .setTitle("Switch Deltarune Chapter")
+                    .setItems(labels.toTypedArray()) { _, which ->
+                        actions[which].invoke()
                     }
                     .setNegativeButton("Cancel", null)
                     .show()
@@ -1079,7 +1111,7 @@ class GameRuntimeActivity : ComponentActivity() {
         }
     }
 
-    private fun switchToChapter(targetChapter: Int) {
+    private fun switchToChapter(targetChapter: Int?) {
         if (isSwitchingChapter || isFinishing || isDestroyed) return
         isSwitchingChapter = true
         isPausedByMenu = false
@@ -1095,15 +1127,15 @@ class GameRuntimeActivity : ComponentActivity() {
         val controllerToShutdown = renderController
         renderController = null
 
-        // Replace SurfaceView before shutdown so onSurfaceDestroyed never calls a quit HandlerThread.
-        showStagingProgressView("Saving and switching to Chapter $targetChapter…")
+        val loadingLabel = if (targetChapter != null) "Saving and switching to Chapter $targetChapter…" else "Saving and switching to Main Game (data.win)…"
+        showStagingProgressView(loadingLabel)
         controllerToShutdown?.shutdown()
 
         val uriSnapshot = gameUri
         val titleSnapshot = gameTitle
         val baseTitleSnapshot = baseGameTitle
         val engineKeySnapshot = currentEngine.storageKey
-        val customChapterUri = activeGameProfile.chapterFolderUris[targetChapter]?.takeIf { it.isNotBlank() }
+        val customChapterUri = targetChapter?.let { activeGameProfile.chapterFolderUris[it]?.takeIf { uri -> uri.isNotBlank() } }
 
         stagingExecutor.execute {
             var backupError: String? = null
@@ -1135,12 +1167,15 @@ class GameRuntimeActivity : ComponentActivity() {
                         Toast.LENGTH_LONG
                     ).show()
                 }
+                val nextTitle = if (targetChapter != null) "$baseTitleSnapshot — Chapter $targetChapter" else baseTitleSnapshot
                 val nextIntent = Intent(this@GameRuntimeActivity, GameRuntimeActivity::class.java).apply {
                     putExtra(EXTRA_GAME_URI, uriSnapshot)
-                    putExtra(EXTRA_GAME_TITLE, "$baseTitleSnapshot — Chapter $targetChapter")
+                    putExtra(EXTRA_GAME_TITLE, nextTitle)
                     putExtra(EXTRA_GAME_BASE_TITLE, baseTitleSnapshot)
                     putExtra(EXTRA_GAME_ENGINE, engineKeySnapshot)
-                    putExtra(EXTRA_GAME_CHAPTER_NUM, targetChapter)
+                    if (targetChapter != null) {
+                        putExtra(EXTRA_GAME_CHAPTER_NUM, targetChapter)
+                    }
                     putExtra(EXTRA_SKIP_INITIAL_BACKUP, true)
                     if (customChapterUri != null) {
                         putExtra(EXTRA_GAME_CHAPTER_URI, customChapterUri)

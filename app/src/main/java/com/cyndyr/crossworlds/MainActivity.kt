@@ -544,9 +544,9 @@ class MainActivity : ComponentActivity() {
                 buildDeltaruneChapterOptions(game, displayTitle)
             },
             onLaunchGame = { game, chapter ->
-                launchGame(game, chapterNumber = chapter)?.let { err ->
-                    Toast.makeText(this, err, Toast.LENGTH_LONG).show()
-                }
+                val err = launchGame(game, chapterNumber = chapter)
+                err?.let { Toast.makeText(this, it, Toast.LENGTH_LONG).show() }
+                err
             },
             onOpenStandardDetails = { game -> openGameDetails(game) },
             onOpenProfile = { game -> openGameProfile(game) },
@@ -869,7 +869,11 @@ class MainActivity : ComponentActivity() {
                 }
                 GameProfileStore.save(this, game.uri, profile.copy(chapterFolderUris = updatedMap))
                 deltaruneChaptersCache.remove(game.uri)
-                buildInterface(animateIn = false)
+                if (isPortalMode) {
+                    portalController?.refresh()
+                } else {
+                    buildInterface(animateIn = false)
+                }
                 Toast.makeText(
                     this,
                     "Chapter $chapterNumber linked to \"$folderName\" ($foundData).",
@@ -887,7 +891,11 @@ class MainActivity : ComponentActivity() {
         }
         GameProfileStore.save(this, game.uri, profile.copy(chapterFolderUris = updatedMap))
         deltaruneChaptersCache.remove(game.uri)
-        buildInterface(animateIn = false)
+        if (isPortalMode) {
+            portalController?.refresh()
+        } else {
+            buildInterface(animateIn = false)
+        }
         Toast.makeText(this, "Chapter $chapterNumber reset to auto-detect.", Toast.LENGTH_SHORT).show()
     }
 

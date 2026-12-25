@@ -172,8 +172,14 @@ internal class ButterscotchEGL {
     /**
      * Updates cached surface dimensions when Android resizes the existing SurfaceView
      * (e.g., orientation change or split-screen resize).
+     * Authoritative new dimensions take precedence over stale EGL query attributes.
      */
     fun updateSize(newWidth: Int, newHeight: Int) {
+        if (newWidth > 0 && newHeight > 0) {
+            width = newWidth
+            height = newHeight
+            return
+        }
         if (hasSurface && display != EGL14.EGL_NO_DISPLAY) {
             val w = IntArray(1)
             val h = IntArray(1)
@@ -182,13 +188,27 @@ internal class ButterscotchEGL {
             if (okW && okH && w[0] > 0 && h[0] > 0) {
                 width = w[0]
                 height = h[0]
-                return
             }
         }
+    }
+
+    /**
+     * Rebinds the EGL window surface on orientation or dimension change, ensuring the
+     * underlying native ANativeWindow buffer matches the current screen geometry
+     * without resetting the EGL context, shaders, or textures.
+     */
+    fun rebindWindow(androidSurface: Surface, newWidth: Int, newHeight: Int): Boolean {
+        if (!androidSurface.isValid) {
+            updateSize(newWidth, newHeight)
+            return false
+        }
+        unbindWindow()
+        val ok = bindWindow(androidSurface)
         if (newWidth > 0 && newHeight > 0) {
             width = newWidth
             height = newHeight
         }
+        return ok
     }
 
     /**

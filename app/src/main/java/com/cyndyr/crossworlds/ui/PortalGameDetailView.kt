@@ -43,7 +43,7 @@ internal object PortalGameDetailView {
         chapterOptions: List<DeltaruneChapterOption>?,
         isWide: Boolean,
         onPlaySound: () -> Unit,
-        onLaunchGame: (GameEntry, Int?) -> Unit,
+        onLaunchGame: (GameEntry, Int?) -> String?,
         onOpenStandardDetails: (GameEntry) -> Unit,
         onOpenProfile: (GameEntry) -> Unit,
         onOpenSaves: (GameEntry) -> Unit,
@@ -231,7 +231,10 @@ internal object PortalGameDetailView {
                 val playLabel = if (stats.launchCount > 0) "▶  CONTINUE" else "▶  PLAY NOW"
                 actionRow.addView(PortalUi.goldPrimaryButton(context, fonts, playLabel, anim) {
                     onPlaySound()
-                    onLaunchGame(game, null)
+                    val err = onLaunchGame(game, null)
+                    if (err != null) {
+                        Toast.makeText(context, err, Toast.LENGTH_LONG).show()
+                    }
                 }, LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, 48.dp(context)).apply {
                     marginEnd = 10.dp(context)
                 })
@@ -239,7 +242,10 @@ internal object PortalGameDetailView {
             GameLaunchActionKind.INSPECT_ONLY -> {
                 actionRow.addView(PortalUi.goldOutlineButton(context, fonts, "OPEN INSPECTOR", anim) {
                     onPlaySound()
-                    onLaunchGame(game, null)
+                    val err = onLaunchGame(game, null)
+                    if (err != null) {
+                        Toast.makeText(context, err, Toast.LENGTH_LONG).show()
+                    }
                 }, LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, 48.dp(context)).apply {
                     marginEnd = 10.dp(context)
                 })
@@ -322,7 +328,10 @@ internal object PortalGameDetailView {
                 val card = PortalUi.focusableCard(context, anim, radiusDp = 14f) {
                     onPlaySound()
                     if (ch.available) {
-                        onLaunchGame(game, ch.number)
+                        val err = onLaunchGame(game, ch.number)
+                        if (err != null) {
+                            Toast.makeText(context, err, Toast.LENGTH_LONG).show()
+                        }
                     } else {
                         onSelectChapterFolder(game, ch.number)
                     }

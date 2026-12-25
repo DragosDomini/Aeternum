@@ -52,7 +52,7 @@ internal class CrossworldsPortalController(
     private val gamesProvider: () -> List<GameEntry>,
     private val validationProvider: (String) -> GameValidationInfo?,
     private val chapterOptionsProvider: (GameEntry) -> List<DeltaruneChapterOption>? = { null },
-    private val onLaunchGame: (GameEntry, Int?) -> Unit,
+    private val onLaunchGame: (GameEntry, Int?) -> String?,
     private val onOpenStandardDetails: (GameEntry) -> Unit,
     private val onOpenProfile: (GameEntry) -> Unit,
     private val onOpenSaves: (GameEntry) -> Unit = {},

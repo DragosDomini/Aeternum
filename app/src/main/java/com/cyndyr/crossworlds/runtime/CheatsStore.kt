@@ -133,9 +133,11 @@ class CheatsStore(context: Context) {
                 WidescreenMode.RATIO_16_9 -> 16f / 9f
                 WidescreenMode.MATCH_SCREEN -> {
                     if (surfaceWidth > 0 && surfaceHeight > 0) {
-                        val w = maxOf(surfaceWidth, surfaceHeight).toFloat()
-                        val h = minOf(surfaceWidth, surfaceHeight).toFloat()
-                        w / h
+                        if (surfaceWidth >= surfaceHeight) {
+                            surfaceWidth.toFloat() / surfaceHeight.toFloat()
+                        } else {
+                            0f
+                        }
                     } else {
                         16f / 9f
                     }

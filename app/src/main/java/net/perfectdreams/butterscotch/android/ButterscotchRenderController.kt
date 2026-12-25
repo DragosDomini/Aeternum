@@ -187,13 +187,19 @@ internal class ButterscotchRenderController(
     /**
      * Propagates Android SurfaceView resize dimensions (orientation / multi-window)
      * to the EGL-owning thread so subsequent stepAndDraw calls receive current dimensions.
+     * When a valid surface is provided, it safely rebinds the EGL surface to match the new geometry.
      */
-    fun surfaceSizeChanged(width: Int, height: Int) {
+    fun surfaceSizeChanged(surface: Surface? = null, width: Int, height: Int) {
         if (closed) return
-        Log.d(TAG, "Surface size changed: ${width}x${height}")
+        Log.d(TAG, "Surface size changed: ${width}x${height}, surfaceValid=${surface?.isValid}")
         handler.post {
             if (closed) return@post
-            egl?.updateSize(width, height)
+            val currentEgl = egl ?: return@post
+            if (surface != null && surface.isValid) {
+                currentEgl.rebindWindow(surface, width, height)
+            } else {
+                currentEgl.updateSize(width, height)
+            }
         }
     }
 
