@@ -1345,6 +1345,7 @@ class GameRuntimeActivity : ComponentActivity() {
         val zoom = CheatsStore.formatZoom(cheatsStore.getCameraZoom())
         val hudLabel = if (effectiveShowHud()) "ON" else "OFF"
         val items = arrayOf(
+            "Stat & Save Editor…",
             "Room Warp…",
             "Game Speed ($spd)",
             "Widescreen Hack (${ws.label})",
@@ -1356,12 +1357,13 @@ class GameRuntimeActivity : ComponentActivity() {
             .setTitle("Cheats — $gameTitle")
             .setItems(items) { _, which ->
                 when (which) {
-                    0 -> showRoomWarpDialog()
-                    1 -> showGameSpeedDialog()
-                    2 -> showWidescreenDialog()
-                    3 -> showCameraZoomDialog()
-                    4 -> showHudConfigDialog()
-                    5 -> {
+                    0 -> showStatEditorDialog()
+                    1 -> showRoomWarpDialog()
+                    2 -> showGameSpeedDialog()
+                    3 -> showWidescreenDialog()
+                    4 -> showCameraZoomDialog()
+                    5 -> showHudConfigDialog()
+                    6 -> {
                         cheatsStore.resetGameplayModifiers()
                         if (activeGameProfile.widescreenOverride != ProfileWidescreen.GLOBAL) {
                             activeGameProfile = activeGameProfile.copy(widescreenOverride = ProfileWidescreen.GLOBAL)
@@ -1378,6 +1380,436 @@ class GameRuntimeActivity : ComponentActivity() {
             }
             .setNegativeButton("Close", null)
             .show()
+    }
+
+    private fun showStatEditorDialog() {
+        val saveDir = GameRuntimeStaging.saveDirForGame(applicationContext, gameUri)
+        val saveFiles = GameStatEditor.findSaveFiles(saveDir)
+        if (saveFiles.isEmpty()) {
+            AlertDialog.Builder(this)
+                .setTitle("Stat Editor — No Saves Yet")
+                .setMessage("No live save files (e.g. file0, filech1_0, *.ini) have been created in this session yet.\n\nPlay to a save point in-game or save once to generate save data, then return to edit stats.")
+                .setPositiveButton("OK", null)
+                .show()
+            return
+        }
+
+        var activeFile = saveFiles.firstOrNull { GameStatEditor.readCharacterStats(it) != null } ?: saveFiles.first()
+        var currentStats = GameStatEditor.readCharacterStats(activeFile)
+
+        val rootScroll = android.widget.ScrollView(this).apply {
+            isVerticalScrollBarEnabled = true
+        }
+        val content = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(16), dp(12), dp(16), dp(16))
+        }
+        rootScroll.addView(content)
+
+        val dialog = AlertDialog.Builder(this)
+            .setTitle("Stat & Save Editor — $gameTitle")
+            .setView(rootScroll)
+            .setNegativeButton("Close", null)
+            .create()
+
+        fun rebuildEditor() {
+            content.removeAllViews()
+
+            if (saveFiles.size > 1) {
+                content.addView(TextView(this).apply {
+                    text = "SELECT SAVE SLOT / FILE:"
+                    textSize = 11f
+                    typeface = Typeface.DEFAULT_BOLD
+                    setTextColor(Color.parseColor("#A78BFA"))
+                    setPadding(0, 0, 0, dp(6))
+                })
+                val slotScroll = android.widget.HorizontalScrollView(this).apply { isHorizontalScrollBarEnabled = false }
+                val slotRow = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
+                saveFiles.forEach { f ->
+                    val isSelected = f.absolutePath == activeFile.absolutePath
+                    val btn = TextView(this).apply {
+                        text = f.name
+                        textSize = 12f
+                        typeface = Typeface.DEFAULT_BOLD
+                        setTextColor(if (isSelected) Color.BLACK else Color.WHITE)
+                        background = GradientDrawable().apply {
+                            cornerRadius = dp(8).toFloat()
+                            setColor(if (isSelected) Color.parseColor("#E6B84D") else Color.parseColor("#252A36"))
+                            setStroke(dp(1), if (isSelected) Color.WHITE else Color.parseColor("#3B4354"))
+                        }
+                        setPadding(dp(12), dp(8), dp(12), dp(8))
+                        minHeight = dp(48)
+                        gravity = Gravity.CENTER
+                        isClickable = true
+                        isFocusable = true
+                        setOnClickListener {
+                            activeFile = f
+                            currentStats = GameStatEditor.readCharacterStats(f)
+                            rebuildEditor()
+                        }
+                    }
+                    slotRow.addView(btn, LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply {
+                        marginEnd = dp(8)
+                    })
+                }
+                slotScroll.addView(slotRow)
+                content.addView(slotScroll)
+                content.addView(View(this).apply {
+                    setBackgroundColor(Color.parseColor("#3B4354"))
+                }, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, dp(1)).apply {
+                    topMargin = dp(12)
+                    bottomMargin = dp(12)
+                })
+            }
+
+            val stats = currentStats
+            if (stats != null) {
+                val summary = TextView(this).apply {
+                    val gameLabel = if (stats.isDeltarune) "DELTARUNE" else if (stats.isUndertale) "UNDERTALE" else "STAT DATA"
+                    text = "$gameLabel · ${stats.name} (LV ${stats.lv})\nHP ${stats.currentHp}/${stats.maxHp} · AT ${stats.attack} · DF ${stats.defense} · Gold: ${stats.gold}"
+                    textSize = 13f
+                    typeface = Typeface.MONOSPACE
+                    setTextColor(Color.WHITE)
+                    background = GradientDrawable().apply {
+                        cornerRadius = dp(8).toFloat()
+                        setColor(Color.argb(160, 24, 28, 38))
+                        setStroke(dp(1), Color.parseColor("#E6B84D"))
+                    }
+                    setPadding(dp(12), dp(10), dp(12), dp(10))
+                }
+                content.addView(summary)
+
+                content.addView(TextView(this).apply {
+                    text = "QUICK CHEAT PRESETS:"
+                    textSize = 11f
+                    typeface = Typeface.DEFAULT_BOLD
+                    setTextColor(Color.parseColor("#E6B84D"))
+                    setPadding(0, dp(12), 0, dp(6))
+                })
+
+                val presetScroll = android.widget.HorizontalScrollView(this).apply { isHorizontalScrollBarEnabled = false }
+                val presetRow = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
+
+                fun addPresetChip(label: String, action: () -> Unit) {
+                    val chip = TextView(this).apply {
+                        text = label
+                        textSize = 12f
+                        typeface = Typeface.DEFAULT_BOLD
+                        setTextColor(Color.WHITE)
+                        background = GradientDrawable().apply {
+                            cornerRadius = dp(16).toFloat()
+                            setColor(Color.parseColor("#2A3142"))
+                            setStroke(dp(1), Color.parseColor("#E6B84D"))
+                        }
+                        setPadding(dp(12), dp(8), dp(12), dp(8))
+                        minHeight = dp(48)
+                        gravity = Gravity.CENTER
+                        isClickable = true
+                        isFocusable = true
+                        setOnClickListener {
+                            action()
+                            rebuildEditor()
+                        }
+                    }
+                    presetRow.addView(chip, LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply {
+                        marginEnd = dp(8)
+                    })
+                }
+
+                addPresetChip("✨ Max Gold (99999)") { stats.applyMaxGold(99999) }
+                addPresetChip("🛡️ God Mode (999 HP)") { stats.applyGodMode(999, 99) }
+                addPresetChip("⚡ Max LV (20)") { stats.applyMaxLevel(20) }
+                addPresetChip("💚 Full Heal") { stats.applyFullHeal() }
+                if (stats.isUndertale) {
+                    addPresetChip("🕊️ Pacifist Reset") { stats.applyPacifistReset() }
+                }
+                presetScroll.addView(presetRow)
+                content.addView(presetScroll)
+
+                content.addView(View(this).apply {
+                    setBackgroundColor(Color.parseColor("#3B4354"))
+                }, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, dp(1)).apply {
+                    topMargin = dp(12)
+                    bottomMargin = dp(10)
+                })
+
+                val nameRow = LinearLayout(this).apply {
+                    orientation = LinearLayout.HORIZONTAL
+                    gravity = Gravity.CENTER_VERTICAL
+                    setPadding(0, dp(4), 0, dp(4))
+                }
+                nameRow.addView(TextView(this).apply {
+                    text = "Player Name:"
+                    textSize = 13f
+                    setTextColor(Color.parseColor("#D1D5DB"))
+                }, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
+                val nameInput = EditText(this).apply {
+                    setText(stats.name)
+                    textSize = 13f
+                    setTextColor(Color.WHITE)
+                    setPadding(dp(8), dp(6), dp(8), dp(6))
+                    background = GradientDrawable().apply {
+                        cornerRadius = dp(6).toFloat()
+                        setColor(Color.parseColor("#1F2430"))
+                        setStroke(dp(1), Color.parseColor("#4B5563"))
+                    }
+                }
+                nameRow.addView(nameInput, LinearLayout.LayoutParams(dp(140), LinearLayout.LayoutParams.WRAP_CONTENT))
+                content.addView(nameRow)
+
+                fun addStepper(label: String, curVal: Int, deltaSmall: Int, onUpdate: (Int) -> Unit) {
+                    val row = LinearLayout(this).apply {
+                        orientation = LinearLayout.HORIZONTAL
+                        gravity = Gravity.CENTER_VERTICAL
+                        setPadding(0, dp(4), 0, dp(4))
+                    }
+                    row.addView(TextView(this).apply {
+                        text = label
+                        textSize = 13f
+                        setTextColor(Color.parseColor("#D1D5DB"))
+                    }, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
+
+                    val minusBtn = TextView(this).apply {
+                        text = "–$deltaSmall"
+                        textSize = 12f
+                        typeface = Typeface.DEFAULT_BOLD
+                        setTextColor(Color.WHITE)
+                        gravity = Gravity.CENTER
+                        minWidth = dp(48)
+                        minHeight = dp(48)
+                        isClickable = true
+                        isFocusable = true
+                        background = GradientDrawable().apply {
+                            cornerRadius = dp(6).toFloat()
+                            setColor(Color.parseColor("#2A3142"))
+                            setStroke(dp(1), Color.parseColor("#4B5563"))
+                        }
+                        setOnClickListener {
+                            val next = (curVal - deltaSmall).coerceAtLeast(0)
+                            onUpdate(next)
+                            rebuildEditor()
+                        }
+                    }
+                    row.addView(minusBtn)
+
+                    val valDisplay = EditText(this).apply {
+                        setText(curVal.toString())
+                        inputType = android.text.InputType.TYPE_CLASS_NUMBER
+                        textSize = 13f
+                        setTextColor(Color.WHITE)
+                        gravity = Gravity.CENTER
+                        setPadding(dp(6), dp(6), dp(6), dp(6))
+                        background = GradientDrawable().apply {
+                            cornerRadius = dp(6).toFloat()
+                            setColor(Color.parseColor("#1F2430"))
+                            setStroke(dp(1), Color.parseColor("#4B5563"))
+                        }
+                        addTextChangedListener(object : android.text.TextWatcher {
+                            override fun beforeTextChanged(s: CharSequence?, start: Int, count: Int, after: Int) {}
+                            override fun onTextChanged(s: CharSequence?, start: Int, before: Int, count: Int) {
+                                s?.toString()?.toIntOrNull()?.let { onUpdate(it) }
+                            }
+                            override fun afterTextChanged(s: android.text.Editable?) {}
+                        })
+                    }
+                    row.addView(valDisplay, LinearLayout.LayoutParams(dp(70), LinearLayout.LayoutParams.WRAP_CONTENT).apply {
+                        marginStart = dp(6)
+                        marginEnd = dp(6)
+                    })
+
+                    val plusBtn = TextView(this).apply {
+                        text = "+$deltaSmall"
+                        textSize = 12f
+                        typeface = Typeface.DEFAULT_BOLD
+                        setTextColor(Color.WHITE)
+                        gravity = Gravity.CENTER
+                        minWidth = dp(48)
+                        minHeight = dp(48)
+                        isClickable = true
+                        isFocusable = true
+                        background = GradientDrawable().apply {
+                            cornerRadius = dp(6).toFloat()
+                            setColor(Color.parseColor("#2A3142"))
+                            setStroke(dp(1), Color.parseColor("#4B5563"))
+                        }
+                        setOnClickListener {
+                            val next = curVal + deltaSmall
+                            onUpdate(next)
+                            rebuildEditor()
+                        }
+                    }
+                    row.addView(plusBtn)
+                    content.addView(row)
+                }
+
+                addStepper("Level (LV):", stats.lv, 1) { stats.lv = it }
+                addStepper("Current HP:", stats.currentHp, 10) { stats.currentHp = it }
+                addStepper("Max HP:", stats.maxHp, 10) { stats.maxHp = it }
+                addStepper("Attack (AT):", stats.attack, 5) { stats.attack = it }
+                addStepper("Defense (DF):", stats.defense, 5) { stats.defense = it }
+                addStepper(if (stats.isDeltarune) "Dark Dollars (D$):" else "Gold (G):", stats.gold, 100) { stats.gold = it }
+                if (stats.isUndertale) {
+                    addStepper("EXP:", stats.exp, 100) { stats.exp = it }
+                    stats.kills?.let { k ->
+                        addStepper("Kill Count:", k, 1) { stats.kills = it }
+                    }
+                }
+                if (stats.isDeltarune) {
+                    stats.magic?.let { m ->
+                        addStepper("Magic (Mag):", m, 5) { stats.magic = it }
+                    }
+                }
+
+                val saveBtn = TextView(this).apply {
+                    text = "💾  SAVE & APPLY STATS"
+                    textSize = 13.5f
+                    typeface = Typeface.DEFAULT_BOLD
+                    setTextColor(Color.BLACK)
+                    gravity = Gravity.CENTER
+                    minHeight = dp(48)
+                    background = GradientDrawable().apply {
+                        cornerRadius = dp(10).toFloat()
+                        setColor(Color.parseColor("#E6B84D"))
+                    }
+                    isClickable = true
+                    isFocusable = true
+                    setOnClickListener {
+                        stats.name = nameInput.text.toString().trim().ifBlank { stats.name }
+                        stagingExecutor.execute {
+                            SaveManager.createBackup(
+                                applicationContext,
+                                gameUri,
+                                gameTitle,
+                                reason = "pre-stat-edit",
+                                isManual = false
+                            )
+                            val ok = GameStatEditor.writeCharacterStats(activeFile, stats)
+                            runOnUiThread {
+                                if (isFinishing || isDestroyed) return@runOnUiThread
+                                dialog.dismiss()
+                                if (ok) {
+                                    Toast.makeText(
+                                        this@GameRuntimeActivity,
+                                        "Stats saved to ${activeFile.name}! (Safety backup created).\nReload save or touch a checkpoint to update in-game.",
+                                        Toast.LENGTH_LONG
+                                    ).show()
+                                } else {
+                                    Toast.makeText(
+                                        this@GameRuntimeActivity,
+                                        "Failed to write stats to ${activeFile.name}.",
+                                        Toast.LENGTH_SHORT
+                                    ).show()
+                                }
+                            }
+                        }
+                    }
+                }
+                content.addView(saveBtn, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply {
+                    topMargin = dp(16)
+                })
+            } else {
+                val ini = GameStatEditor.readIni(activeFile)
+                if (ini.isNotEmpty()) {
+                    content.addView(TextView(this).apply {
+                        text = "INI CONFIGURATION: ${activeFile.name}"
+                        textSize = 12f
+                        typeface = Typeface.DEFAULT_BOLD
+                        setTextColor(Color.parseColor("#E6B84D"))
+                        setPadding(0, 0, 0, dp(8))
+                    })
+                    ini.forEach { (sec, entries) ->
+                        content.addView(TextView(this).apply {
+                            text = "[$sec]"
+                            textSize = 12f
+                            typeface = Typeface.MONOSPACE
+                            setTextColor(Color.parseColor("#A78BFA"))
+                            setPadding(0, dp(6), 0, dp(2))
+                        })
+                        entries.forEach { (k, v) ->
+                            val kvRow = LinearLayout(this).apply {
+                                orientation = LinearLayout.HORIZONTAL
+                                gravity = Gravity.CENTER_VERTICAL
+                                setPadding(0, dp(2), 0, dp(2))
+                            }
+                            kvRow.addView(TextView(this).apply {
+                                text = "$k="
+                                textSize = 11.5f
+                                typeface = Typeface.MONOSPACE
+                                setTextColor(Color.parseColor("#D1D5DB"))
+                            }, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
+                            val ed = EditText(this).apply {
+                                setText(v)
+                                textSize = 11.5f
+                                typeface = Typeface.MONOSPACE
+                                setTextColor(Color.WHITE)
+                                setPadding(dp(6), dp(4), dp(6), dp(4))
+                                background = GradientDrawable().apply {
+                                    cornerRadius = dp(4).toFloat()
+                                    setColor(Color.parseColor("#1F2430"))
+                                    setStroke(dp(1), Color.parseColor("#4B5563"))
+                                }
+                                addTextChangedListener(object : android.text.TextWatcher {
+                                    override fun beforeTextChanged(s: CharSequence?, start: Int, count: Int, after: Int) {}
+                                    override fun onTextChanged(s: CharSequence?, start: Int, before: Int, count: Int) {
+                                        s?.toString()?.let { entries[k] = it }
+                                    }
+                                    override fun afterTextChanged(s: android.text.Editable?) {}
+                                })
+                            }
+                            kvRow.addView(ed, LinearLayout.LayoutParams(dp(110), LinearLayout.LayoutParams.WRAP_CONTENT))
+                            content.addView(kvRow)
+                        }
+                    }
+                    val saveIniBtn = TextView(this).apply {
+                        text = "💾  SAVE INI CHANGES"
+                        textSize = 13f
+                        typeface = Typeface.DEFAULT_BOLD
+                        setTextColor(Color.BLACK)
+                        gravity = Gravity.CENTER
+                        minHeight = dp(48)
+                        background = GradientDrawable().apply {
+                            cornerRadius = dp(8).toFloat()
+                            setColor(Color.parseColor("#E6B84D"))
+                        }
+                        isClickable = true
+                        isFocusable = true
+                        setOnClickListener {
+                            stagingExecutor.execute {
+                                SaveManager.createBackup(
+                                    applicationContext,
+                                    gameUri,
+                                    gameTitle,
+                                    reason = "pre-ini-edit",
+                                    isManual = false
+                                )
+                                val ok = GameStatEditor.writeIni(activeFile, ini)
+                                runOnUiThread {
+                                    if (isFinishing || isDestroyed) return@runOnUiThread
+                                    dialog.dismiss()
+                                    Toast.makeText(
+                                        this@GameRuntimeActivity,
+                                        if (ok) "INI changes saved to ${activeFile.name}!" else "Failed to write INI.",
+                                        Toast.LENGTH_SHORT
+                                    ).show()
+                                }
+                            }
+                        }
+                    }
+                    content.addView(saveIniBtn, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply {
+                        topMargin = dp(14)
+                    })
+                } else {
+                    content.addView(TextView(this).apply {
+                        text = "Selected file ${activeFile.name} is binary or unformatted."
+                        textSize = 12f
+                        setTextColor(Color.parseColor("#9CA3AF"))
+                    })
+                }
+            }
+        }
+
+        rebuildEditor()
+        dialog.show()
     }
 
     private fun showRoomWarpDialog() {

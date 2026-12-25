@@ -510,14 +510,14 @@ internal class CrossworldsPortalController(
         val bar = LinearLayout(context).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
-            setBackgroundColor(Color.argb(232, 10, 13, 19))
+            setBackgroundColor(Color.argb(236, 8, 10, 16))
             setPadding(14.dp(context), 8.dp(context), 14.dp(context), 8.dp(context))
         }
         val brandCol = LinearLayout(context).apply { orientation = LinearLayout.VERTICAL }
         brandCol.addView(TextView(context).apply {
             text = "AETERNUM"
             typeface = fonts.orbitronBold
-            setTextSize(TypedValue.COMPLEX_UNIT_SP, 11.5f)
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f)
             setTextColor(PortalPalette.inkWhite)
             letterSpacing = 0.08f
         })
@@ -530,9 +530,19 @@ internal class CrossworldsPortalController(
         })
         bar.addView(brandCol, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
 
+        val clockView = TextView(context).apply {
+            val timeFmt = SimpleDateFormat("h:mm a", Locale.getDefault())
+            text = timeFmt.format(Date())
+            typeface = fonts.monoRegular
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 11f)
+            setTextColor(PortalPalette.inkSilver)
+            setPadding(0, 0, 10.dp(context), 0)
+        }
+        bar.addView(clockView)
+
         val badge = TextView(context).apply {
             val name = connectedGamepadName
-            text = if (name != null) "● Pad" else "○ Touch"
+            text = if (name != null) "🎮 $name" else "📱 Touch"
             typeface = fonts.monoRegular
             setTextSize(TypedValue.COMPLEX_UNIT_SP, 10.5f)
             setTextColor(if (name != null) PortalPalette.okEmerald else PortalPalette.inkSilver)
@@ -541,7 +551,7 @@ internal class CrossworldsPortalController(
         controllerBadge = badge
         bar.addView(badge)
 
-        bar.addView(PortalUi.silverPillButton(context, fonts, "◈ Menu", anim) {
+        bar.addView(PortalUi.silverPillButton(context, fonts, "◈ Control Center", anim) {
             playNavSound()
             openControlCenter()
         }, LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, 48.dp(context)).apply {
@@ -1709,18 +1719,35 @@ internal class CrossworldsPortalController(
         val hasChapters = chapterOptionsProvider(game)?.any { it.available } == true
         val launchKind = PortalUi.resolveLaunchAction(context, game, validation, profile, hasChapters)
 
-        val card = PortalUi.focusableCard(context, anim, radiusDp = 16f, onFocusChanged = { hasFocus ->
-            if (hasFocus) {
+        val isCardSelected = isSelected || game.uri == selectedGameUri
+        val card = PortalUi.focusableCard(
+            context = context,
+            anim = anim,
+            radiusDp = 16f,
+            onFocusChanged = { hasFocus ->
+                if (hasFocus && selectedGameUri != game.uri) {
+                    selectedGameUri = game.uri
+                    portalStore.saveSettings(portalStore.loadSettings().copy(lastSelectedGameUri = game.uri))
+                    playNavSound()
+                    renderActiveContent(animate = false)
+                }
+            }
+        ) {
+            if (selectedGameUri != game.uri) {
                 selectedGameUri = game.uri
                 portalStore.saveSettings(portalStore.loadSettings().copy(lastSelectedGameUri = game.uri))
+                playNavSound()
+                renderActiveContent(animate = false)
+            } else {
+                playNavSound()
+                openGameHub(game)
             }
-        }) {
-            selectedGameUri = game.uri
-            portalStore.saveSettings(portalStore.loadSettings().copy(lastSelectedGameUri = game.uri))
-            playNavSound()
-            openGameHub(game)
         }.apply {
             clipToOutline = true
+            if (isCardSelected) {
+                background = SurfaceStyle.rounded(context, PortalPalette.surfaceCard, PortalPalette.gold, 2f, radiusDp = 16f)
+                elevation = 6f.dpF(context)
+            }
             setOnLongClickListener {
                 playNavSound()
                 showGameQuickActions(game)
