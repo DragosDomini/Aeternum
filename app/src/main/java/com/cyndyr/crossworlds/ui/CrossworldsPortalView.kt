@@ -1720,10 +1720,10 @@ internal class CrossworldsPortalController(
         val hasChapters = chapterOptionsProvider(game)?.any { it.available } == true
         val launchKind = PortalUi.resolveLaunchAction(context, game, validation, profile, hasChapters)
 
-        val isCardSelected = isSelected || game.uri == selectedGameUri
+        val isCardSelected = game.uri == selectedGameUri
         val card = PortalUi.focusableCard(
             context = context,
-            anim = anim,
+            animLevel = anim,
             radiusDp = 16f,
             onFocusChanged = { hasFocus ->
                 if (hasFocus && selectedGameUri != game.uri) {
