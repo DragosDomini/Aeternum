@@ -185,7 +185,12 @@ class GameRuntimeActivity : ComponentActivity() {
             ?: stripChapterSuffix(gameTitle)
         val engineKey = intent.getStringExtra(EXTRA_GAME_ENGINE) ?: GameEngine.GAMEMAKER.storageKey
         val engine = GameEngine.fromStorageKey(engineKey)
-        val targetChapter = intent.getIntExtra(EXTRA_GAME_CHAPTER_NUM, -1).takeIf { it > 0 }
+        val targetChapter = intent.getIntExtra(EXTRA_GAME_CHAPTER_NUM, -1).takeIf {
+    it > 0 && (
+        GameRuntimeStaging.isDeltaruneTitle(baseGameTitle) ||
+        GameRuntimeStaging.isDeltaruneTitle(gameTitle)
+    )
+        }
         activeChapterNumber = targetChapter
         val customChapterUri = intent.getStringExtra(EXTRA_GAME_CHAPTER_URI)?.takeIf { it.isNotBlank() }
         currentEngine = engine
@@ -1043,10 +1048,8 @@ class GameRuntimeActivity : ComponentActivity() {
     }
 
     private fun isDeltaruneGame(): Boolean {
-        return GameRuntimeStaging.isDeltaruneTitle(baseGameTitle) ||
-            GameRuntimeStaging.isDeltaruneTitle(gameTitle) ||
-            activeChapterNumber != null ||
-            activeGameProfile.chapterFolderUris.isNotEmpty()
+    return GameRuntimeStaging.isDeltaruneTitle(baseGameTitle) ||
+        GameRuntimeStaging.isDeltaruneTitle(gameTitle)
     }
 
     private fun showChapterSwitcherDialog() {
