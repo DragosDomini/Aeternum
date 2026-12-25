@@ -2074,9 +2074,7 @@ class MainActivity : ComponentActivity() {
                         append(GameStatsStore.formatDuration(stats.totalPlaytimeMs))
                     }
                 }.ifBlank { null }
-                val chapterOpts = if (resolvedEng == GameEngine.GAMEMAKER) {
-                    buildDeltaruneChapterOptions(game, displayGame.title)
-                } else null
+                val chapterOpts = null
                 body.addView(
                     CrossworldsComponents.gameEntryCard(
                         context = this,
