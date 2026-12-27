@@ -4,7 +4,7 @@
     <string name="logo_word_primary">AETE</string>
     <string name="logo_word_secondary">RNUM</string>
     <string name="logo_wordmark">AETERNUM</string>
-    <string name="logo_tagline">Advanced Exploration Through Evolving Realms.</string>
+    <string name="logo_tagline">Your Games. Your Worlds.</string>
     <string name="section_import_title">Add a game</string>
     <string name="section_import_subtitle">Pick a local PC game folder to add it to your library.</string>
     <string name="import_undertale_title">Undertale</string>
@@ -157,4 +157,11 @@
     <string name="status_verified_gm">GameMaker · Verified</string>
     <string name="status_needs_check">Needs folder check</string>
     <string name="toast_rescan_done">Re-scan complete.</string>
+    <string name="portal_banner_title">AETERNUM PORTAL</string>
+    <string name="portal_banner_unavailable">Unavailable</string>
+    <string name="portal_banner_toast">Coming 2027</string>
+    <string name="settings_section_app_icon">App icon</string>
+    <string name="settings_app_icon_help">Change the Aeternum icon on your home screen. Your launcher may take a few seconds to refresh.</string>
+    <string name="toast_app_icon_changed">App icon set to %1$s.</string>
+    <string name="toast_app_icon_failed">Could not update the app icon.</string>
 </resources>

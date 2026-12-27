@@ -703,8 +703,9 @@ internal object GameRuntimeStaging {
             for (entry in rootChildren) {
                 val lower = entry.lower
                 if (entry.isDir) {
-                    // Skip chapter*_windows folders when staging main game so root launches stay fast and isolated
-                    if (lower !in GM_SKIP_DIRS && parseDeltaruneChapterNumber(entry.name) == null) {
+                    // Stage chapter*_windows folders alongside the root launcher so Butterscotch can
+                    // handle Deltarune's built-in chapter selector and native game_change transitions in-app.
+                    if (lower !in GM_SKIP_DIRS) {
                         val subDir = File(stagedDir, entry.name).apply { mkdirs() }
                         val (c, s) = stageSubtree(context, treeUri, entry.id, subDir, engine, entry.name, onProgress)
                         copiedCount += c

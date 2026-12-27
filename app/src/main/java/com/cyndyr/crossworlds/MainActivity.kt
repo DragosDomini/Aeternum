@@ -14,10 +14,7 @@ import android.widget.LinearLayout
 import android.widget.ScrollView
 import android.widget.TextView
 import android.widget.Toast
-import android.content.pm.ActivityInfo
-import android.view.WindowInsetsController
 import androidx.activity.ComponentActivity
-import androidx.activity.OnBackPressedCallback
 import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.core.content.ContextCompat
@@ -78,12 +75,7 @@ import com.cyndyr.crossworlds.ui.dp
 import com.cyndyr.crossworlds.ui.dpF
 import com.cyndyr.crossworlds.runtime.BackendPackageManager
 import com.cyndyr.crossworlds.runtime.CrossworldsBackendManager
-import com.cyndyr.crossworlds.runtime.GameRuntimeInput
 import com.cyndyr.crossworlds.runtime.PackageInstallResult
-import com.cyndyr.crossworlds.ui.CrossworldsPortalController
-import com.cyndyr.crossworlds.ui.PortalPreferencesStore
-import android.view.KeyEvent
-import android.view.MotionEvent
 import java.util.concurrent.Executors
 
 private enum class LibrarySort(val key: String, val label: String) {
@@ -160,10 +152,6 @@ class MainActivity : ComponentActivity() {
     private lateinit var iconStore: IconStore
     private lateinit var apiKeyStore: ApiKeyStore
     private lateinit var appearanceStore: AppearanceStore
-    private lateinit var portalStore: PortalPreferencesStore
-    private var portalController: CrossworldsPortalController? = null
-    private var isPortalMode: Boolean = false
-    private lateinit var portalBackCallback: OnBackPressedCallback
     private lateinit var rootContent: LinearLayout
 
     private val ioExecutor = Executors.newFixedThreadPool(3)
@@ -299,7 +287,6 @@ class MainActivity : ComponentActivity() {
                     runOnUiThread {
                         if (isFinishing || isDestroyed) return@runOnUiThread
                         Toast.makeText(this, msg, Toast.LENGTH_LONG).show()
-                        portalController?.refresh()
                     }
                 }
             }
@@ -426,36 +413,14 @@ class MainActivity : ComponentActivity() {
         iconStore = IconStore(this)
         apiKeyStore = ApiKeyStore(this)
         appearanceStore = AppearanceStore(this)
-        portalStore = PortalPreferencesStore(this)
-        val initialPortalSettings = portalStore.loadSettings()
-        isPortalMode = if (savedInstanceState == null) {
-            initialPortalSettings.portalModeActive || initialPortalSettings.startInPortalMode
-        } else {
-            initialPortalSettings.portalModeActive
-        }
-        portalBackCallback = object : OnBackPressedCallback(isPortalMode) {
-            override fun handleOnBackPressed() {
-                if (isPortalMode) {
-                    portalController?.handleBackPressed() ?: exitPortalMode()
-                }
-            }
-        }
-        onBackPressedDispatcher.addCallback(this, portalBackCallback)
         isGridMode = preferences.getBoolean("library_grid_mode", false)
         librarySort = LibrarySort.fromKey(preferences.getString("library_sort", null))
         engineFilter = EngineFilter.fromKey(preferences.getString("library_engine_filter", null))
         statusFilter = StatusFilter.fromKey(preferences.getString("library_status_filter", null))
 
         loadLibrary()
-        if (isPortalMode) {
-            enterPortalMode(persist = false)
-        } else {
-            buildInterface(animateIn = savedInstanceState == null)
-        }
+        buildInterface(animateIn = savedInstanceState == null)
         inspectAllGames()
-        GameRuntimeInput.registerDeviceListener(this) { connected, names ->
-            runOnUiThread { portalController?.updateControllerState(connected, names) }
-        }
         ioExecutor.execute {
             CrossworldsBackendManager.initializeAll(applicationContext)
         }
@@ -477,10 +442,6 @@ class MainActivity : ComponentActivity() {
     override fun onResume() {
         super.onResume()
         refreshDeltaruneChaptersOnResume()
-        if (isPortalMode) {
-            applyPortalWindowPreferences()
-            portalController?.refresh()
-        }
     }
 
     private fun refreshDeltaruneChaptersOnResume() {
@@ -505,129 +466,15 @@ class MainActivity : ComponentActivity() {
                     if (isFinishing || isDestroyed) return@runOnUiThread
                     val prev = deltaruneChaptersCache.put(game.uri, discovered)
                     if (prev != discovered) {
-                        if (isPortalMode) portalController?.refresh() else buildInterface(animateIn = false)
+                        buildInterface(animateIn = false)
                     }
                 }
             }
         }
     }
 
-    override fun dispatchKeyEvent(event: KeyEvent): Boolean {
-        if (isPortalMode && portalController?.handleKeyEvent(event) == true) {
-            return true
-        }
-        return super.dispatchKeyEvent(event)
-    }
-
-    override fun dispatchGenericMotionEvent(event: MotionEvent): Boolean {
-        if (isPortalMode && portalController?.handleGenericMotionEvent(event) == true) {
-            return true
-        }
-        return super.dispatchGenericMotionEvent(event)
-    }
-
-    private fun enterPortalMode(persist: Boolean = true) {
-        isPortalMode = true
-        portalBackCallback.isEnabled = true
-        if (persist) {
-            portalStore.saveSettings(portalStore.loadSettings().copy(portalModeActive = true))
-        }
-        val ctrl = CrossworldsPortalController(
-            context = this,
-            fonts = fonts,
-            iconStore = iconStore,
-            portalStore = portalStore,
-            gamesProvider = { importedGames.toList() },
-            validationProvider = { uri -> validationCache[uri] },
-            chapterOptionsProvider = { game ->
-                val displayTitle = GameProfileStore.load(this, game.uri).customName.ifBlank { game.title }
-                buildDeltaruneChapterOptions(game, displayTitle)
-            },
-            onLaunchGame = { game, chapter ->
-                val err = launchGame(game, chapterNumber = chapter)
-                err?.let { Toast.makeText(this, it, Toast.LENGTH_LONG).show() }
-                err
-            },
-            onOpenStandardDetails = { game -> openGameDetails(game) },
-            onOpenProfile = { game -> openGameProfile(game) },
-            onOpenSaves = { game -> openSaveManager(game) },
-            onOpenAchievements = { game -> openAchievementsDialog(game) },
-            onOpenArtwork = { game -> openSteamGridDbForGame(game, SgdbAssetType.HERO) },
-            onRescanGame = { game -> inspectGameAsync(game, showRescanToast = true) },
-            onSelectChapterFolder = { game, ch -> pickDeltaruneChapterFolder(game, ch) },
-            onClearChapterFolder = { game, ch -> clearDeltaruneChapterFolder(game, ch) },
-            onImportGameRequested = { engine ->
-                val target = importTargets.lastOrNull { it.engine == engine } ?: importTargets.first()
-                chooseGame(target)
-            },
-            onImportManifestRequested = {
-                manifestImportLauncher.launch(arrayOf("application/json", "text/plain", "*/*"))
-            },
-            onOpenStandardSettings = { openSettingsDialog() },
-            onExitPortal = { exitPortalMode() },
-            onPortalSettingsChanged = { applyPortalWindowPreferences() }
-        )
-        portalController = ctrl
-        setContentView(ctrl.buildRootView())
-        applyPortalWindowPreferences()
-    }
-
-    private fun exitPortalMode() {
-        isPortalMode = false
-        portalBackCallback.isEnabled = false
-        portalController = null
-        portalStore.saveSettings(portalStore.loadSettings().copy(portalModeActive = false))
-        restoreStandardWindowPreferences()
-        buildInterface(animateIn = true)
-    }
-
-    @Suppress("DEPRECATION")
-    private fun applyPortalWindowPreferences() {
-        val ps = portalStore.loadSettings()
-        requestedOrientation = if (ps.landscapePreferred) {
-            ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
-        } else {
-            ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED
-        }
-        if (ps.fullscreen) {
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
-                window.insetsController?.let { controller ->
-                    controller.hide(WindowInsets.Type.statusBars() or WindowInsets.Type.navigationBars())
-                    controller.systemBarsBehavior = WindowInsetsController.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
-                }
-            } else {
-                window.decorView.systemUiVisibility =
-                    View.SYSTEM_UI_FLAG_IMMERSIVE_STICKY or
-                    View.SYSTEM_UI_FLAG_LAYOUT_STABLE or
-                    View.SYSTEM_UI_FLAG_LAYOUT_HIDE_NAVIGATION or
-                    View.SYSTEM_UI_FLAG_LAYOUT_FULLSCREEN or
-                    View.SYSTEM_UI_FLAG_HIDE_NAVIGATION or
-                    View.SYSTEM_UI_FLAG_FULLSCREEN
-            }
-        } else {
-            restoreSystemBarsOnly()
-        }
-    }
-
-    private fun restoreStandardWindowPreferences() {
-        requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED
-        restoreSystemBarsOnly()
-    }
-
-    @Suppress("DEPRECATION")
-    private fun restoreSystemBarsOnly() {
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
-            window.insetsController?.show(WindowInsets.Type.statusBars() or WindowInsets.Type.navigationBars())
-        } else {
-            window.decorView.systemUiVisibility =
-                View.SYSTEM_UI_FLAG_LAYOUT_STABLE or
-                View.SYSTEM_UI_FLAG_LAYOUT_FULLSCREEN or
-                View.SYSTEM_UI_FLAG_LAYOUT_HIDE_NAVIGATION
-        }
-    }
 
     override fun onDestroy() {
-        GameRuntimeInput.unregisterDeviceListener()
         ioExecutor.shutdownNow()
         super.onDestroy()
     }
@@ -869,11 +716,7 @@ class MainActivity : ComponentActivity() {
                 }
                 GameProfileStore.save(this, game.uri, profile.copy(chapterFolderUris = updatedMap))
                 deltaruneChaptersCache.remove(game.uri)
-                if (isPortalMode) {
-                    portalController?.refresh()
-                } else {
-                    buildInterface(animateIn = false)
-                }
+                buildInterface(animateIn = false)
                 Toast.makeText(
                     this,
                     "Chapter $chapterNumber linked to \"$folderName\" ($foundData).",
@@ -891,11 +734,7 @@ class MainActivity : ComponentActivity() {
         }
         GameProfileStore.save(this, game.uri, profile.copy(chapterFolderUris = updatedMap))
         deltaruneChaptersCache.remove(game.uri)
-        if (isPortalMode) {
-            portalController?.refresh()
-        } else {
-            buildInterface(animateIn = false)
-        }
+        buildInterface(animateIn = false)
         Toast.makeText(this, "Chapter $chapterNumber reset to auto-detect.", Toast.LENGTH_SHORT).show()
     }
 
@@ -938,7 +777,7 @@ class MainActivity : ComponentActivity() {
                     if (isFinishing || isDestroyed) return@runOnUiThread
                     val prev = deltaruneChaptersCache.put(game.uri, detectedMap)
                     if (prev != detectedMap && (prev != null || detectedMap.isNotEmpty())) {
-                        if (isPortalMode) portalController?.refresh() else buildInterface(animateIn = false)
+                        buildInterface(animateIn = false)
                     }
                 }
             }
@@ -1074,8 +913,6 @@ class MainActivity : ComponentActivity() {
     private fun openGameDetails(game: GameEntry) {
         val validation = validationCache[game.uri]
         val appearance = appearanceStore.load()
-        val displayTitle = GameProfileStore.load(this, game.uri).customName.ifBlank { game.title }
-        val chapterOpts = buildDeltaruneChapterOptions(game, displayTitle)
         GameDetailDialog(
             context = this,
             fonts = fonts,
@@ -1085,10 +922,10 @@ class MainActivity : ComponentActivity() {
             gridCoverPath = iconStore.getGameGrid(game.uri),
             validation = validation,
             accentColor = appearance.accentColor,
-            chapterOptions = chapterOpts,
-            onLaunchChapter = { ch -> launchGame(game, chapterNumber = ch) },
-            onSelectChapterFolder = { ch -> pickDeltaruneChapterFolder(game, ch) },
-            onClearChapterFolder = { ch -> clearDeltaruneChapterFolder(game, ch) },
+            chapterOptions = null,
+            onLaunchChapter = null,
+            onSelectChapterFolder = null,
+            onClearChapterFolder = null,
             onLaunch = { launchGame(game) },
             onOpenProfile = { openGameProfile(game) },
             onRescan = { inspectGameAsync(game, showRescanToast = true) },
@@ -1433,10 +1270,6 @@ class MainActivity : ComponentActivity() {
     }
 
     private fun buildInterface(animateIn: Boolean) {
-        if (isPortalMode) {
-            portalController?.refresh()
-            return
-        }
         val baseBgColor = ContextCompat.getColor(this, R.color.cw_bg)
         val inkMuted = ContextCompat.getColor(this, R.color.cw_ink_muted)
         val appearance = appearanceStore.load()
@@ -1533,41 +1366,41 @@ class MainActivity : ComponentActivity() {
         val cardGap = appearance.density.cardGapDp
         val sectionGap = appearance.density.sectionGapDp
 
-        // Seamless 1-tap switch into AETERNUM PORTAL (fullscreen, controller-first mode)
-        val goldAccent = Color.rgb(230, 184, 77)
+        // Placeholder card for upcoming separate Portal project
+        val mutedBorder = Color.rgb(66, 72, 86)
+        val mutedFill = Color.rgb(38, 42, 52)
+        val mutedText = Color.rgb(138, 146, 162)
         val portalBanner = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
             isClickable = true
             isFocusable = true
-            background = SurfaceStyle.ripple(this@MainActivity, Color.rgb(14, 17, 23), Color.rgb(34, 30, 18), goldAccent, radiusDp = 14f)
+            background = SurfaceStyle.ripple(this@MainActivity, Color.rgb(16, 19, 26), Color.rgb(28, 32, 42), mutedBorder, radiusDp = 14f)
             setPadding(14.dp(this@MainActivity), 10.dp(this@MainActivity), 14.dp(this@MainActivity), 10.dp(this@MainActivity))
-            setOnClickListener { enterPortalMode() }
-            addView(LinearLayout(this@MainActivity).apply {
-                orientation = LinearLayout.VERTICAL
-                addView(TextView(this@MainActivity).apply {
-                    text = "AETERNUM PORTAL"
-                    typeface = fonts.orbitronBold
-                    setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f)
-                    setTextColor(goldAccent)
-                    letterSpacing = 0.10f
-                })
-                addView(TextView(this@MainActivity).apply {
-                    text = "Fullscreen controller-first mode · Butterscotch & Libretro"
-                    typeface = fonts.bodyRegular
-                    setTextSize(TypedValue.COMPLEX_UNIT_SP, 11.5f)
-                    setTextColor(Color.rgb(182, 191, 206))
-                })
+            contentDescription = getString(R.string.portal_banner_title)
+            setOnClickListener {
+                Toast.makeText(this@MainActivity, getString(R.string.portal_banner_toast), Toast.LENGTH_SHORT).show()
+            }
+            addView(TextView(this@MainActivity).apply {
+                text = getString(R.string.portal_banner_title)
+                typeface = fonts.orbitronBold
+                setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f)
+                setTextColor(Color.rgb(186, 194, 210))
+                letterSpacing = 0.10f
             }, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
             addView(TextView(this@MainActivity).apply {
-                text = "ENTER →"
-                typeface = fonts.orbitronBold
-                setTextSize(TypedValue.COMPLEX_UNIT_SP, 11f)
-                setTextColor(Color.rgb(6, 7, 10))
+                text = getString(R.string.portal_banner_unavailable)
+                typeface = fonts.bodyBold
+                setTextSize(TypedValue.COMPLEX_UNIT_SP, 11.5f)
+                setTextColor(mutedText)
                 gravity = Gravity.CENTER
                 minHeight = 40.dp(this@MainActivity)
                 setPadding(12.dp(this@MainActivity), 0, 12.dp(this@MainActivity), 0)
-                background = SurfaceStyle.rounded(this@MainActivity, goldAccent, Color.TRANSPARENT, 0f, radiusDp = 9f)
+                background = SurfaceStyle.rounded(this@MainActivity, mutedFill, mutedBorder, 1f, radiusDp = 9f)
+                isEnabled = false
+                isClickable = false
+                isFocusable = false
+                alpha = 0.65f
             })
         }
         body.addView(portalBanner, LinearLayout.LayoutParams(
@@ -2088,14 +1921,10 @@ class MainActivity : ComponentActivity() {
                         validationSummary = summaryWithStats,
                         validationOk = validation?.status?.isVerified == true,
                         detectedEngine = resolvedEng,
-                        chapterOptions = chapterOpts,
-                        onLaunchChapter = { ch ->
-                            launchGame(game, chapterNumber = ch)?.let { err ->
-                                Toast.makeText(this, err, Toast.LENGTH_LONG).show()
-                            }
-                        },
-                        onSelectChapterFolder = { ch -> pickDeltaruneChapterFolder(game, ch) },
-                        onClearChapterFolder = { ch -> clearDeltaruneChapterFolder(game, ch) },
+                        chapterOptions = null,
+                        onLaunchChapter = null,
+                        onSelectChapterFolder = null,
+                        onClearChapterFolder = null,
                         onPlay = {
                             launchGame(game)?.let { err ->
                                 Toast.makeText(this, err, Toast.LENGTH_LONG).show()

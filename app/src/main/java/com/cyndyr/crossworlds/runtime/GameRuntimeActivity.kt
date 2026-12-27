@@ -968,10 +968,6 @@ class GameRuntimeActivity : ComponentActivity() {
                 if (isPausedByMenu) renderController?.pause() else renderController?.resume()
             }
         )
-        if (isDeltaruneGame()) {
-            val chLabel = activeChapterNumber?.let { "Switch Chapter (Ch $it)…" } ?: "Switch Chapter…"
-            actions.add(chLabel to { showChapterSwitcherDialog() })
-        }
         if (cheatsStore.isCheatsEnabled()) {
             actions.add("Cheats…" to { showCheatsMenu() })
         }
@@ -1556,6 +1552,16 @@ class GameRuntimeActivity : ComponentActivity() {
                         setColor(Color.parseColor("#1F2430"))
                         setStroke(dp(1), Color.parseColor("#4B5563"))
                     }
+                    addTextChangedListener(object : android.text.TextWatcher {
+                        override fun beforeTextChanged(s: CharSequence?, start: Int, count: Int, after: Int) {}
+                        override fun onTextChanged(s: CharSequence?, start: Int, before: Int, count: Int) {
+                            val trimmed = s?.toString()?.trim().orEmpty()
+                            if (trimmed.isNotEmpty()) {
+                                stats.name = trimmed
+                            }
+                        }
+                        override fun afterTextChanged(s: android.text.Editable?) {}
+                    })
                 }
                 nameRow.addView(nameInput, LinearLayout.LayoutParams(dp(140), LinearLayout.LayoutParams.WRAP_CONTENT))
                 content.addView(nameRow)

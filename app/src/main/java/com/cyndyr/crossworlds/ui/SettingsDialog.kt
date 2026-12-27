@@ -2,7 +2,9 @@ package com.cyndyr.crossworlds.ui
 
 import android.app.Dialog
 import android.content.Context
+import android.content.Intent
 import android.content.res.ColorStateList
+import android.net.Uri
 import android.graphics.Canvas
 import android.graphics.Color
 import android.graphics.Paint
@@ -613,6 +615,152 @@ internal class SettingsDialog(
         )
         scrollContent.addView(
             accentSectionController.card,
+            LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply {
+                topMargin = 10.dp(context)
+            }
+        )
+
+        // --- Dropdown 2b: App Icon (Discord-style switchable launcher icon) ---
+        var activeAppIcon = AppIconManager.getActiveOption(context)
+        val appIconSummary = TextView(context).apply {
+            text = activeAppIcon.label
+            typeface = fonts.bodyRegular
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 11.5f)
+            setTextColor(inkSecondary)
+            setPadding(0, 2.dp(context), 0, 0)
+        }
+        val appIconTrailingPreview = FrameLayout(context).apply {
+            clipToOutline = true
+            background = SurfaceStyle.rounded(context, surfaceRaised, border, 1f, radiusDp = 7f)
+        }
+        fun renderIconPreviewLayers(host: FrameLayout, option: AppIconManager.AppIconOption) {
+            host.removeAllViews()
+            host.addView(ImageView(context).apply {
+                setImageResource(option.previewBgRes)
+                scaleType = ImageView.ScaleType.CENTER_CROP
+                importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
+            }, FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT))
+            host.addView(ImageView(context).apply {
+                setImageResource(option.previewFgRes)
+                scaleType = if (option.isFullBleedImage) ImageView.ScaleType.CENTER_CROP else ImageView.ScaleType.FIT_CENTER
+                importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
+            }, FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT))
+        }
+        renderIconPreviewLayers(appIconTrailingPreview, activeAppIcon)
+
+        val appIconBody = LinearLayout(context).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(12.dp(context), 10.dp(context), 12.dp(context), 12.dp(context))
+        }
+        appIconBody.addView(TextView(context).apply {
+            text = context.getString(R.string.settings_app_icon_help)
+            typeface = fonts.bodyRegular
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f)
+            setTextColor(inkSecondary)
+            setPadding(0, 0, 0, 10.dp(context))
+        })
+
+        val tileHosts = mutableListOf<Pair<AppIconManager.AppIconOption, LinearLayout>>()
+        val tileLabels = mutableListOf<Pair<AppIconManager.AppIconOption, TextView>>()
+        fun refreshAppIconTiles() {
+            appIconSummary.text = activeAppIcon.label
+            renderIconPreviewLayers(appIconTrailingPreview, activeAppIcon)
+            tileHosts.forEach { (opt, tile) ->
+                val isSelected = opt.id == activeAppIcon.id
+                tile.background = SurfaceStyle.ripple(
+                    context,
+                    if (isSelected) surfaceRaised else bg,
+                    pressed,
+                    if (isSelected) opt.accentHex else border,
+                    radiusDp = 12f
+                )
+            }
+            tileLabels.forEach { (opt, lbl) ->
+                val isSelected = opt.id == activeAppIcon.id
+                lbl.text = if (isSelected) "✓ ${opt.label}" else opt.label
+                lbl.setTextColor(if (isSelected) opt.accentHex else inkSecondary)
+            }
+        }
+
+        AppIconManager.options.chunked(3).forEachIndexed { rowIdx, rowOptions ->
+            val row = LinearLayout(context).apply {
+                orientation = LinearLayout.HORIZONTAL
+            }
+            rowOptions.forEachIndexed { colIdx, option ->
+                val iconBox = FrameLayout(context).apply {
+                    clipToOutline = true
+                    background = SurfaceStyle.rounded(context, surfaceRaised, border, 1f, radiusDp = 14f)
+                }
+                renderIconPreviewLayers(iconBox, option)
+
+                val labelView = TextView(context).apply {
+                    typeface = fonts.bodyMedium
+                    setTextSize(TypedValue.COMPLEX_UNIT_SP, 11f)
+                    gravity = Gravity.CENTER
+                    maxLines = 1
+                    setPadding(2.dp(context), 6.dp(context), 2.dp(context), 0)
+                }
+                val tile = LinearLayout(context).apply {
+                    orientation = LinearLayout.VERTICAL
+                    gravity = Gravity.CENTER_HORIZONTAL
+                    isClickable = true
+                    isFocusable = true
+                    minimumHeight = 48.dp(context)
+                    setPadding(6.dp(context), 8.dp(context), 6.dp(context), 8.dp(context))
+                    contentDescription = "${option.label} app icon"
+                    addView(iconBox, LinearLayout.LayoutParams(48.dp(context), 48.dp(context)))
+                    addView(labelView, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT))
+                    setOnClickListener {
+                        if (option.id == activeAppIcon.id) return@setOnClickListener
+                        if (AppIconManager.applyOption(context, option)) {
+                            activeAppIcon = option
+                            refreshAppIconTiles()
+                            Toast.makeText(
+                                context,
+                                context.getString(R.string.toast_app_icon_changed, option.label),
+                                Toast.LENGTH_SHORT
+                            ).show()
+                        } else {
+                            Toast.makeText(
+                                context,
+                                context.getString(R.string.toast_app_icon_failed),
+                                Toast.LENGTH_SHORT
+                            ).show()
+                        }
+                    }
+                }
+                tileHosts.add(option to tile)
+                tileLabels.add(option to labelView)
+                row.addView(
+                    tile,
+                    LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f).apply {
+                        if (colIdx > 0) marginStart = 6.dp(context)
+                    }
+                )
+            }
+            appIconBody.addView(
+                row,
+                LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply {
+                    if (rowIdx > 0) topMargin = 6.dp(context)
+                }
+            )
+        }
+        refreshAppIconTiles()
+
+        val appIconSectionController = createDropdownSection(
+            title = context.getString(R.string.settings_section_app_icon),
+            summaryView = appIconSummary,
+            trailingSwatch = appIconTrailingPreview,
+            bodyContent = appIconBody,
+            bgColor = bg,
+            borderColor = border,
+            rippleColor = pressed,
+            inkColor = ink,
+            chevronColor = inkSecondary,
+            initiallyExpanded = false
+        )
+        scrollContent.addView(
+            appIconSectionController.card,
             LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply {
                 topMargin = 10.dp(context)
             }
@@ -2583,8 +2731,20 @@ internal class SettingsDialog(
             typeface = fonts.bodyBold
             setTextSize(TypedValue.COMPLEX_UNIT_SP, 12.5f)
             gravity = Gravity.CENTER
-            setPadding(12.dp(context), 14.dp(context), 12.dp(context), 8.dp(context))
-            contentDescription = "CyndyrAeternum was here."
+            minHeight = 48.dp(context)
+            setPadding(16.dp(context), 12.dp(context), 16.dp(context), 12.dp(context))
+            isClickable = true
+            isFocusable = true
+            background = SurfaceStyle.ripple(context, Color.TRANSPARENT, pressed, Color.TRANSPARENT, radiusDp = 10f)
+            contentDescription = "CyndyrAeternum was here. Tap to open socials."
+            setOnClickListener {
+                try {
+                    val intent = Intent(Intent.ACTION_VIEW, Uri.parse("https://guns.lol/Cyndyraeternum"))
+                    context.startActivity(intent)
+                } catch (_: Exception) {
+                    Toast.makeText(context, "https://guns.lol/Cyndyraeternum", Toast.LENGTH_SHORT).show()
+                }
+            }
         }
         val gradientMatrix = android.graphics.Matrix()
         var signatureAnimator: android.animation.ValueAnimator? = null

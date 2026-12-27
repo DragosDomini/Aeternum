@@ -7,7 +7,7 @@ import android.os.Build
 
 /**
  * Shared device hardware, ABI, OpenGL ES, Vulkan, and memory capability probe
- * used by Crossworlds Portal and the in-game Runtime & Performance diagnostics.
+ * used by the in-game Runtime & Performance diagnostics.
  */
 internal data class DeviceGraphicsCapabilities(
     val supportedAbis: List<String>,
