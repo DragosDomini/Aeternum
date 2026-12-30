@@ -82,16 +82,66 @@ internal object CrossworldsHeroBuilder {
         val isPortrait = context.resources.configuration.orientation == android.content.res.Configuration.ORIENTATION_PORTRAIT
         val content = LinearLayout(context).apply {
             orientation = LinearLayout.VERTICAL
-            val topPad = if (heroBitmap != null) 44.dp(context) else 28.dp(context)
+            val topPad = if (heroBitmap != null) 36.dp(context) else 20.dp(context)
             val startPad = if (isPortrait) 16.dp(context) else 20.dp(context)
-            val endPad = if (isPortrait) 8.dp(context) else 12.dp(context)
-            setPadding(startPad, topPad, endPad, 20.dp(context))
+            val endPad = if (isPortrait) 14.dp(context) else 20.dp(context)
+            setPadding(startPad, topPad, endPad, 18.dp(context))
         }
 
-        // Row: Emblem + Orbitron wordmark + quiet artwork & settings buttons
-        val topRow = LinearLayout(context).apply {
+        // Top Console Status Telemetry Bar (Portal Parity)
+        val statusBar = LinearLayout(context).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
+            setPadding(2.dp(context), 0, 2.dp(context), 12.dp(context))
+        }
+        val statusPill = LinearLayout(context).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            background = SurfaceStyle.pill(context, Color.argb(32, 212, 175, 55), strokeColor = Color.argb(80, 212, 175, 55))
+            setPadding(10.dp(context), 3.dp(context), 10.dp(context), 3.dp(context))
+            addView(TextView(context).apply {
+                text = "◈ "
+                setTextColor(accentColor)
+                setTextSize(TypedValue.COMPLEX_UNIT_SP, 10f)
+            })
+            addView(TextView(context).apply {
+                text = "AETERNUM OS // CONSOLE"
+                typeface = fonts.orbitronBold
+                setTextSize(TypedValue.COMPLEX_UNIT_SP, 9.5f)
+                setTextColor(ink)
+                letterSpacing = 0.12f
+            })
+        }
+        statusBar.addView(statusPill, LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT))
+
+        statusBar.addView(View(context), LinearLayout.LayoutParams(0, 1, 1f))
+
+        val telemetryTag = TextView(context).apply {
+            text = "64-BIT RUNTIME"
+            typeface = fonts.monoRegular
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 9f)
+            setTextColor(inkSecondary)
+            letterSpacing = 0.08f
+            background = SurfaceStyle.rounded(context, Color.argb(40, 26, 26, 36), strokeColor = Color.argb(60, 42, 42, 56), radiusDp = 6f)
+            setPadding(7.dp(context), 3.dp(context), 7.dp(context), 3.dp(context))
+        }
+        statusBar.addView(telemetryTag)
+
+        content.addView(statusBar)
+
+        // Main Console Hero Card with Celestial Border
+        val heroCard = LinearLayout(context).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            background = SurfaceStyle.gradientCard(
+                context = context,
+                startColor = Color.argb(220, 17, 17, 26),
+                endColor = Color.argb(240, 10, 10, 16),
+                strokeColor = Color.argb(55, 212, 175, 55),
+                radiusDp = 18f
+            )
+            val cardPadH = if (isPortrait) 14.dp(context) else 18.dp(context)
+            setPadding(cardPadH, 14.dp(context), cardPadH, 14.dp(context))
         }
 
         val emblemTile = FrameLayout(context).apply {
@@ -100,10 +150,10 @@ internal object CrossworldsHeroBuilder {
             contentDescription = context.getString(R.string.cd_customize_hero_icon)
             background = SurfaceStyle.ripple(
                 context = context,
-                fillColor = surface,
+                fillColor = Color.rgb(22, 22, 34),
                 rippleColor = pressed,
                 strokeColor = accentColor,
-                radiusDp = 14f
+                radiusDp = 16f
             )
             clipToOutline = true
             setOnClickListener { onCustomizeHeroIcon() }
@@ -114,13 +164,13 @@ internal object CrossworldsHeroBuilder {
             heroIconSpec.applyTo(img, padPx = if (isPortrait) 9.dp(context) else 10.dp(context), accentColor = accentColor)
             addView(img, FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT))
         }
-        val emblemSize = if (isPortrait) 48.dp(context) else 52.dp(context)
-        topRow.addView(emblemTile, LinearLayout.LayoutParams(emblemSize, emblemSize))
+        val emblemSize = if (isPortrait) 52.dp(context) else 56.dp(context)
+        heroCard.addView(emblemTile, LinearLayout.LayoutParams(emblemSize, emblemSize))
 
         val titleCol = LinearLayout(context).apply {
             orientation = LinearLayout.VERTICAL
-            val titleStartPad = if (isPortrait) 10.dp(context) else 14.dp(context)
-            setPadding(titleStartPad, 0, 4.dp(context), 0)
+            val titleStartPad = if (isPortrait) 12.dp(context) else 16.dp(context)
+            setPadding(titleStartPad, 0, 6.dp(context), 0)
         }
 
         val p1 = context.getString(R.string.logo_word_primary)
@@ -134,10 +184,10 @@ internal object CrossworldsHeroBuilder {
         }
 
         titleCol.addView(
-            AutoFitWordmarkTextView(context, maxSp = 21f, minSp = 9f).apply {
+            AutoFitWordmarkTextView(context, maxSp = 22f, minSp = 10f).apply {
                 text = lockup
                 typeface = fonts.orbitronBold
-                letterSpacing = 0.03f
+                letterSpacing = 0.04f
                 maxLines = 1
                 includeFontPadding = true
                 ellipsize = null
@@ -149,23 +199,28 @@ internal object CrossworldsHeroBuilder {
         )
 
         titleCol.addView(TextView(context).apply {
-            text = context.getString(R.string.logo_tagline)
+            text = "Your Games. Your Worlds. Next-Gen Gaming."
             typeface = fonts.bodyRegular
-            setTextSize(TypedValue.COMPLEX_UNIT_SP, if (isPortrait) 12f else 13f)
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, if (isPortrait) 11.5f else 12.5f)
             setTextColor(inkSecondary)
-            maxLines = 2
+            maxLines = 1
             setPadding(0, 2.dp(context), 0, 0)
         })
 
-        topRow.addView(titleCol, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
+        heroCard.addView(titleCol, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
 
-        // Quiet 48dp artwork button for SteamGridDB hero/icon browsing
-        topRow.addView(
+        // Action Buttons with 48dp minimum touch targets
+        val actionsCol = LinearLayout(context).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+        }
+
+        actionsCol.addView(
             FrameLayout(context).apply {
                 isClickable = true
                 isFocusable = true
                 contentDescription = context.getString(R.string.cd_fetch_sgdb)
-                background = SurfaceStyle.circleRipple(context, pressed, Color.TRANSPARENT)
+                background = SurfaceStyle.circleRipple(context, pressed, Color.argb(40, 26, 26, 36))
                 setOnClickListener { onFetchHeroArtwork() }
                 addView(
                     ImageView(context).apply {
@@ -179,13 +234,12 @@ internal object CrossworldsHeroBuilder {
             LinearLayout.LayoutParams(48.dp(context), 48.dp(context))
         )
 
-        // Quiet 48dp settings button
-        topRow.addView(
+        actionsCol.addView(
             FrameLayout(context).apply {
                 isClickable = true
                 isFocusable = true
                 contentDescription = context.getString(R.string.cd_open_settings)
-                background = SurfaceStyle.circleRipple(context, pressed, Color.TRANSPARENT)
+                background = SurfaceStyle.circleRipple(context, pressed, Color.argb(40, 26, 26, 36))
                 setOnClickListener { onOpenSettings() }
                 addView(
                     ImageView(context).apply {
@@ -196,10 +250,11 @@ internal object CrossworldsHeroBuilder {
                     FrameLayout.LayoutParams(20.dp(context), 20.dp(context), Gravity.CENTER)
                 )
             },
-            LinearLayout.LayoutParams(48.dp(context), 48.dp(context))
+            LinearLayout.LayoutParams(48.dp(context), 48.dp(context)).apply { marginStart = 4.dp(context) }
         )
 
-        content.addView(topRow)
+        heroCard.addView(actionsCol)
+        content.addView(heroCard)
 
         wrapper.addView(
             content,

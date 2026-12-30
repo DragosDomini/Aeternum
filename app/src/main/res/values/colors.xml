@@ -1,20 +1,23 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <color name="cw_bg">#06070A</color>
-    <color name="cw_surface">#0E1117</color>
-    <color name="cw_surface_raised">#161B26</color>
-    <color name="cw_surface_pressed">#202736</color>
-    <color name="cw_border">#2A3245</color>
-    <color name="cw_border_strong">#3B4660</color>
-    <color name="cw_accent">#E6B84D</color>
-    <color name="cw_accent_bright">#F5D57C</color>
-    <color name="cw_accent_dim">#3A2F14</color>
-    <color name="cw_ink">#F4F6FA</color>
-    <color name="cw_ink_secondary">#B8C1D2</color>
-    <color name="cw_ink_muted">#788296</color>
+    <!-- Aeternum Portal Visual Parity Theme Tokens -->
+    <color name="cw_bg">#040407</color>
+    <color name="cw_surface">#11111A</color>
+    <color name="cw_surface_raised">#1A1A24</color>
+    <color name="cw_surface_pressed">#282838</color>
+    <color name="cw_border">#262636</color>
+    <color name="cw_border_strong">#38384E</color>
+    <color name="cw_accent">#D4AF37</color>
+    <color name="cw_accent_bright">#F5D77F</color>
+    <color name="cw_accent_dim">#2A230B</color>
+    <color name="cw_ink">#FFFFFF</color>
+    <color name="cw_ink_secondary">#B0B0C0</color>
+    <color name="cw_ink_muted">#7E8096</color>
     <color name="cw_amber">#EAB308</color>
     <color name="cw_amber_dim">#28220E</color>
-    <color name="cw_emerald">#34D399</color>
-    <color name="cw_emerald_dim">#10261F</color>
-    <color name="cw_danger">#F87171</color>
+    <color name="cw_emerald">#27AE60</color>
+    <color name="cw_emerald_dim">#0F2618</color>
+    <color name="cw_danger">#E74C3C</color>
+    <color name="cw_blue">#4A90E2</color>
+    <color name="cw_purple">#9B51E0</color>
 </resources>

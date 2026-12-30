@@ -274,6 +274,18 @@ class PcRuntimeMilestone1Test {
         )
         assertEquals(GameCompatibilityStatus.UNTESTED, incomplete.status)
 
+        // Wrong ABI or page size invalidates verification
+        val wrongPage = CompatibilityGate.assessGame(
+            device,
+            GameCompatibilityRequirements(
+                gameId = "steam:12345",
+                verifiedEvidence = validEvidence(pageSizeBytes = 16384L)
+            ),
+            installed.keys,
+            installed
+        )
+        assertEquals(GameCompatibilityStatus.UNTESTED, wrongPage.status)
+
         // Matching ABI, page size, game ID, versions, and complete checklist yields Verified
         val verified = CompatibilityGate.assessGame(
             device,
@@ -286,12 +298,18 @@ class PcRuntimeMilestone1Test {
 
     @Test
     fun runtimeManagerBlocksIncompatibleAndRecoversCleanly() {
+        PcRuntimeManager.resetStateForRecoveryTest()
+
         val blocked = PcRuntimeManager.initializeRuntime(
             context,
             capabilitiesOverride = baseCompatibleCaps(supportedAbis = listOf("armeabi-v7a"))
         )
         assertTrue(blocked is PcRuntimeOperationResult.Blocked)
         assertEquals(DeviceCompatibilityStatus.INCOMPATIBLE, (blocked as PcRuntimeOperationResult.Blocked).status)
+        assertEquals(
+            PcRuntimeState.BLOCKED_INCOMPATIBLE,
+            PcRuntimeManager.getRuntimeStatus(context, baseCompatibleCaps(supportedAbis = listOf("armeabi-v7a"))).state
+        )
 
         val unknownBlocked = PcRuntimeManager.initializeRuntime(
             context,
@@ -303,6 +321,7 @@ class PcRuntimeMilestone1Test {
             (unknownBlocked as PcRuntimeOperationResult.Blocked).status
         )
 
+        // Recovery on compatible device transitions cleanly back to NOT_READY_MISSING_COMPONENTS
         val initOk = PcRuntimeManager.initializeRuntime(context, capabilitiesOverride = baseCompatibleCaps())
         assertTrue(initOk is PcRuntimeOperationResult.Success)
         val snapshot = (initOk as PcRuntimeOperationResult.Success).value
@@ -523,8 +542,10 @@ class PcRuntimeMilestone1Test {
 
         // Tamper JSON so winePrefixPath points outside expected isolated prefix -> load rejects it
         val recFile = File(PcRuntimeDirectories.containersDir(context), "${record.containerId}.json")
-        val tamperedJson = recFile.readText().replace(record.winePrefixPath, savesDir.absolutePath)
-        recFile.writeText(tamperedJson)
+        val tamperedObj = org.json.JSONObject(recFile.readText()).apply {
+            put("winePrefixPath", savesDir.absolutePath)
+        }
+        recFile.writeText(tamperedObj.toString(2))
         assertNull(PcGameContainerStore.load(context, record.containerId))
 
         // Corrupted JSON -> load returns null cleanly without crashing
@@ -549,6 +570,14 @@ class PcRuntimeMilestone1Test {
         // Launch remains blocked/unavailable
         val launchRes = PcRuntimeManager.launchGame(context, recreated.value.containerId, baseCompatibleCaps())
         assertTrue(launchRes is PcRuntimeOperationResult.Unavailable)
+
+        // Gate bypass attempt on incompatible device must be blocked before anything else
+        val gateBlocked = PcRuntimeManager.launchGame(
+            context,
+            recreated.value.containerId,
+            baseCompatibleCaps(supportedAbis = listOf("armeabi-v7a"))
+        )
+        assertTrue(gateBlocked is PcRuntimeOperationResult.Blocked)
 
         // Safe delete leaves existing saves untouched
         assertTrue(PcGameContainerStore.deleteContainer(context, recreated.value.containerId))

@@ -65,19 +65,31 @@ internal object CrossworldsComponents {
         trailingView: View? = null
     ): View {
         val ink = ContextCompat.getColor(context, R.color.cw_ink)
-        val inkMuted = ContextCompat.getColor(context, R.color.cw_ink_muted)
+        val accent = ContextCompat.getColor(context, R.color.cw_accent)
 
         return LinearLayout(context).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
-            setPadding(2.dp(context), 4.dp(context), 2.dp(context), 10.dp(context))
+            setPadding(2.dp(context), 8.dp(context), 2.dp(context), 10.dp(context))
+
+            // Index tag // 01 in tracked Orbitron Bold
+            addView(
+                TextView(context).apply {
+                    text = "// $index  "
+                    typeface = fonts.orbitronBold
+                    setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f)
+                    setTextColor(accent)
+                    letterSpacing = 0.12f
+                }
+            )
 
             addView(
                 TextView(context).apply {
-                    text = title
-                    typeface = fonts.bodyBold
-                    setTextSize(TypedValue.COMPLEX_UNIT_SP, 15f)
+                    text = title.uppercase(java.util.Locale.US)
+                    typeface = fonts.orbitronBold
+                    setTextSize(TypedValue.COMPLEX_UNIT_SP, 13.5f)
                     setTextColor(ink)
+                    letterSpacing = 0.08f
                 },
                 LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
             )
@@ -86,10 +98,21 @@ internal object CrossworldsComponents {
                 addView(
                     TextView(context).apply {
                         text = trailingBadge.trimStart('0').ifEmpty { "0" }
-                        typeface = fonts.bodyMedium
-                        setTextSize(TypedValue.COMPLEX_UNIT_SP, 13f)
-                        setTextColor(inkMuted)
-                        setPadding(0, 0, if (trailingView != null) 8.dp(context) else 0, 0)
+                        typeface = fonts.monoRegular
+                        setTextSize(TypedValue.COMPLEX_UNIT_SP, 11f)
+                        setTextColor(accent)
+                        background = SurfaceStyle.pill(
+                            context,
+                            Color.argb(40, 26, 26, 36),
+                            strokeColor = Color.argb(80, 212, 175, 55)
+                        )
+                        setPadding(10.dp(context), 3.dp(context), 10.dp(context), 3.dp(context))
+                    },
+                    LinearLayout.LayoutParams(
+                        LinearLayout.LayoutParams.WRAP_CONTENT,
+                        LinearLayout.LayoutParams.WRAP_CONTENT
+                    ).apply {
+                        if (trailingView != null) marginEnd = 8.dp(context)
                     }
                 )
             }
@@ -106,13 +129,9 @@ internal object CrossworldsComponents {
         accentColor: Int,
         onClick: () -> Unit
     ): View {
-        val surface = ContextCompat.getColor(context, R.color.cw_surface)
-        val surfaceRaised = ContextCompat.getColor(context, R.color.cw_surface_raised)
-        val border = ContextCompat.getColor(context, R.color.cw_border)
         val pressed = ContextCompat.getColor(context, R.color.cw_surface_pressed)
         val ink = ContextCompat.getColor(context, R.color.cw_ink)
         val inkSecondary = ContextCompat.getColor(context, R.color.cw_ink_secondary)
-
         val titleText = context.getString(target.titleRes)
 
         return LinearLayout(context).apply {
@@ -122,12 +141,19 @@ internal object CrossworldsComponents {
             isFocusable = true
             minimumHeight = 64.dp(context)
             contentDescription = context.getString(R.string.cd_import_game, titleText)
-            background = SurfaceStyle.ripple(context, surface, pressed, border, radiusDp = 14f)
-            setPadding(14.dp(context), 12.dp(context), 16.dp(context), 12.dp(context))
+            background = SurfaceStyle.luminousRipple(
+                context = context,
+                startColor = Color.argb(220, 22, 22, 34),
+                endColor = Color.argb(240, 14, 14, 22),
+                rippleColor = pressed,
+                strokeColor = Color.argb(55, 212, 175, 55),
+                radiusDp = 16f
+            )
+            setPadding(14.dp(context), 12.dp(context), 14.dp(context), 12.dp(context))
             setOnClickListener { onClick() }
 
             val iconBox = FrameLayout(context).apply {
-                background = SurfaceStyle.rounded(context, surfaceRaised, accentColor, 1f, radiusDp = 10f)
+                background = SurfaceStyle.rounded(context, Color.argb(50, 26, 26, 40), strokeColor = accentColor, strokeWidthDp = 1f, radiusDp = 12f)
                 addView(
                     ImageView(context).apply {
                         setImageResource(target.iconRes)
@@ -152,17 +178,22 @@ internal object CrossworldsComponents {
             textCol.addView(TextView(context).apply {
                 text = context.getString(target.metaRes)
                 typeface = fonts.bodyRegular
-                setTextSize(TypedValue.COMPLEX_UNIT_SP, 12.5f)
+                setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f)
                 setTextColor(inkSecondary)
-                setPadding(0, 1.dp(context), 0, 0)
+                setPadding(0, 2.dp(context), 0, 0)
             })
             addView(textCol, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
 
             addView(TextView(context).apply {
-                text = context.getString(R.string.import_action_label)
+                text = "+ Add"
                 typeface = fonts.bodyBold
-                setTextSize(TypedValue.COMPLEX_UNIT_SP, 13f)
-                setTextColor(accentColor)
+                setTextSize(TypedValue.COMPLEX_UNIT_SP, 12.5f)
+                setTextColor(contrastTextOn(accentColor))
+                gravity = Gravity.CENTER
+                minHeight = 48.dp(context)
+                minWidth = 72.dp(context)
+                setPadding(14.dp(context), 0, 14.dp(context), 0)
+                background = SurfaceStyle.ripple(context, accentColor, pressed, Color.TRANSPARENT, radiusDp = 10f)
             })
         }
     }
@@ -238,7 +269,14 @@ internal object CrossworldsComponents {
             isClickable = true
             isFocusable = true
             contentDescription = context.getString(R.string.cd_open_game_details, game.title)
-            background = SurfaceStyle.ripple(context, surface, pressed, border, radiusDp = 14f)
+            background = SurfaceStyle.luminousRipple(
+                context = context,
+                startColor = Color.argb(220, 22, 22, 34),
+                endColor = Color.argb(240, 14, 14, 22),
+                rippleColor = pressed,
+                strokeColor = Color.argb(55, 212, 175, 55),
+                radiusDp = 16f
+            )
             clipToOutline = true
             setOnClickListener { onOpenDetails() }
         }
@@ -333,6 +371,8 @@ internal object CrossworldsComponents {
                 setPadding(0, 1.dp(context), 0, 0)
             })
             val statusLabel = when {
+                validationOk && detectedEngine == GameEngine.UNITY ->
+                    context.getString(R.string.status_verified_unity)
                 validationOk -> context.getString(R.string.status_verified_gm)
                 validationSummary != null -> context.getString(R.string.status_needs_check)
                 else -> context.getString(R.string.status_imported_pending)
@@ -672,7 +712,14 @@ internal object CrossworldsComponents {
             isClickable = true
             isFocusable = true
             contentDescription = context.getString(R.string.cd_open_game_details, game.title)
-            background = SurfaceStyle.ripple(context, surface, pressed, border, radiusDp = 14f)
+            background = SurfaceStyle.luminousRipple(
+                context = context,
+                startColor = Color.argb(220, 22, 22, 34),
+                endColor = Color.argb(240, 14, 14, 22),
+                rippleColor = pressed,
+                strokeColor = Color.argb(55, 212, 175, 55),
+                radiusDp = 16f
+            )
             clipToOutline = true
             setOnClickListener { onOpenDetails() }
         }
@@ -704,8 +751,8 @@ internal object CrossworldsComponents {
                 View(context).apply {
                     background = GradientDrawable(
                         GradientDrawable.Orientation.TOP_BOTTOM,
-                        if (validGridPath != null) intArrayOf(0x000E1015, 0x55161921)
-                        else intArrayOf(0x220E1015, 0xCC161921.toInt())
+                        if (validGridPath != null) intArrayOf(0x000E1015, 0x6611111A)
+                        else intArrayOf(0x220E1015, 0xEE11111A.toInt())
                     )
                 },
                 FrameLayout.LayoutParams(
@@ -718,7 +765,7 @@ internal object CrossworldsComponents {
             isClickable = true
             isFocusable = true
             contentDescription = context.getString(R.string.cd_customize_game_icon, game.title)
-            background = SurfaceStyle.rounded(context, 0xAA161921.toInt(), accentColor, 1f, radiusDp = 12f)
+            background = SurfaceStyle.rounded(context, Color.argb(200, 26, 26, 38), accentColor, 1f, radiusDp = 12f)
             clipToOutline = true
             setOnClickListener { onCustomizeIcon() }
             val iv = ImageView(context).apply {
@@ -811,26 +858,36 @@ internal object CrossworldsComponents {
     }
 
     fun footer(context: Context, fonts: CwFonts): View {
-        val inkMuted = ContextCompat.getColor(context, R.color.cw_ink_muted)
         val inkSecondary = ContextCompat.getColor(context, R.color.cw_ink_secondary)
+        val accent = ContextCompat.getColor(context, R.color.cw_accent)
 
         return LinearLayout(context).apply {
             orientation = LinearLayout.VERTICAL
-            setPadding(2.dp(context), 24.dp(context), 2.dp(context), 8.dp(context))
+            gravity = Gravity.CENTER_HORIZONTAL
+            background = SurfaceStyle.gradientCard(
+                context = context,
+                startColor = Color.argb(190, 20, 20, 32),
+                endColor = Color.argb(230, 10, 10, 16),
+                strokeColor = Color.argb(45, 212, 175, 55),
+                radiusDp = 16f
+            )
+            setPadding(18.dp(context), 16.dp(context), 18.dp(context), 16.dp(context))
 
             addView(TextView(context).apply {
-                text = context.getString(R.string.footer_title)
-                typeface = fonts.orbitronRegular
-                setTextSize(TypedValue.COMPLEX_UNIT_SP, 11f)
-                setTextColor(inkSecondary)
-                letterSpacing = 0.04f
+                text = "◈ AETERNUM GAMING ECOSYSTEM"
+                typeface = fonts.orbitronBold
+                setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f)
+                setTextColor(accent)
+                letterSpacing = 0.10f
+                gravity = Gravity.CENTER
             })
             addView(TextView(context).apply {
-                text = context.getString(R.string.footer_subtitle)
+                text = "Windows PC & GameMaker Runtime · Box64 & Vulkan Parity · AGPL-3.0"
                 typeface = fonts.bodyRegular
-                setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f)
-                setTextColor(inkMuted)
-                setPadding(0, 2.dp(context), 0, 0)
+                setTextSize(TypedValue.COMPLEX_UNIT_SP, 11.5f)
+                setTextColor(inkSecondary)
+                gravity = Gravity.CENTER
+                setPadding(0, 4.dp(context), 0, 0)
             })
         }
     }

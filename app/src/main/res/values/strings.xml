@@ -13,6 +13,8 @@
     <string name="import_deltarune_meta">GameMaker · Active compatibility testing</string>
     <string name="import_custom_title">Any GameMaker game</string>
     <string name="import_custom_meta">Select any GameMaker folder</string>
+    <string name="import_unity_title">Unity PC game</string>
+    <string name="import_unity_meta">Unity · IL2CPP or Mono PC folder</string>
     <string name="import_action_label">Add</string>
     <string name="section_library_title">Library</string>
     <string name="section_steam_library_title">Steam Library</string>
@@ -129,6 +131,7 @@
     <string name="toast_backup_restore_ok">Restored settings and %1$d games.</string>
     <string name="toast_backup_restore_failed">Restore failed: %1$s</string>
     <string name="engine_gamemaker">GameMaker</string>
+    <string name="engine_unity">Unity (PC)</string>
     <string name="engine_unknown">Unknown</string>
     <string name="detail_btn_launch">Launch</string>
     <string name="detail_btn_rescan">Re-scan</string>
@@ -136,6 +139,7 @@
     <string name="detail_btn_art">Artwork</string>
     <string name="detail_btn_remove">Remove</string>
     <string name="detail_btn_close">Close</string>
+    <string name="detail_btn_pc_runtime">PC Runtime Diagnostics</string>
     <string name="detail_label_engine">Engine</string>
     <string name="detail_label_status">Status</string>
     <string name="detail_label_data">Data file</string>
@@ -144,7 +148,7 @@
     <string name="detail_label_display">Resolution</string>
     <string name="detail_label_extras">Extras</string>
     <string name="detail_launch_gm_unavailable">Butterscotch runtime is integrated in this build. Launch the game from the library after verifying your folder contains data.win or game.unx.</string>
-    <string name="detail_launch_invalid">Add a valid GameMaker folder before opening.</string>
+    <string name="detail_launch_invalid">Add a valid GameMaker or Unity folder before opening.</string>
     <string name="library_play_label">Play</string>
     <string name="library_inspect_label">Inspect</string>
     <string name="library_info_label">Info &amp; Saves</string>
@@ -156,6 +160,7 @@
     <string name="detail_status_unreadable">Folder unreadable</string>
     <string name="cd_open_game_details">Open details for %1$s</string>
     <string name="status_verified_gm">GameMaker · Verified</string>
+    <string name="status_verified_unity">Unity · Files verified</string>
     <string name="status_needs_check">Needs folder check</string>
     <string name="toast_rescan_done">Re-scan complete.</string>
     <string name="portal_banner_title">AETERNUM PORTAL</string>

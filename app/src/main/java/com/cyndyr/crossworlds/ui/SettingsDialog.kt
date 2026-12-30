@@ -2603,7 +2603,7 @@ internal class SettingsDialog(
         renderPcCardSummary(PcRuntimeManager.getRuntimeStatus(context))
         pcCard.addView(TextView(context).apply {
             text = "Hardware detection, mandatory compatibility gate, and isolated container storage are active. " +
-                "Windows .exe execution requires signed Wine/Box64/rootfs packages (Milestone 2)."
+                "Supports Unity (Mono/IL2CPP) folder inspection and container profiles; Windows .exe execution requires signed Wine/Box64/rootfs packages (Milestone 2)."
             typeface = fonts.bodyRegular
             setTextSize(TypedValue.COMPLEX_UNIT_SP, 11.5f)
             setTextColor(inkMuted)

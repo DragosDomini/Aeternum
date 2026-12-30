@@ -69,11 +69,16 @@ import com.cyndyr.crossworlds.ui.SgdbAssetType
 import com.cyndyr.crossworlds.ui.SteamGridDbDialog
 import com.cyndyr.crossworlds.ui.SurfaceStyle
 import com.cyndyr.crossworlds.data.AchievementsStore
+import com.cyndyr.crossworlds.ui.AeternumMusicPlayerDialog
+import com.cyndyr.crossworlds.ui.AeternumMediaPlayerCard
+import com.cyndyr.crossworlds.audio.PhoneMediaRemoteController
 import com.cyndyr.crossworlds.portal.AeternumPortalHostActivity
 import com.cyndyr.crossworlds.portal.AeternumPortalSteamBridge
 import com.cyndyr.crossworlds.portal.SteamLibrarySectionBuilder
 import com.example.aeternumportal.data.SteamGame
 import android.app.AlertDialog
+import android.os.Handler
+import android.os.Looper
 import android.widget.EditText
 import android.widget.HorizontalScrollView
 import com.cyndyr.crossworlds.ui.dp
@@ -98,7 +103,8 @@ private enum class LibrarySort(val key: String, val label: String) {
 
 private enum class EngineFilter(val key: String, val label: String) {
     ALL("all", "All Engines"),
-    GAMEMAKER("gamemaker", "GameMaker");
+    GAMEMAKER("gamemaker", "GameMaker"),
+    UNITY("unity", "Unity");
 
     companion object {
         fun fromKey(key: String?): EngineFilter = entries.firstOrNull { it.key == key } ?: ALL
@@ -180,6 +186,17 @@ class MainActivity : ComponentActivity() {
     private var steamLibraryLoading: Boolean = false
     private var lastSteamCredsFingerprint: String = ""
     private var steamVisibleLimit: Int = 20
+    private var activeMediaPlayerCard: AeternumMediaPlayerCard? = null
+    private val mediaPollHandler = Handler(Looper.getMainLooper())
+    private val mediaPollRunnable = object : Runnable {
+        override fun run() {
+            activeMediaPlayerCard?.let { card ->
+                val info = PhoneMediaRemoteController.getActiveTrackInfo(this@MainActivity)
+                card.update(info)
+            }
+            mediaPollHandler.postDelayed(this, 1000L)
+        }
+    }
 
     private val preferences by lazy {
         getSharedPreferences("crossworlds_library", MODE_PRIVATE)
@@ -210,6 +227,15 @@ class MainActivity : ComponentActivity() {
             iconRes = R.drawable.ic_game_cube,
             storageTitle = "GameMaker Game",
             engine = GameEngine.GAMEMAKER,
+            autoName = true,
+            accentLeft = false
+        ),
+        ImportTarget(
+            titleRes = R.string.import_unity_title,
+            metaRes = R.string.import_unity_meta,
+            iconRes = R.drawable.ic_game_cube,
+            storageTitle = "Unity Game",
+            engine = GameEngine.UNITY,
             autoName = true,
             accentLeft = false
         )
@@ -459,6 +485,13 @@ class MainActivity : ComponentActivity() {
         if (fp != lastSteamCredsFingerprint) {
             refreshSteamLibraryAsync(showToast = false)
         }
+        mediaPollHandler.removeCallbacks(mediaPollRunnable)
+        mediaPollHandler.post(mediaPollRunnable)
+    }
+
+    override fun onPause() {
+        mediaPollHandler.removeCallbacks(mediaPollRunnable)
+        super.onPause()
     }
 
     private fun refreshSteamLibraryAsync(showToast: Boolean) {
@@ -536,6 +569,7 @@ class MainActivity : ComponentActivity() {
 
 
     override fun onDestroy() {
+        mediaPollHandler.removeCallbacksAndMessages(null)
         ioExecutor.shutdownNow()
         super.onDestroy()
     }
@@ -584,11 +618,10 @@ class MainActivity : ComponentActivity() {
             val info = GameDataInspector.inspectEntry(applicationContext, game.uri, game.engine)
             val customChapters = GameProfileStore.load(applicationContext, game.uri).chapterFolderUris
             val chapters = if (
-                info.engine == GameEngine.GAMEMAKER ||
-                game.engine == GameEngine.GAMEMAKER ||
-                GameRuntimeStaging.isDeltaruneTitle(game.title) ||
-                GameRuntimeStaging.isDeltaruneTitle(info.detectedTitle.orEmpty()) ||
-                customChapters.isNotEmpty()
+                info.engine == GameEngine.GAMEMAKER &&
+                (GameRuntimeStaging.isDeltaruneTitle(game.title) ||
+                    GameRuntimeStaging.isDeltaruneTitle(info.detectedTitle.orEmpty()) ||
+                    customChapters.isNotEmpty())
             ) {
                 GameRuntimeStaging.discoverDeltaruneChapters(
                     context = applicationContext,
@@ -599,16 +632,30 @@ class MainActivity : ComponentActivity() {
             } else {
                 emptyMap()
             }
+            if (info.engine == GameEngine.UNITY && info.status.isVerified) {
+                val profile = GameProfileStore.load(applicationContext, game.uri)
+                val steamAppId = AchievementsStore.load(applicationContext, game.uri).steamAppId?.takeIf { it > 0 }?.toLong()
+                val titleForContainer = profile.customName.ifBlank { info.detectedTitle ?: game.title }
+                com.cyndyr.crossworlds.pcruntime.UnityPcRuntimeBridge.ensureContainer(
+                    context = applicationContext,
+                    gameUri = game.uri,
+                    gameTitle = titleForContainer,
+                    validation = info,
+                    steamAppId = steamAppId
+                )
+            }
             runOnUiThread {
                 if (isFinishing || isDestroyed) return@runOnUiThread
                 validationCache[game.uri] = info
                 deltaruneChaptersCache[game.uri] = chapters
-                ButterscotchRuntimeStatus.recordValidation(game.title, info.status.isVerified, info.summary)
+                if (info.engine == GameEngine.GAMEMAKER) {
+                    ButterscotchRuntimeStatus.recordValidation(game.title, info.status.isVerified, info.summary)
+                }
                 val idx = importedGames.indexOfFirst { it.uri == game.uri }
                 if (idx >= 0) {
                     val existing = importedGames[idx]
                     val newEngine = if (info.engine != GameEngine.UNKNOWN) info.engine else existing.engine
-                    val isGenericName = existing.title == "GameMaker Game"
+                    val isGenericName = existing.title == "GameMaker Game" || existing.title == "Unity Game"
                     val newTitle = if (isGenericName && !info.detectedTitle.isNullOrBlank()) {
                         info.detectedTitle
                     } else {
@@ -894,8 +941,25 @@ class MainActivity : ComponentActivity() {
             }
             return getString(R.string.detail_launch_invalid)
         }
-        lastLaunchMs = now
         val baseTitle = profile.customName.ifBlank { game.title }
+        if (engine == GameEngine.UNITY && chapterNumber == null) {
+            lastLaunchMs = now
+            val matchedSteamId = AchievementsStore.load(this, game.uri).steamAppId?.takeIf { it > 0 }?.toLong()
+            return when (
+                val outcome = com.cyndyr.crossworlds.pcruntime.UnityPcRuntimeBridge.prepareAndAttemptLaunch(
+                    context = this,
+                    gameUri = game.uri,
+                    gameTitle = baseTitle,
+                    validation = validation,
+                    steamAppId = matchedSteamId
+                )
+            ) {
+                is com.cyndyr.crossworlds.pcruntime.UnityLaunchOutcome.ReadyToRun -> null
+                is com.cyndyr.crossworlds.pcruntime.UnityLaunchOutcome.NeedsPcRuntime -> outcome.reason
+                is com.cyndyr.crossworlds.pcruntime.UnityLaunchOutcome.Blocked -> outcome.reason
+            }
+        }
+        lastLaunchMs = now
         val launchTitle = if (chapterNumber != null) "$baseTitle — Chapter $chapterNumber" else baseTitle
         val intent = Intent(this, GameRuntimeActivity::class.java).apply {
             putExtra(GameRuntimeActivity.EXTRA_GAME_URI, game.uri)
@@ -1001,6 +1065,13 @@ class MainActivity : ComponentActivity() {
             },
             onLaunch = { launchGame(game) },
             onOpenProfile = { openGameProfile(game) },
+            onOpenPcRuntime = {
+                com.cyndyr.crossworlds.pcruntime.PcRuntimeDiagnosticsDialog(
+                    context = this,
+                    fonts = fonts,
+                    accentColor = appearance.accentColor
+                ).show()
+            },
             onRescan = { inspectGameAsync(game, showRescanToast = true) },
             onEditIcon = { openGameIconEditor(game) },
             onFetchArtwork = { openSteamGridDbForGame(game, if (isGridMode) SgdbAssetType.GRID else SgdbAssetType.HERO) },
@@ -1448,7 +1519,7 @@ class MainActivity : ComponentActivity() {
 
         // Aeternum Portal entry point wired directly to embedded Compose host activity
         val portalAccent = appearance.accentColor
-        val portalBorder = ContextCompat.getColor(this, R.color.cw_border)
+        val portalBorder = Color.argb(70, 212, 175, 55)
         val portalPressed = ContextCompat.getColor(this, R.color.cw_surface_pressed)
         val portalBtnText = CrossworldsComponents.contrastTextOn(portalAccent)
         val portalBanner = LinearLayout(this).apply {
@@ -1456,29 +1527,61 @@ class MainActivity : ComponentActivity() {
             gravity = Gravity.CENTER_VERTICAL
             isClickable = true
             isFocusable = true
-            background = SurfaceStyle.ripple(this@MainActivity, Color.rgb(16, 19, 26), portalPressed, portalBorder, radiusDp = 14f)
-            setPadding(14.dp(this@MainActivity), 10.dp(this@MainActivity), 14.dp(this@MainActivity), 10.dp(this@MainActivity))
+            background = SurfaceStyle.gradientCard(
+                context = this@MainActivity,
+                startColor = Color.argb(220, 22, 22, 34),
+                endColor = Color.argb(240, 14, 14, 22),
+                strokeColor = portalBorder,
+                radiusDp = 18f
+            )
+            setPadding(16.dp(this@MainActivity), 14.dp(this@MainActivity), 16.dp(this@MainActivity), 14.dp(this@MainActivity))
             contentDescription = getString(R.string.portal_banner_title)
             val launchPortalAction = {
                 startActivity(Intent(this@MainActivity, AeternumPortalHostActivity::class.java))
             }
             setOnClickListener { launchPortalAction() }
-            addView(TextView(this@MainActivity).apply {
-                text = getString(R.string.portal_banner_title)
+
+            val portalIconBox = FrameLayout(this@MainActivity).apply {
+                background = SurfaceStyle.rounded(this@MainActivity, Color.argb(50, 212, 175, 55), strokeColor = portalAccent, strokeWidthDp = 1f, radiusDp = 12f)
+                val icon = TextView(this@MainActivity).apply {
+                    text = "🚀"
+                    gravity = Gravity.CENTER
+                    setTextSize(TypedValue.COMPLEX_UNIT_SP, 16f)
+                }
+                addView(icon, FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT))
+            }
+            addView(portalIconBox, LinearLayout.LayoutParams(44.dp(this@MainActivity), 44.dp(this@MainActivity)))
+
+            val portalTextCol = LinearLayout(this@MainActivity).apply {
+                orientation = LinearLayout.VERTICAL
+                setPadding(14.dp(this@MainActivity), 0, 8.dp(this@MainActivity), 0)
+            }
+            portalTextCol.addView(TextView(this@MainActivity).apply {
+                text = "AETERNUM PORTAL"
                 typeface = fonts.orbitronBold
-                setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f)
+                setTextSize(TypedValue.COMPLEX_UNIT_SP, 13.5f)
                 setTextColor(ContextCompat.getColor(this@MainActivity, R.color.cw_ink))
                 letterSpacing = 0.10f
-            }, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
-            addView(TextView(this@MainActivity).apply {
-                text = getString(R.string.portal_banner_launch)
-                typeface = fonts.bodyBold
+            })
+            portalTextCol.addView(TextView(this@MainActivity).apply {
+                text = "Console & Big Picture Mode · Full Gamepad Experience"
+                typeface = fonts.bodyRegular
                 setTextSize(TypedValue.COMPLEX_UNIT_SP, 11.5f)
+                setTextColor(ContextCompat.getColor(this@MainActivity, R.color.cw_ink_secondary))
+                setPadding(0, 2.dp(this@MainActivity), 0, 0)
+            })
+            addView(portalTextCol, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
+
+            addView(TextView(this@MainActivity).apply {
+                text = "Launch"
+                typeface = fonts.bodyBold
+                setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f)
                 setTextColor(portalBtnText)
                 gravity = Gravity.CENTER
                 minHeight = 48.dp(this@MainActivity)
-                setPadding(14.dp(this@MainActivity), 0, 14.dp(this@MainActivity), 0)
-                background = SurfaceStyle.ripple(this@MainActivity, portalAccent, portalPressed, Color.TRANSPARENT, radiusDp = 9f)
+                minWidth = 84.dp(this@MainActivity)
+                setPadding(16.dp(this@MainActivity), 0, 16.dp(this@MainActivity), 0)
+                background = SurfaceStyle.ripple(this@MainActivity, portalAccent, portalPressed, Color.TRANSPARENT, radiusDp = 12f)
                 isClickable = true
                 isFocusable = true
                 contentDescription = getString(R.string.portal_banner_launch)
@@ -1486,6 +1589,15 @@ class MainActivity : ComponentActivity() {
             })
         }
         body.addView(portalBanner, LinearLayout.LayoutParams(
+            LinearLayout.LayoutParams.MATCH_PARENT,
+            LinearLayout.LayoutParams.WRAP_CONTENT
+        ).apply { bottomMargin = cardGap.dp(this@MainActivity) })
+
+        // Aeternum Media Player (Embedded directly in main GUI with live controls & song details)
+        val playerCard = AeternumMediaPlayerCard(this, fonts, appearance.accentColor)
+        activeMediaPlayerCard = playerCard
+        playerCard.update(PhoneMediaRemoteController.getActiveTrackInfo(this))
+        body.addView(playerCard, LinearLayout.LayoutParams(
             LinearLayout.LayoutParams.MATCH_PARENT,
             LinearLayout.LayoutParams.WRAP_CONTENT
         ).apply { bottomMargin = cardGap.dp(this@MainActivity) })
@@ -1628,6 +1740,7 @@ class MainActivity : ComponentActivity() {
             val matchesEngine = when (engineFilter) {
                 EngineFilter.ALL -> true
                 EngineFilter.GAMEMAKER -> resolvedEng == GameEngine.GAMEMAKER
+                EngineFilter.UNITY -> resolvedEng == GameEngine.UNITY
             }
             val matchesStatus = when (statusFilter) {
                 StatusFilter.ALL -> true

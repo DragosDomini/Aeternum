@@ -25,8 +25,12 @@ import com.cyndyr.crossworlds.data.GameValidationInfo
 import com.cyndyr.crossworlds.data.ValidationStatus
 import java.io.File
 
+import com.cyndyr.crossworlds.pcruntime.DeviceCompatibilityStatus
+import com.cyndyr.crossworlds.pcruntime.GameCompatibilityStatus
+import com.cyndyr.crossworlds.pcruntime.UnityPcRuntimeBridge
+
 /**
- * Clean inspection & launch sheet for any imported GameMaker game.
+ * Clean inspection & launch sheet for any imported GameMaker or Unity PC game.
  * Displays real inspected metadata and honest runtime availability status.
  */
 internal class GameDetailDialog(
@@ -47,6 +51,7 @@ internal class GameDetailDialog(
     private val onOpenInSteam: (() -> String?)? = null,
     private val onLaunch: () -> String?,
     private val onOpenProfile: () -> Unit = {},
+    private val onOpenPcRuntime: (() -> Unit)? = null,
     private val onManageSaves: () -> Unit = {},
     private val onOpenAchievements: () -> Unit = {},
     private val onRescan: () -> Unit,
@@ -145,6 +150,7 @@ internal class GameDetailDialog(
             add(
                 when (resolvedEngine) {
                     GameEngine.GAMEMAKER -> context.getString(R.string.engine_gamemaker)
+                    GameEngine.UNITY -> context.getString(R.string.engine_unity)
                     GameEngine.UNKNOWN -> context.getString(R.string.engine_unknown)
                 }
             )
@@ -175,7 +181,8 @@ internal class GameDetailDialog(
         }
 
         val statusLabel = when (validation?.status) {
-            ValidationStatus.VALID_GAMEMAKER ->
+            ValidationStatus.VALID_GAMEMAKER,
+            ValidationStatus.VALID_UNITY ->
                 context.getString(R.string.detail_status_ready)
             ValidationStatus.MISSING_DATA_FILE -> context.getString(R.string.detail_status_missing)
             ValidationStatus.INVALID_CONTAINER -> context.getString(R.string.detail_status_invalid)
@@ -197,6 +204,40 @@ internal class GameDetailDialog(
                 if (validation?.hasTextures == true) add("TXTR")
                 if ((validation?.audioGroupCount ?: 0) > 0) add("${validation?.audioGroupCount} audio grp")
             }
+        } else if (resolvedEngine == GameEngine.UNITY) {
+            validation?.engineVersion?.let {
+                addMetaRow(metaBox, "Unity", it, inkMuted, inkSecondary)
+            }
+            validation?.scriptingBackend?.let {
+                addMetaRow(metaBox, "Scripting", it, inkMuted, inkSecondary)
+            }
+            validation?.architecture?.let {
+                addMetaRow(metaBox, "Arch", it, inkMuted, inkSecondary)
+            }
+            if (validation?.hasStreamingAssets == true) {
+                addMetaRow(metaBox, "Assets", "StreamingAssets present", inkMuted, inkSecondary)
+            }
+            val pcAssess = UnityPcRuntimeBridge.assess(
+                context = context,
+                gameUri = game.uri,
+                gameTitle = displayTitle,
+                validation = validation,
+                steamAppId = steamAppId
+            )
+            val pcColor = when {
+                pcAssess.gameCompatibility.status == GameCompatibilityStatus.VERIFIED -> emerald
+                pcAssess.gameCompatibility.status == GameCompatibilityStatus.UNSUPPORTED ||
+                    !pcAssess.runtimeStatus.assessment.allowsRuntimeOperations ->
+                    ContextCompat.getColor(context, R.color.cw_danger)
+                else -> ContextCompat.getColor(context, R.color.cw_amber)
+            }
+            addMetaRow(
+                metaBox,
+                "PC Runtime",
+                "${pcAssess.profile.cpuTranslator.label} + ${pcAssess.profile.graphicsTranslator.label} · ${pcAssess.gameCompatibility.summary}",
+                inkMuted,
+                pcColor
+            )
         }
         validation?.let { info ->
             addMetaRow(metaBox, "Confidence", info.confidence.label, inkMuted, if (info.confidence.name == "HIGH") emerald else accentColor)
@@ -276,6 +317,24 @@ internal class GameDetailDialog(
                 topMargin = 12.dp(context)
             }
         )
+
+        if (resolvedEngine == GameEngine.UNITY && onOpenPcRuntime != null) {
+            body.addView(
+                secondaryBtn(
+                    context.getString(R.string.detail_btn_pc_runtime),
+                    surfaceRaised,
+                    pressed,
+                    accentColor,
+                    accentColor
+                ) {
+                    dlg.dismiss()
+                    onOpenPcRuntime.invoke()
+                },
+                LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, 48.dp(context)).apply {
+                    topMargin = 8.dp(context)
+                }
+            )
+        }
 
         if (steamAppId != null && steamAppId > 0L && (onLaunchSteam != null || onOpenInSteam != null)) {
             val steamRow = LinearLayout(context).apply {

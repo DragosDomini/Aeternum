@@ -31,6 +31,7 @@ internal enum class ProfileWidescreen(val key: String, val label: String) {
 internal enum class ProfileRuntimeMode(val key: String, val label: String) {
     AUTO("auto", "Auto (Recommended)"),
     BUTTERSCOTCH("butterscotch", "Butterscotch (GLES3)"),
+    PC_RUNTIME("pc_runtime", "PC Runtime (Wine + Box64)"),
     INSPECTOR_ONLY("inspector", "Inspector Only");
 
     companion object {
@@ -58,7 +59,7 @@ internal enum class ProfileOsSpoof(val key: String, val label: String) {
 internal data class GameProfile(
     val customName: String = "",
     val description: String = "",
-    val engineOverrideKey: String = "auto", // "auto", "gamemaker"
+    val engineOverrideKey: String = "auto", // "auto", "gamemaker", "unity"
     val runtimeMode: ProfileRuntimeMode = ProfileRuntimeMode.AUTO,
     val reportedOsMode: ProfileOsSpoof = ProfileOsSpoof.AUTO,
     val controllerProfileId: String = "",   // "" = global active profile
@@ -75,6 +76,7 @@ internal data class GameProfile(
 ) {
     fun resolveEngine(detected: GameEngine): GameEngine = when (engineOverrideKey) {
         "gamemaker" -> GameEngine.GAMEMAKER
+        "unity" -> GameEngine.UNITY
         else -> detected
     }
 }

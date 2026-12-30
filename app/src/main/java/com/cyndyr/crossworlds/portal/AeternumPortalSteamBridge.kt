@@ -60,7 +60,7 @@ internal object AeternumPortalSteamBridge {
         game: SteamGame,
         localMatch: LocalGameMatch? = null
     ): String? {
-        if (localMatch != null) {
+        if (localMatch != null && localMatch.engine == GameEngine.GAMEMAKER) {
             val intent = Intent(context, GameRuntimeActivity::class.java).apply {
                 putExtra(GameRuntimeActivity.EXTRA_GAME_URI, localMatch.entry.uri)
                 putExtra(GameRuntimeActivity.EXTRA_GAME_TITLE, localMatch.displayTitle)
@@ -69,6 +69,29 @@ internal object AeternumPortalSteamBridge {
             }
             if (runCatching { context.startActivity(intent) }.isSuccess) {
                 return null
+            }
+        }
+        val steamUriIntent = Intent(Intent.ACTION_VIEW, Uri.parse(game.steamRunUri)).apply {
+            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        }
+        if (steamUriIntent.resolveActivity(context.packageManager) != null &&
+            runCatching { context.startActivity(steamUriIntent) }.isSuccess
+        ) {
+            return null
+        }
+        if (localMatch != null && localMatch.engine == GameEngine.UNITY) {
+            return when (
+                val outcome = com.cyndyr.crossworlds.pcruntime.UnityPcRuntimeBridge.prepareAndAttemptLaunch(
+                    context = context,
+                    gameUri = localMatch.entry.uri,
+                    gameTitle = localMatch.displayTitle,
+                    validation = null,
+                    steamAppId = game.appId
+                )
+            ) {
+                is com.cyndyr.crossworlds.pcruntime.UnityLaunchOutcome.ReadyToRun -> null
+                is com.cyndyr.crossworlds.pcruntime.UnityLaunchOutcome.NeedsPcRuntime -> outcome.reason
+                is com.cyndyr.crossworlds.pcruntime.UnityLaunchOutcome.Blocked -> outcome.reason
             }
         }
         return openSteamUri(context, game.steamRunUri)

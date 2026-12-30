@@ -61,15 +61,22 @@ internal object SteamLibrarySectionBuilder {
             isClickable = true
             isFocusable = true
             contentDescription = game.title
-            background = SurfaceStyle.ripple(context, surface, pressed, border, radiusDp = 14f)
-            setPadding(12.dp(context), 10.dp(context), 10.dp(context), 10.dp(context))
+            background = SurfaceStyle.luminousRipple(
+                context = context,
+                startColor = Color.argb(220, 22, 22, 34),
+                endColor = Color.argb(240, 14, 14, 22),
+                rippleColor = pressed,
+                strokeColor = Color.argb(55, 212, 175, 55),
+                radiusDp = 16f
+            )
+            setPadding(12.dp(context), 10.dp(context), 12.dp(context), 10.dp(context))
             setOnClickListener { onOpenDetails() }
         }
 
         // Steam header art thumbnail (460x215 aspect ratio approximation)
         val thumb = ImageView(context).apply {
             scaleType = ImageView.ScaleType.CENTER_CROP
-            background = SurfaceStyle.rounded(context, surfaceRaised, border, 1f, radiusDp = 8f)
+            background = SurfaceStyle.rounded(context, surfaceRaised, Color.argb(60, 212, 175, 55), 1f, radiusDp = 10f)
             clipToOutline = true
             tag = game.headerImageUrl
             importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO

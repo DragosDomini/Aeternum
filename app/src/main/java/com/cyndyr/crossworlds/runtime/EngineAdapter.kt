@@ -4,6 +4,8 @@ import android.content.Context
 import com.cyndyr.crossworlds.data.GameDataInspector
 import com.cyndyr.crossworlds.data.GameEngine
 import com.cyndyr.crossworlds.data.GameValidationInfo
+import com.cyndyr.crossworlds.pcruntime.PcRuntimeManager
+import com.cyndyr.crossworlds.pcruntime.PcRuntimeState
 
 internal data class EngineCapabilities(
     val supportsExecution: Boolean,
@@ -83,10 +85,66 @@ internal object ButterscotchGameMakerAdapter : EngineAdapter {
     }
 }
 
-internal object EngineRegistry {
-    val adapters: List<EngineAdapter> = listOf(
-        ButterscotchGameMakerAdapter
+internal object UnityPcRuntimeAdapter : EngineAdapter {
+    override val engine = GameEngine.UNITY
+    override val displayName = "PC Runtime (Unity · Wine/Box64/DXVK)"
+    override val capabilities = EngineCapabilities(
+        supportsExecution = false, // Milestone 2 signed Wine/Box64/rootfs components required
+        supportsInput = true,
+        supportsAudio = true,
+        supportsGraphics = true,
+        supportsSaves = true,
+        supportsCheats = false
     )
 
-    fun forEngine(engine: GameEngine): EngineAdapter = ButterscotchGameMakerAdapter
+    override fun identify(context: Context, uriString: String): GameValidationInfo =
+        GameDataInspector.inspectEntry(context, uriString, GameEngine.UNITY)
+
+    override fun validate(context: Context, uriString: String): GameValidationInfo =
+        GameDataInspector.inspectEntry(context, uriString, GameEngine.UNITY)
+
+    override fun compatibilityReport(info: GameValidationInfo): EngineCompatibilityReport {
+        val arch = info.architecture ?: "x86_64"
+        val translator = if (arch == "x86") "Box86/WoW64" else "Box64"
+        val backend = info.scriptingBackend?.let { " · $it" }.orEmpty()
+        val version = info.engineVersion?.let { " · Unity $it" }.orEmpty()
+        return EngineCompatibilityReport(
+            engine = engine,
+            executionSupported = false,
+            statusSummary = if (info.status.isVerified) {
+                "Unity PC folder verified ($arch$backend$version). Requires PC Runtime components (Wine + $translator + DXVK) to run."
+            } else {
+                info.summary
+            },
+            recommendedConfig = info.recommendedConfig
+                ?: "PC Runtime · Wine + $translator + DXVK$backend",
+            missingItems = info.missingDependencies
+        )
+    }
+
+    override fun diagnosticsSummary(context: Context): String {
+        val snap = PcRuntimeManager.getRuntimeStatus(context)
+        return when (snap.state) {
+            PcRuntimeState.READY ->
+                "Gate ${snap.assessment.status.label} · Baseline components present (Milestone 2 pending)"
+            PcRuntimeState.NOT_READY_MISSING_COMPONENTS ->
+                "Gate ${snap.assessment.status.label} · Missing ${snap.missingBaselineComponents.size} baseline component(s)"
+            PcRuntimeState.BLOCKED_INCOMPATIBLE,
+            PcRuntimeState.BLOCKED_UNABLE_TO_VERIFY ->
+                snap.assessment.status.label
+            else -> snap.state.label
+        }
+    }
+}
+
+internal object EngineRegistry {
+    val adapters: List<EngineAdapter> = listOf(
+        ButterscotchGameMakerAdapter,
+        UnityPcRuntimeAdapter
+    )
+
+    fun forEngine(engine: GameEngine): EngineAdapter = when (engine) {
+        GameEngine.UNITY -> UnityPcRuntimeAdapter
+        GameEngine.GAMEMAKER, GameEngine.UNKNOWN -> ButterscotchGameMakerAdapter
+    }
 }

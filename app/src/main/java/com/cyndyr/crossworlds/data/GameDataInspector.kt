@@ -9,11 +9,13 @@ import java.nio.ByteOrder
 
 internal enum class GameEngine(val storageKey: String, val displayName: String) {
     GAMEMAKER("gamemaker", "GameMaker"),
+    UNITY("unity", "Unity"),
     UNKNOWN("unknown", "Unknown");
 
     companion object {
         fun fromStorageKey(key: String?): GameEngine = when (key?.lowercase()) {
             "gamemaker" -> GAMEMAKER
+            "unity" -> UNITY
             else -> UNKNOWN
         }
     }
@@ -21,12 +23,13 @@ internal enum class GameEngine(val storageKey: String, val displayName: String) 
 
 internal enum class ValidationStatus {
     VALID_GAMEMAKER,
+    VALID_UNITY,
     MISSING_DATA_FILE,
     INVALID_CONTAINER,
     UNREADABLE;
 
     val isVerified: Boolean
-        get() = this == VALID_GAMEMAKER
+        get() = this == VALID_GAMEMAKER || this == VALID_UNITY
 }
 
 internal enum class DetectionConfidence(val label: String) {
@@ -54,18 +57,40 @@ internal data class GameValidationInfo(
     val windowSize: String? = null,
     val missingDependencies: List<String> = emptyList(),
     val recommendedConfig: String? = null,
-    val summary: String
+    val summary: String,
+    val architecture: String? = null
 )
 
 /**
- * Pure-Kotlin SAF game folder inspector for GameMaker titles.
+ * Pure-Kotlin SAF game folder inspector for GameMaker and Unity PC titles.
  * Reads only small binary headers and text metadata.
  */
 internal object GameDataInspector {
 
     private val GM_DATA_CANDIDATES = setOf("data.win", "game.unx", "game.droid", "game.ios")
     private val GM_SUBDIR_HINTS = setOf("assets", "game", "data", "pc", "windows", "gamefiles")
+    private val UNITY_ASSET_FILES = setOf(
+        "globalgamemanagers",
+        "globalgamemanagers.assets",
+        "data.unity3d",
+        "level0",
+        "resources.assets",
+        "maindata"
+    )
+    private val UNITY_AUXILIARY_EXES = setOf(
+        "unitycrashhandler64.exe",
+        "unitycrashhandler32.exe",
+        "unins000.exe",
+        "unins001.exe"
+    )
+    private val UNITY_VERSION_REGEX = Regex("""(?<!\d)((?:[45]|20\d{2}|6000)\.\d+\.\d+[a-z]\d+)\b""")
     private const val MAX_CHUNKS = 128
+
+    internal data class PeBinaryInfo(
+        val hasMz: Boolean,
+        val hasPe: Boolean,
+        val architecture: String?
+    )
 
     data class DocChild(
         val id: String,
@@ -101,28 +126,267 @@ internal object GameDataInspector {
             val rootChildren = listChildren(context, treeUri, rootDocId)
             val folderName = getFolderDisplayName(context, treeUriString)
 
-            // 1. Check for GameMaker at root (data.win / game.unx / game.droid / game.ios)
-            inspectGameMakerInDir(context, treeUri, rootChildren, folderName)?.let { return it }
-
-            // 2. Check 1-level subfolders for GameMaker (e.g. assets/data.win, game/game.unx)
-            for (child in rootChildren.filter { it.isDir && it.lower in GM_SUBDIR_HINTS }) {
-                val subChildren = listChildren(context, treeUri, child.id)
-                inspectGameMakerInDir(context, treeUri, subChildren, folderName)?.let { return it }
+            val subdirs by lazy {
+                rootChildren
+                    .filter { it.isDir && it.lower in GM_SUBDIR_HINTS }
+                    .map { child -> listChildren(context, treeUri, child.id) }
             }
 
+            fun checkGameMaker(): GameValidationInfo? {
+                inspectGameMakerInDir(context, treeUri, rootChildren, folderName)?.let { return it }
+                for (subChildren in subdirs) {
+                    inspectGameMakerInDir(context, treeUri, subChildren, folderName)?.let { return it }
+                }
+                return null
+            }
+
+            fun checkUnity(): GameValidationInfo? {
+                inspectUnityInDir(context, treeUri, rootChildren, folderName)?.let { return it }
+                for (subChildren in subdirs) {
+                    inspectUnityInDir(context, treeUri, subChildren, folderName)?.let { return it }
+                }
+                return null
+            }
+
+            if (engineHint == GameEngine.UNITY) {
+                checkUnity()?.let { return it }
+                checkGameMaker()?.let { return it }
+            } else {
+                checkGameMaker()?.let { return it }
+                checkUnity()?.let { return it }
+            }
+
+            val fallbackEngine = if (engineHint == GameEngine.UNITY) GameEngine.UNITY else GameEngine.GAMEMAKER
+            val missingSummary = if (fallbackEngine == GameEngine.UNITY) {
+                "No Unity PC game files (*_Data / UnityPlayer.dll + .exe) found"
+            } else {
+                "No GameMaker (data.win / game.unx) or Unity (*_Data + .exe) files found"
+            }
             GameValidationInfo(
                 status = ValidationStatus.MISSING_DATA_FILE,
-                engine = GameEngine.GAMEMAKER,
+                engine = fallbackEngine,
                 detectedTitle = folderName,
-                summary = "No GameMaker data files (data.win / game.unx) found"
+                summary = missingSummary
             )
         } catch (_: Exception) {
             GameValidationInfo(
                 status = ValidationStatus.UNREADABLE,
-                engine = GameEngine.GAMEMAKER,
+                engine = if (engineHint == GameEngine.UNITY) GameEngine.UNITY else GameEngine.GAMEMAKER,
                 summary = "Folder unreadable — try re-importing"
             )
         }
+    }
+
+    private fun inspectUnityInDir(
+        context: Context,
+        treeUri: Uri,
+        children: List<DocChild>,
+        folderName: String?
+    ): GameValidationInfo? {
+        val unityPlayerDll = children.firstOrNull { !it.isDir && it.lower == "unityplayer.dll" }
+        val gameAssemblyDll = children.firstOrNull { !it.isDir && it.lower == "gameassembly.dll" }
+        val monoRootDir = children.firstOrNull {
+            it.isDir && (it.lower == "monobleedingedge" || it.lower == "mono")
+        }
+        val dataDirs = children.filter { it.isDir && it.lower.endsWith("_data") }
+
+        val exeCandidates = children.filter {
+            !it.isDir && it.lower.endsWith(".exe") && it.lower !in UNITY_AUXILIARY_EXES
+        }
+
+        // Inspect *_Data directory contents to confirm authentic Unity structure
+        var matchedDataDir: DocChild? = null
+        var dataChildren: List<DocChild> = emptyList()
+        for (candidate in dataDirs) {
+            val listed = listChildren(context, treeUri, candidate.id)
+            val hasAssetFile = listed.any { !it.isDir && it.lower in UNITY_ASSET_FILES }
+            val hasManagedOrIl2Cpp = listed.any {
+                it.isDir && (it.lower == "managed" || it.lower == "il2cpp_data")
+            }
+            if (hasAssetFile || hasManagedOrIl2Cpp || unityPlayerDll != null) {
+                matchedDataDir = candidate
+                dataChildren = listed
+                break
+            }
+        }
+        if (matchedDataDir == null && dataDirs.size == 1 && unityPlayerDll != null) {
+            matchedDataDir = dataDirs.first()
+            dataChildren = listChildren(context, treeUri, matchedDataDir.id)
+        }
+
+        val hasUnityStructure = unityPlayerDll != null ||
+            matchedDataDir != null ||
+            (gameAssemblyDll != null && exeCandidates.isNotEmpty())
+        if (!hasUnityStructure) return null
+
+        val dataBaseName = matchedDataDir?.name?.dropLast(5) // strip "_Data"
+        val primaryExe = if (!dataBaseName.isNullOrBlank()) {
+            exeCandidates.firstOrNull {
+                it.name.removeSuffix(".exe").removeSuffix(".EXE").equals(dataBaseName, ignoreCase = true)
+            } ?: exeCandidates.firstOrNull()
+        } else {
+            exeCandidates.firstOrNull()
+        }
+
+        val hasStreamingAssets = dataChildren.any { it.isDir && it.lower == "streamingassets" }
+        val hasIl2CppData = dataChildren.any { it.isDir && it.lower == "il2cpp_data" }
+        val hasManagedDir = dataChildren.any { it.isDir && it.lower == "managed" }
+        val scriptingBackend = when {
+            gameAssemblyDll != null || hasIl2CppData -> "IL2CPP"
+            monoRootDir != null || hasManagedDir -> "Mono"
+            else -> null
+        }
+
+        val versionHeaderFile = dataChildren.firstOrNull {
+            !it.isDir && it.lower in setOf("globalgamemanagers", "data.unity3d", "maindata")
+        }
+        val unityVersion = versionHeaderFile?.let { file ->
+            runCatching {
+                val docUri = DocumentsContract.buildDocumentUriUsingTree(treeUri, file.id)
+                context.contentResolver.openInputStream(docUri)?.use { stream ->
+                    extractUnityVersionFromHeader(readUpTo(stream, 256))
+                }
+            }.getOrNull()
+        }
+
+        val resolvedTitle = primaryExe?.name
+            ?.substringBeforeLast('.')
+            ?.takeUnless { it.equals("game", ignoreCase = true) || it.equals("app", ignoreCase = true) }
+            ?: dataBaseName?.takeIf { it.isNotBlank() }
+            ?: folderName
+
+        if (primaryExe == null) {
+            return GameValidationInfo(
+                status = ValidationStatus.MISSING_DATA_FILE,
+                engine = GameEngine.UNITY,
+                confidence = DetectionConfidence.MEDIUM,
+                detectedTitle = resolvedTitle,
+                dataFileName = matchedDataDir?.name ?: unityPlayerDll?.name,
+                engineVersion = unityVersion,
+                scriptingBackend = scriptingBackend,
+                hasStreamingAssets = hasStreamingAssets,
+                missingDependencies = listOf("Primary game .exe missing"),
+                summary = "Unity data found (${matchedDataDir?.name ?: "UnityPlayer.dll"}), but primary game .exe is missing"
+            )
+        }
+
+        val exeUri = DocumentsContract.buildDocumentUriUsingTree(treeUri, primaryExe.id)
+        val exeBytes = context.contentResolver.openInputStream(exeUri)?.use { stream ->
+            readUpTo(stream, 1024)
+        } ?: return GameValidationInfo(
+            status = ValidationStatus.UNREADABLE,
+            engine = GameEngine.UNITY,
+            detectedTitle = resolvedTitle,
+            dataFileName = primaryExe.name,
+            engineVersion = unityVersion,
+            scriptingBackend = scriptingBackend,
+            hasStreamingAssets = hasStreamingAssets,
+            summary = "Could not open ${primaryExe.name}"
+        )
+
+        val peInfo = inspectPeHeader(exeBytes)
+        if (!peInfo.hasMz) {
+            return GameValidationInfo(
+                status = ValidationStatus.INVALID_CONTAINER,
+                engine = GameEngine.UNITY,
+                detectedTitle = resolvedTitle,
+                dataFileName = primaryExe.name,
+                engineVersion = unityVersion,
+                scriptingBackend = scriptingBackend,
+                hasStreamingAssets = hasStreamingAssets,
+                summary = "${primaryExe.name} is not a valid Windows PE executable"
+            )
+        }
+
+        val dllArch = if (peInfo.architecture == null && unityPlayerDll != null) {
+            runCatching {
+                val dllUri = DocumentsContract.buildDocumentUriUsingTree(treeUri, unityPlayerDll.id)
+                context.contentResolver.openInputStream(dllUri)?.use { stream ->
+                    inspectPeHeader(readUpTo(stream, 1024)).architecture
+                }
+            }.getOrNull()
+        } else {
+            null
+        }
+        val architecture = peInfo.architecture ?: dllArch ?: "x86_64"
+        val translatorLabel = if (architecture == "x86") "Box86/WoW64" else "Box64"
+
+        val missingDeps = buildList {
+            if (matchedDataDir == null) add("*_Data folder missing")
+            if (unityPlayerDll == null && gameAssemblyDll != null) add("UnityPlayer.dll missing")
+        }
+
+        val summaryParts = buildList {
+            add(primaryExe.name)
+            add(architecture)
+            scriptingBackend?.let { add(it) }
+            unityVersion?.let { add("Unity $it") }
+            if (hasStreamingAssets) add("StreamingAssets")
+        }
+
+        val confidence = if (matchedDataDir != null && (unityPlayerDll != null || scriptingBackend != null)) {
+            DetectionConfidence.HIGH
+        } else {
+            DetectionConfidence.MEDIUM
+        }
+
+        return GameValidationInfo(
+            status = ValidationStatus.VALID_UNITY,
+            engine = GameEngine.UNITY,
+            confidence = confidence,
+            detectedTitle = resolvedTitle,
+            dataFileName = primaryExe.name,
+            engineVersion = unityVersion,
+            scriptingBackend = scriptingBackend,
+            hasStreamingAssets = hasStreamingAssets,
+            missingDependencies = missingDeps,
+            recommendedConfig = buildString {
+                append("PC Runtime · Wine + $translatorLabel + DXVK")
+                if (!scriptingBackend.isNullOrBlank()) append(" · $scriptingBackend")
+            },
+            summary = summaryParts.joinToString(" · "),
+            architecture = architecture
+        )
+    }
+
+    internal fun inspectPeHeader(bytes: ByteArray): PeBinaryInfo {
+        if (bytes.size < 2 || bytes[0] != 0x4D.toByte() || bytes[1] != 0x5A.toByte()) {
+            return PeBinaryInfo(hasMz = false, hasPe = false, architecture = null)
+        }
+        if (bytes.size < 0x40) {
+            return PeBinaryInfo(hasMz = true, hasPe = false, architecture = null)
+        }
+        val peOffset = readUInt32LE(bytes, 0x3C)
+        if (peOffset < 0x40L || peOffset + 6L > bytes.size.toLong()) {
+            return PeBinaryInfo(hasMz = true, hasPe = false, architecture = null)
+        }
+        val off = peOffset.toInt()
+        val hasPe = bytes[off] == 'P'.code.toByte() &&
+            bytes[off + 1] == 'E'.code.toByte() &&
+            bytes[off + 2] == 0.toByte() &&
+            bytes[off + 3] == 0.toByte()
+        if (!hasPe) {
+            return PeBinaryInfo(hasMz = true, hasPe = false, architecture = null)
+        }
+        val machine = (bytes[off + 4].toInt() and 0xFF) or ((bytes[off + 5].toInt() and 0xFF) shl 8)
+        val arch = when (machine) {
+            0x8664 -> "x86_64"
+            0x014C -> "x86"
+            0xAA64 -> "arm64"
+            else -> null
+        }
+        return PeBinaryInfo(hasMz = true, hasPe = true, architecture = arch)
+    }
+
+    internal fun extractUnityVersionFromHeader(bytes: ByteArray): String? {
+        if (bytes.isEmpty()) return null
+        val ascii = buildString(bytes.size) {
+            for (b in bytes) {
+                val c = b.toInt() and 0xFF
+                append(if (c in 0x20..0x7E) c.toChar() else ' ')
+            }
+        }
+        return UNITY_VERSION_REGEX.find(ascii)?.groupValues?.getOrNull(1)
     }
 
     private fun inspectGameMakerInDir(

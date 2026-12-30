@@ -53,4 +53,39 @@ internal object SurfaceStyle {
         }
         return RippleDrawable(ColorStateList.valueOf(rippleColor), content, mask)
     }
+
+    fun gradientCard(
+        context: Context,
+        startColor: Int,
+        endColor: Int,
+        strokeColor: Int = Color.TRANSPARENT,
+        strokeWidthDp: Float = 1f,
+        radiusDp: Float = 14f,
+        orientation: GradientDrawable.Orientation = GradientDrawable.Orientation.TOP_BOTTOM
+    ): GradientDrawable = GradientDrawable(orientation, intArrayOf(startColor, endColor)).apply {
+        shape = GradientDrawable.RECTANGLE
+        cornerRadius = radiusDp.dpF(context)
+        if (strokeColor != Color.TRANSPARENT && strokeWidthDp > 0f) {
+            setStroke(strokeWidthDp.dpF(context).toInt().coerceAtLeast(1), strokeColor)
+        }
+    }
+
+    fun luminousRipple(
+        context: Context,
+        startColor: Int,
+        endColor: Int,
+        rippleColor: Int,
+        strokeColor: Int,
+        radiusDp: Float = 14f
+    ): RippleDrawable {
+        val content = gradientCard(context, startColor, endColor, strokeColor, 1f, radiusDp)
+        val mask = rounded(context, Color.WHITE, Color.TRANSPARENT, 0f, radiusDp)
+        return RippleDrawable(ColorStateList.valueOf(rippleColor), content, mask)
+    }
+
+    fun pill(
+        context: Context,
+        fillColor: Int,
+        strokeColor: Int = Color.TRANSPARENT
+    ): GradientDrawable = rounded(context, fillColor, strokeColor, 1f, radiusDp = 99f)
 }
