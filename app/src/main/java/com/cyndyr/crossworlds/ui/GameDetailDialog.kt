@@ -42,6 +42,9 @@ internal class GameDetailDialog(
     private val onLaunchChapter: ((Int) -> String?)? = null,
     private val onSelectChapterFolder: ((Int) -> Unit)? = null,
     private val onClearChapterFolder: ((Int) -> Unit)? = null,
+    private val steamAppId: Long? = null,
+    private val onLaunchSteam: (() -> String?)? = null,
+    private val onOpenInSteam: (() -> String?)? = null,
     private val onLaunch: () -> String?,
     private val onOpenProfile: () -> Unit = {},
     private val onManageSaves: () -> Unit = {},
@@ -225,6 +228,9 @@ internal class GameDetailDialog(
         } else {
             addMetaRow(metaBox, "Playtime", "No recorded sessions yet", inkMuted, inkMuted)
         }
+        if (steamAppId != null && steamAppId > 0L) {
+            addMetaRow(metaBox, "Steam AppID", steamAppId.toString(), inkMuted, accentColor)
+        }
         body.addView(metaBox)
 
         // Launch status message (shown honestly when user presses Launch)
@@ -270,6 +276,44 @@ internal class GameDetailDialog(
                 topMargin = 12.dp(context)
             }
         )
+
+        if (steamAppId != null && steamAppId > 0L && (onLaunchSteam != null || onOpenInSteam != null)) {
+            val steamRow = LinearLayout(context).apply {
+                orientation = LinearLayout.HORIZONTAL
+                setPadding(0, 8.dp(context), 0, 0)
+            }
+            if (onLaunchSteam != null) {
+                steamRow.addView(
+                    secondaryBtn("Launch via Steam", surfaceRaised, pressed, border, accentColor) {
+                        val msg = onLaunchSteam.invoke()
+                        if (msg != null) {
+                            launchNotice.text = msg
+                            launchNotice.visibility = View.VISIBLE
+                        } else {
+                            dlg.dismiss()
+                        }
+                    },
+                    LinearLayout.LayoutParams(0, 48.dp(context), 1f)
+                )
+            }
+            if (onOpenInSteam != null) {
+                steamRow.addView(
+                    secondaryBtn("Open in Steam", surfaceRaised, pressed, border, inkSecondary) {
+                        val msg = onOpenInSteam.invoke()
+                        if (msg != null) {
+                            launchNotice.text = msg
+                            launchNotice.visibility = View.VISIBLE
+                        } else {
+                            dlg.dismiss()
+                        }
+                    },
+                    LinearLayout.LayoutParams(0, 48.dp(context), 1f).apply {
+                        if (onLaunchSteam != null) marginStart = 8.dp(context)
+                    }
+                )
+            }
+            body.addView(steamRow)
+        }
 
         if (!chapterOptions.isNullOrEmpty() && onLaunchChapter != null) {
             body.addView(

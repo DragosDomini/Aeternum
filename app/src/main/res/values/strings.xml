@@ -15,6 +15,7 @@
     <string name="import_custom_meta">Select any GameMaker folder</string>
     <string name="import_action_label">Add</string>
     <string name="section_library_title">Library</string>
+    <string name="section_steam_library_title">Steam Library</string>
     <string name="empty_library_title">No games yet</string>
     <string name="empty_library_subtitle">Add a folder above to see it here.</string>
     <string name="status_imported_pending">Runtime pending</string>
@@ -158,8 +159,11 @@
     <string name="status_needs_check">Needs folder check</string>
     <string name="toast_rescan_done">Re-scan complete.</string>
     <string name="portal_banner_title">AETERNUM PORTAL</string>
+    <string name="portal_banner_launch">Launch Portal</string>
     <string name="portal_banner_unavailable">Unavailable</string>
     <string name="portal_banner_toast">Coming 2027</string>
+    <string name="return_to_aeternum">Return to Aeternum</string>
+    <string name="back_to_command_center">Back to Command Center</string>
     <string name="settings_section_app_icon">App icon</string>
     <string name="settings_app_icon_help">Change the Aeternum icon on your home screen. Your launcher may take a few seconds to refresh.</string>
     <string name="toast_app_icon_changed">App icon set to %1$s.</string>

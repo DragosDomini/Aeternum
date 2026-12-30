@@ -56,6 +56,8 @@ build CMakeFiles/butterscotch.dir/src/binary_reader.c.o: C_COMPILER__butterscotc
   INCLUDES = -I/app/applet/app/src/main/cpp/butterscotch/src -I/app/applet/app/src/main/cpp/butterscotch/vendor/miniaudio -I/app/applet/app/src/main/cpp/butterscotch/src/audio/miniaudio -I/app/applet/app/src/main/cpp/butterscotch/vendor/md5 -I/app/applet/app/src/main/cpp/butterscotch/vendor/base64 -I/app/applet/app/src/main/cpp/butterscotch/src/gl -I/app/applet/app/src/main/cpp/butterscotch/src/gl_common -I/app/applet/app/src/main/cpp/butterscotch/src/image -I/app/applet/app/src/main/cpp/butterscotch/vendor/stb/image -I/app/applet/app/src/main/cpp/butterscotch/vendor/bzip2 -isystem /app/applet/app/src/main/cpp/butterscotch/vendor/stb/vorbis -isystem /app/applet/app/src/main/cpp/butterscotch/vendor/stb/ds -isystem /app/applet/app/src/main/cpp/butterscotch/vendor/sha1
   OBJECT_DIR = CMakeFiles/butterscotch.dir
   OBJECT_FILE_DIR = CMakeFiles/butterscotch.dir/src
+  TARGET_COMPILE_PDB = CMakeFiles/butterscotch.dir/
+  TARGET_PDB = /app/applet/app/build/intermediates/cxx/Debug/491uq2r4/obj/x86_64/libbutterscotch.pdb
 
 build CMakeFiles/butterscotch.dir/src/data_win.c.o: C_COMPILER__butterscotch_Debug /app/applet/app/src/main/cpp/butterscotch/src/data_win.c || cmake_object_order_depends_target_butterscotch
   DEFINES = -DBUTTERSCOTCH_COMMIT_DATE=\"unknown\" -DBUTTERSCOTCH_COMMIT_HASH=\"unknown\" -DENABLE_GLES -DENABLE_MODERN_GL -DENABLE_VM_GML_PROFILER -DENABLE_VM_STUB_LOGS -DENABLE_VM_TRACING -DENABLE_WAD14 -DENABLE_WAD16 -DENABLE_WAD17 -DPLATFORM_ANDROID -DUSE_MINIAUDIO -Dbutterscotch_EXPORTS
@@ -64,6 +66,8 @@ build CMakeFiles/butterscotch.dir/src/data_win.c.o: C_COMPILER__butterscotch_Deb
   INCLUDES = -I/app/applet/app/src/main/cpp/butterscotch/src -I/app/applet/app/src/main/cpp/butterscotch/vendor/miniaudio -I/app/applet/app/src/main/cpp/butterscotch/src/audio/miniaudio -I/app/applet/app/src/main/cpp/butterscotch/vendor/md5 -I/app/applet/app/src/main/cpp/butterscotch/vendor/base64 -I/app/applet/app/src/main/cpp/butterscotch/src/gl -I/app/applet/app/src/main/cpp/butterscotch/src/gl_common -I/app/applet/app/src/main/cpp/butterscotch/src/image -I/app/applet/app/src/main/cpp/butterscotch/vendor/stb/image -I/app/applet/app/src/main/cpp/butterscotch/vendor/bzip2 -isystem /app/applet/app/src/main/cpp/butterscotch/vendor/stb/vorbis -isystem /app/applet/app/src/main/cpp/butterscotch/vendor/stb/ds -isystem /app/applet/app/src/main/cpp/butterscotch/vendor/sha1
   OBJECT_DIR = CMakeFiles/butterscotch.dir
   OBJECT_FILE_DIR = CMakeFiles/butterscotch.dir/src
+  TARGET_COMPILE_PDB = CMakeFiles/butterscotch.dir/
+  TARGET_PDB = /app/applet/app/build/intermediates/cxx/Debug/491uq2r4/obj/x86_64/libbutterscotch.pdb
 
 build CMakeFiles/butterscotch.dir/src/data_win_print.c.o: C_COMPILER__butterscotch_Debug /app/applet/app/src/main/cpp/butterscotch/src/data_win_print.c || cmake_object_order_depends_target_butterscotch
   DEFINES = -DBUTTERSCOTCH_COMMIT_DATE=\"unknown\" -DBUTTERSCOTCH_COMMIT_HASH=\"unknown\" -DENABLE_GLES -DENABLE_MODERN_GL -DENABLE_VM_GML_PROFILER -DENABLE_VM_STUB_LOGS -DENABLE_VM_TRACING -DENABLE_WAD14 -DENABLE_WAD16 -DENABLE_WAD17 -DPLATFORM_ANDROID -DUSE_MINIAUDIO -Dbutterscotch_EXPORTS
@@ -72,6 +76,8 @@ build CMakeFiles/butterscotch.dir/src/data_win_print.c.o: C_COMPILER__butterscot
   INCLUDES = -I/app/applet/app/src/main/cpp/butterscotch/src -I/app/applet/app/src/main/cpp/butterscotch/vendor/miniaudio -I/app/applet/app/src/main/cpp/butterscotch/src/audio/miniaudio -I/app/applet/app/src/main/cpp/butterscotch/vendor/md5 -I/app/applet/app/src/main/cpp/butterscotch/vendor/base64 -I/app/applet/app/src/main/cpp/butterscotch/src/gl -I/app/applet/app/src/main/cpp/butterscotch/src/gl_common -I/app/applet/app/src/main/cpp/butterscotch/src/image -I/app/applet/app/src/main/cpp/butterscotch/vendor/stb/image -I/app/applet/app/src/main/cpp/butterscotch/vendor/bzip2 -isystem /app/applet/app/src/main/cpp/butterscotch/vendor/stb/vorbis -isystem /app/applet/app/src/main/cpp/butterscotch/vendor/stb/ds -isystem /app/applet/app/src/main/cpp/butterscotch/vendor/sha1
   OBJECT_DIR = CMakeFiles/butterscotch.dir
   OBJECT_FILE_DIR = CMakeFiles/butterscotch.dir/src
+  TARGET_COMPILE_PDB = CMakeFiles/butterscotch.dir/
+  TARGET_PDB = /app/applet/app/build/intermediates/cxx/Debug/491uq2r4/obj/x86_64/libbutterscotch.pdb
 
 build CMakeFiles/butterscotch.dir/src/debug_overlay.c.o: C_COMPILER__butterscotch_Debug /app/applet/app/src/main/cpp/butterscotch/src/debug_overlay.c || cmake_object_order_depends_target_butterscotch
   DEFINES = -DBUTTERSCOTCH_COMMIT_DATE=\"unknown\" -DBUTTERSCOTCH_COMMIT_HASH=\"unknown\" -DENABLE_GLES -DENABLE_MODERN_GL -DENABLE_VM_GML_PROFILER -DENABLE_VM_STUB_LOGS -DENABLE_VM_TRACING -DENABLE_WAD14 -DENABLE_WAD16 -DENABLE_WAD17 -DPLATFORM_ANDROID -DUSE_MINIAUDIO -Dbutterscotch_EXPORTS
@@ -80,6 +86,8 @@ build CMakeFiles/butterscotch.dir/src/debug_overlay.c.o: C_COMPILER__butterscotc
   INCLUDES = -I/app/applet/app/src/main/cpp/butterscotch/src -I/app/applet/app/src/main/cpp/butterscotch/vendor/miniaudio -I/app/applet/app/src/main/cpp/butterscotch/src/audio/miniaudio -I/app/applet/app/src/main/cpp/butterscotch/vendor/md5 -I/app/applet/app/src/main/cpp/butterscotch/vendor/base64 -I/app/applet/app/src/main/cpp/butterscotch/src/gl -I/app/applet/app/src/main/cpp/butterscotch/src/gl_common -I/app/applet/app/src/main/cpp/butterscotch/src/image -I/app/applet/app/src/main/cpp/butterscotch/vendor/stb/image -I/app/applet/app/src/main/cpp/butterscotch/vendor/bzip2 -isystem /app/applet/app/src/main/cpp/butterscotch/vendor/stb/vorbis -isystem /app/applet/app/src/main/cpp/butterscotch/vendor/stb/ds -isystem /app/applet/app/src/main/cpp/butterscotch/vendor/sha1
   OBJECT_DIR = CMakeFiles/butterscotch.dir
   OBJECT_FILE_DIR = CMakeFiles/butterscotch.dir/src
+  TARGET_COMPILE_PDB = CMakeFiles/butterscotch.dir/
+  TARGET_PDB = /app/applet/app/build/intermediates/cxx/Debug/491uq2r4/obj/x86_64/libbutterscotch.pdb
 
 build CMakeFiles/butterscotch.dir/src/diag.c.o: C_COMPILER__butterscotch_Debug /app/applet/app/src/main/cpp/butterscotch/src/diag.c || cmake_object_order_depends_target_butterscotch
   DEFINES = -DBUTTERSCOTCH_COMMIT_DATE=\"unknown\" -DBUTTERSCOTCH_COMMIT_HASH=\"unknown\" -DENABLE_GLES -DENABLE_MODERN_GL -DENABLE_VM_GML_PROFILER -DENABLE_VM_STUB_LOGS -DENABLE_VM_TRACING -DENABLE_WAD14 -DENABLE_WAD16 -DENABLE_WAD17 -DPLATFORM_ANDROID -DUSE_MINIAUDIO -Dbutterscotch_EXPORTS
@@ -88,6 +96,8 @@ build CMakeFiles/butterscotch.dir/src/diag.c.o: C_COMPILER__butterscotch_Debug /
   INCLUDES = -I/app/applet/app/src/main/cpp/butterscotch/src -I/app/applet/app/src/main/cpp/butterscotch/vendor/miniaudio -I/app/applet/app/src/main/cpp/butterscotch/src/audio/miniaudio -I/app/applet/app/src/main/cpp/butterscotch/vendor/md5 -I/app/applet/app/src/main/cpp/butterscotch/vendor/base64 -I/app/applet/app/src/main/cpp/butterscotch/src/gl -I/app/applet/app/src/main/cpp/butterscotch/src/gl_common -I/app/applet/app/src/main/cpp/butterscotch/src/image -I/app/applet/app/src/main/cpp/butterscotch/vendor/stb/image -I/app/applet/app/src/main/cpp/butterscotch/vendor/bzip2 -isystem /app/applet/app/src/main/cpp/butterscotch/vendor/stb/vorbis -isystem /app/applet/app/src/main/cpp/butterscotch/vendor/stb/ds -isystem /app/applet/app/src/main/cpp/butterscotch/vendor/sha1
   OBJECT_DIR = CMakeFiles/butterscotch.dir
   OBJECT_FILE_DIR = CMakeFiles/butterscotch.dir/src
+  TARGET_COMPILE_PDB = CMakeFiles/butterscotch.dir/
+  TARGET_PDB = /app/applet/app/build/intermediates/cxx/Debug/491uq2r4/obj/x86_64/libbutterscotch.pdb
 
 build CMakeFiles/butterscotch.dir/src/event_table.c.o: C_COMPILER__butterscotch_Debug /app/applet/app/src/main/cpp/butterscotch/src/event_table.c || cmake_object_order_depends_target_butterscotch
   DEFINES = -DBUTTERSCOTCH_COMMIT_DATE=\"unknown\" -DBUTTERSCOTCH_COMMIT_HASH=\"unknown\" -DENABLE_GLES -DENABLE_MODERN_GL -DENABLE_VM_GML_PROFILER -DENABLE_VM_STUB_LOGS -DENABLE_VM_TRACING -DENABLE_WAD14 -DENABLE_WAD16 -DENABLE_WAD17 -DPLATFORM_ANDROID -DUSE_MINIAUDIO -Dbutterscotch_EXPORTS
@@ -96,6 +106,8 @@ build CMakeFiles/butterscotch.dir/src/event_table.c.o: C_COMPILER__butterscotch_
   INCLUDES = -I/app/applet/app/src/main/cpp/butterscotch/src -I/app/applet/app/src/main/cpp/butterscotch/vendor/miniaudio -I/app/applet/app/src/main/cpp/butterscotch/src/audio/miniaudio -I/app/applet/app/src/main/cpp/butterscotch/vendor/md5 -I/app/applet/app/src/main/cpp/butterscotch/vendor/base64 -I/app/applet/app/src/main/cpp/butterscotch/src/gl -I/app/applet/app/src/main/cpp/butterscotch/src/gl_common -I/app/applet/app/src/main/cpp/butterscotch/src/image -I/app/applet/app/src/main/cpp/butterscotch/vendor/stb/image -I/app/applet/app/src/main/cpp/butterscotch/vendor/bzip2 -isystem /app/applet/app/src/main/cpp/butterscotch/vendor/stb/vorbis -isystem /app/applet/app/src/main/cpp/butterscotch/vendor/stb/ds -isystem /app/applet/app/src/main/cpp/butterscotch/vendor/sha1
   OBJECT_DIR = CMakeFiles/butterscotch.dir
   OBJECT_FILE_DIR = CMakeFiles/butterscotch.dir/src
+  TARGET_COMPILE_PDB = CMakeFiles/butterscotch.dir/
+  TARGET_PDB = /app/applet/app/build/intermediates/cxx/Debug/491uq2r4/obj/x86_64/libbutterscotch.pdb
 
 build CMakeFiles/butterscotch.dir/src/gettime.c.o: C_COMPILER__butterscotch_Debug /app/applet/app/src/main/cpp/butterscotch/src/gettime.c || cmake_object_order_depends_target_butterscotch
   DEFINES = -DBUTTERSCOTCH_COMMIT_DATE=\"unknown\" -DBUTTERSCOTCH_COMMIT_HASH=\"unknown\" -DENABLE_GLES -DENABLE_MODERN_GL -DENABLE_VM_GML_PROFILER -DENABLE_VM_STUB_LOGS -DENABLE_VM_TRACING -DENABLE_WAD14 -DENABLE_WAD16 -DENABLE_WAD17 -DPLATFORM_ANDROID -DUSE_MINIAUDIO -Dbutterscotch_EXPORTS
@@ -104,6 +116,8 @@ build CMakeFiles/butterscotch.dir/src/gettime.c.o: C_COMPILER__butterscotch_Debu
   INCLUDES = -I/app/applet/app/src/main/cpp/butterscotch/src -I/app/applet/app/src/main/cpp/butterscotch/vendor/miniaudio -I/app/applet/app/src/main/cpp/butterscotch/src/audio/miniaudio -I/app/applet/app/src/main/cpp/butterscotch/vendor/md5 -I/app/applet/app/src/main/cpp/butterscotch/vendor/base64 -I/app/applet/app/src/main/cpp/butterscotch/src/gl -I/app/applet/app/src/main/cpp/butterscotch/src/gl_common -I/app/applet/app/src/main/cpp/butterscotch/src/image -I/app/applet/app/src/main/cpp/butterscotch/vendor/stb/image -I/app/applet/app/src/main/cpp/butterscotch/vendor/bzip2 -isystem /app/applet/app/src/main/cpp/butterscotch/vendor/stb/vorbis -isystem /app/applet/app/src/main/cpp/butterscotch/vendor/stb/ds -isystem /app/applet/app/src/main/cpp/butterscotch/vendor/sha1
   OBJECT_DIR = CMakeFiles/butterscotch.dir
   OBJECT_FILE_DIR = CMakeFiles/butterscotch.dir/src
+  TARGET_COMPILE_PDB = CMakeFiles/butterscotch.dir/
+  TARGET_PDB = /app/applet/app/build/intermediates/cxx/Debug/491uq2r4/obj/x86_64/libbutterscotch.pdb
 
 build CMakeFiles/butterscotch.dir/src/gml_array.c.o: C_COMPILER__butterscotch_Debug /app/applet/app/src/main/cpp/butterscotch/src/gml_array.c || cmake_object_order_depends_target_butterscotch
   DEFINES = -DBUTTERSCOTCH_COMMIT_DATE=\"unknown\" -DBUTTERSCOTCH_COMMIT_HASH=\"unknown\" -DENABLE_GLES -DENABLE_MODERN_GL -DENABLE_VM_GML_PROFILER -DENABLE_VM_STUB_LOGS -DENABLE_VM_TRACING -DENABLE_WAD14 -DENABLE_WAD16 -DENABLE_WAD17 -DPLATFORM_ANDROID -DUSE_MINIAUDIO -Dbutterscotch_EXPORTS
@@ -112,6 +126,8 @@ build CMakeFiles/butterscotch.dir/src/gml_array.c.o: C_COMPILER__butterscotch_De
   INCLUDES = -I/app/applet/app/src/main/cpp/butterscotch/src -I/app/applet/app/src/main/cpp/butterscotch/vendor/miniaudio -I/app/applet/app/src/main/cpp/butterscotch/src/audio/miniaudio -I/app/applet/app/src/main/cpp/butterscotch/vendor/md5 -I/app/applet/app/src/main/cpp/butterscotch/vendor/base64 -I/app/applet/app/src/main/cpp/butterscotch/src/gl -I/app/applet/app/src/main/cpp/butterscotch/src/gl_common -I/app/applet/app/src/main/cpp/butterscotch/src/image -I/app/applet/app/src/main/cpp/butterscotch/vendor/stb/image -I/app/applet/app/src/main/cpp/butterscotch/vendor/bzip2 -isystem /app/applet/app/src/main/cpp/butterscotch/vendor/stb/vorbis -isystem /app/applet/app/src/main/cpp/butterscotch/vendor/stb/ds -isystem /app/applet/app/src/main/cpp/butterscotch/vendor/sha1
   OBJECT_DIR = CMakeFiles/butterscotch.dir
   OBJECT_FILE_DIR = CMakeFiles/butterscotch.dir/src
+  TARGET_COMPILE_PDB = CMakeFiles/butterscotch.dir/
+  TARGET_PDB = /app/applet/app/build/intermediates/cxx/Debug/491uq2r4/obj/x86_64/libbutterscotch.pdb
 
 build CMakeFiles/butterscotch.dir/src/gml_method.c.o: C_COMPILER__butterscotch_Debug /app/applet/app/src/main/cpp/butterscotch/src/gml_method.c || cmake_object_order_depends_target_butterscotch
   DEFINES = -DBUTTERSCOTCH_COMMIT_DATE=\"unknown\" -DBUTTERSCOTCH_COMMIT_HASH=\"unknown\" -DENABLE_GLES -DENABLE_MODERN_GL -DENABLE_VM_GML_PROFILER -DENABLE_VM_STUB_LOGS -DENABLE_VM_TRACING -DENABLE_WAD14 -DENABLE_WAD16 -DENABLE_WAD17 -DPLATFORM_ANDROID -DUSE_MINIAUDIO -Dbutterscotch_EXPORTS
@@ -120,6 +136,8 @@ build CMakeFiles/butterscotch.dir/src/gml_method.c.o: C_COMPILER__butterscotch_D
   INCLUDES = -I/app/applet/app/src/main/cpp/butterscotch/src -I/app/applet/app/src/main/cpp/butterscotch/vendor/miniaudio -I/app/applet/app/src/main/cpp/butterscotch/src/audio/miniaudio -I/app/applet/app/src/main/cpp/butterscotch/vendor/md5 -I/app/applet/app/src/main/cpp/butterscotch/vendor/base64 -I/app/applet/app/src/main/cpp/butterscotch/src/gl -I/app/applet/app/src/main/cpp/butterscotch/src/gl_common -I/app/applet/app/src/main/cpp/butterscotch/src/image -I/app/applet/app/src/main/cpp/butterscotch/vendor/stb/image -I/app/applet/app/src/main/cpp/butterscotch/vendor/bzip2 -isystem /app/applet/app/src/main/cpp/butterscotch/vendor/stb/vorbis -isystem /app/applet/app/src/main/cpp/butterscotch/vendor/stb/ds -isystem /app/applet/app/src/main/cpp/butterscotch/vendor/sha1
   OBJECT_DIR = CMakeFiles/butterscotch.dir
   OBJECT_FILE_DIR = CMakeFiles/butterscotch.dir/src
+  TARGET_COMPILE_PDB = CMakeFiles/butterscotch.dir/
+  TARGET_PDB = /app/applet/app/build/intermediates/cxx/Debug/491uq2r4/obj/x86_64/libbutterscotch.pdb
 
 build CMakeFiles/butterscotch.dir/src/ini.c.o: C_COMPILER__butterscotch_Debug /app/applet/app/src/main/cpp/butterscotch/src/ini.c || cmake_object_order_depends_target_butterscotch
   DEFINES = -DBUTTERSCOTCH_COMMIT_DATE=\"unknown\" -DBUTTERSCOTCH_COMMIT_HASH=\"unknown\" -DENABLE_GLES -DENABLE_MODERN_GL -DENABLE_VM_GML_PROFILER -DENABLE_VM_STUB_LOGS -DENABLE_VM_TRACING -DENABLE_WAD14 -DENABLE_WAD16 -DENABLE_WAD17 -DPLATFORM_ANDROID -DUSE_MINIAUDIO -Dbutterscotch_EXPORTS
@@ -128,6 +146,8 @@ build CMakeFiles/butterscotch.dir/src/ini.c.o: C_COMPILER__butterscotch_Debug /a
   INCLUDES = -I/app/applet/app/src/main/cpp/butterscotch/src -I/app/applet/app/src/main/cpp/butterscotch/vendor/miniaudio -I/app/applet/app/src/main/cpp/butterscotch/src/audio/miniaudio -I/app/applet/app/src/main/cpp/butterscotch/vendor/md5 -I/app/applet/app/src/main/cpp/butterscotch/vendor/base64 -I/app/applet/app/src/main/cpp/butterscotch/src/gl -I/app/applet/app/src/main/cpp/butterscotch/src/gl_common -I/app/applet/app/src/main/cpp/butterscotch/src/image -I/app/applet/app/src/main/cpp/butterscotch/vendor/stb/image -I/app/applet/app/src/main/cpp/butterscotch/vendor/bzip2 -isystem /app/applet/app/src/main/cpp/butterscotch/vendor/stb/vorbis -isystem /app/applet/app/src/main/cpp/butterscotch/vendor/stb/ds -isystem /app/applet/app/src/main/cpp/butterscotch/vendor/sha1
   OBJECT_DIR = CMakeFiles/butterscotch.dir
   OBJECT_FILE_DIR = CMakeFiles/butterscotch.dir/src
+  TARGET_COMPILE_PDB = CMakeFiles/butterscotch.dir/
+  TARGET_PDB = /app/applet/app/build/intermediates/cxx/Debug/491uq2r4/obj/x86_64/libbutterscotch.pdb
 
 build CMakeFiles/butterscotch.dir/src/input_recording.c.o: C_COMPILER__butterscotch_Debug /app/applet/app/src/main/cpp/butterscotch/src/input_recording.c || cmake_object_order_depends_target_butterscotch
   DEFINES = -DBUTTERSCOTCH_COMMIT_DATE=\"unknown\" -DBUTTERSCOTCH_COMMIT_HASH=\"unknown\" -DENABLE_GLES -DENABLE_MODERN_GL -DENABLE_VM_GML_PROFILER -DENABLE_VM_STUB_LOGS -DENABLE_VM_TRACING -DENABLE_WAD14 -DENABLE_WAD16 -DENABLE_WAD17 -DPLATFORM_ANDROID -DUSE_MINIAUDIO -Dbutterscotch_EXPORTS
@@ -136,6 +156,8 @@ build CMakeFiles/butterscotch.dir/src/input_recording.c.o: C_COMPILER__buttersco
   INCLUDES = -I/app/applet/app/src/main/cpp/butterscotch/src -I/app/applet/app/src/main/cpp/butterscotch/vendor/miniaudio -I/app/applet/app/src/main/cpp/butterscotch/src/audio/miniaudio -I/app/applet/app/src/main/cpp/butterscotch/vendor/md5 -I/app/applet/app/src/main/cpp/butterscotch/vendor/base64 -I/app/applet/app/src/main/cpp/butterscotch/src/gl -I/app/applet/app/src/main/cpp/butterscotch/src/gl_common -I/app/applet/app/src/main/cpp/butterscotch/src/image -I/app/applet/app/src/main/cpp/butterscotch/vendor/stb/image -I/app/applet/app/src/main/cpp/butterscotch/vendor/bzip2 -isystem /app/applet/app/src/main/cpp/butterscotch/vendor/stb/vorbis -isystem /app/applet/app/src/main/cpp/butterscotch/vendor/stb/ds -isystem /app/applet/app/src/main/cpp/butterscotch/vendor/sha1
   OBJECT_DIR = CMakeFiles/butterscotch.dir
   OBJECT_FILE_DIR = CMakeFiles/butterscotch.dir/src
+  TARGET_COMPILE_PDB = CMakeFiles/butterscotch.dir/
+  TARGET_PDB = /app/applet/app/build/intermediates/cxx/Debug/491uq2r4/obj/x86_64/libbutterscotch.pdb
 
 build CMakeFiles/butterscotch.dir/src/instance.c.o: C_COMPILER__butterscotch_Debug /app/applet/app/src/main/cpp/butterscotch/src/instance.c || cmake_object_order_depends_target_butterscotch
   DEFINES = -DBUTTERSCOTCH_COMMIT_DATE=\"unknown\" -DBUTTERSCOTCH_COMMIT_HASH=\"unknown\" -DENABLE_GLES -DENABLE_MODERN_GL -DENABLE_VM_GML_PROFILER -DENABLE_VM_STUB_LOGS -DENABLE_VM_TRACING -DENABLE_WAD14 -DENABLE_WAD16 -DENABLE_WAD17 -DPLATFORM_ANDROID -DUSE_MINIAUDIO -Dbutterscotch_EXPORTS
@@ -144,6 +166,8 @@ build CMakeFiles/butterscotch.dir/src/instance.c.o: C_COMPILER__butterscotch_Deb
   INCLUDES = -I/app/applet/app/src/main/cpp/butterscotch/src -I/app/applet/app/src/main/cpp/butterscotch/vendor/miniaudio -I/app/applet/app/src/main/cpp/butterscotch/src/audio/miniaudio -I/app/applet/app/src/main/cpp/butterscotch/vendor/md5 -I/app/applet/app/src/main/cpp/butterscotch/vendor/base64 -I/app/applet/app/src/main/cpp/butterscotch/src/gl -I/app/applet/app/src/main/cpp/butterscotch/src/gl_common -I/app/applet/app/src/main/cpp/butterscotch/src/image -I/app/applet/app/src/main/cpp/butterscotch/vendor/stb/image -I/app/applet/app/src/main/cpp/butterscotch/vendor/bzip2 -isystem /app/applet/app/src/main/cpp/butterscotch/vendor/stb/vorbis -isystem /app/applet/app/src/main/cpp/butterscotch/vendor/stb/ds -isystem /app/applet/app/src/main/cpp/butterscotch/vendor/sha1
   OBJECT_DIR = CMakeFiles/butterscotch.dir
   OBJECT_FILE_DIR = CMakeFiles/butterscotch.dir/src
+  TARGET_COMPILE_PDB = CMakeFiles/butterscotch.dir/
+  TARGET_PDB = /app/applet/app/build/intermediates/cxx/Debug/491uq2r4/obj/x86_64/libbutterscotch.pdb
 
 build CMakeFiles/butterscotch.dir/src/int_int_hashmap.c.o: C_COMPILER__butterscotch_Debug /app/applet/app/src/main/cpp/butterscotch/src/int_int_hashmap.c || cmake_object_order_depends_target_butterscotch
   DEFINES = -DBUTTERSCOTCH_COMMIT_DATE=\"unknown\" -DBUTTERSCOTCH_COMMIT_HASH=\"unknown\" -DENABLE_GLES -DENABLE_MODERN_GL -DENABLE_VM_GML_PROFILER -DENABLE_VM_STUB_LOGS -DENABLE_VM_TRACING -DENABLE_WAD14 -DENABLE_WAD16 -DENABLE_WAD17 -DPLATFORM_ANDROID -DUSE_MINIAUDIO -Dbutterscotch_EXPORTS
@@ -152,6 +176,8 @@ build CMakeFiles/butterscotch.dir/src/int_int_hashmap.c.o: C_COMPILER__buttersco
   INCLUDES = -I/app/applet/app/src/main/cpp/butterscotch/src -I/app/applet/app/src/main/cpp/butterscotch/vendor/miniaudio -I/app/applet/app/src/main/cpp/butterscotch/src/audio/miniaudio -I/app/applet/app/src/main/cpp/butterscotch/vendor/md5 -I/app/applet/app/src/main/cpp/butterscotch/vendor/base64 -I/app/applet/app/src/main/cpp/butterscotch/src/gl -I/app/applet/app/src/main/cpp/butterscotch/src/gl_common -I/app/applet/app/src/main/cpp/butterscotch/src/image -I/app/applet/app/src/main/cpp/butterscotch/vendor/stb/image -I/app/applet/app/src/main/cpp/butterscotch/vendor/bzip2 -isystem /app/applet/app/src/main/cpp/butterscotch/vendor/stb/vorbis -isystem /app/applet/app/src/main/cpp/butterscotch/vendor/stb/ds -isystem /app/applet/app/src/main/cpp/butterscotch/vendor/sha1
   OBJECT_DIR = CMakeFiles/butterscotch.dir
   OBJECT_FILE_DIR = CMakeFiles/butterscotch.dir/src
+  TARGET_COMPILE_PDB = CMakeFiles/butterscotch.dir/
+  TARGET_PDB = /app/applet/app/build/intermediates/cxx/Debug/491uq2r4/obj/x86_64/libbutterscotch.pdb
 
 build CMakeFiles/butterscotch.dir/src/int_rvalue_hashmap.c.o: C_COMPILER__butterscotch_Debug /app/applet/app/src/main/cpp/butterscotch/src/int_rvalue_hashmap.c || cmake_object_order_depends_target_butterscotch
   DEFINES = -DBUTTERSCOTCH_COMMIT_DATE=\"unknown\" -DBUTTERSCOTCH_COMMIT_HASH=\"unknown\" -DENABLE_GLES -DENABLE_MODERN_GL -DENABLE_VM_GML_PROFILER -DENABLE_VM_STUB_LOGS -DENABLE_VM_TRACING -DENABLE_WAD14 -DENABLE_WAD16 -DENABLE_WAD17 -DPLATFORM_ANDROID -DUSE_MINIAUDIO -Dbutterscotch_EXPORTS
@@ -160,6 +186,8 @@ build CMakeFiles/butterscotch.dir/src/int_rvalue_hashmap.c.o: C_COMPILER__butter
   INCLUDES = -I/app/applet/app/src/main/cpp/butterscotch/src -I/app/applet/app/src/main/cpp/butterscotch/vendor/miniaudio -I/app/applet/app/src/main/cpp/butterscotch/src/audio/miniaudio -I/app/applet/app/src/main/cpp/butterscotch/vendor/md5 -I/app/applet/app/src/main/cpp/butterscotch/vendor/base64 -I/app/applet/app/src/main/cpp/butterscotch/src/gl -I/app/applet/app/src/main/cpp/butterscotch/src/gl_common -I/app/applet/app/src/main/cpp/butterscotch/src/image -I/app/applet/app/src/main/cpp/butterscotch/vendor/stb/image -I/app/applet/app/src/main/cpp/butterscotch/vendor/bzip2 -isystem /app/applet/app/src/main/cpp/butterscotch/vendor/stb/vorbis -isystem /app/applet/app/src/main/cpp/butterscotch/vendor/stb/ds -isystem /app/applet/app/src/main/cpp/butterscotch/vendor/sha1
   OBJECT_DIR = CMakeFiles/butterscotch.dir
   OBJECT_FILE_DIR = CMakeFiles/butterscotch.dir/src
+  TARGET_COMPILE_PDB = CMakeFiles/butterscotch.dir/
+  TARGET_PDB = /app/applet/app/build/intermediates/cxx/Debug/491uq2r4/obj/x86_64/libbutterscotch.pdb
 
 build CMakeFiles/butterscotch.dir/src/json_reader.c.o: C_COMPILER__butterscotch_Debug /app/applet/app/src/main/cpp/butterscotch/src/json_reader.c || cmake_object_order_depends_target_butterscotch
   DEFINES = -DBUTTERSCOTCH_COMMIT_DATE=\"unknown\" -DBUTTERSCOTCH_COMMIT_HASH=\"unknown\" -DENABLE_GLES -DENABLE_MODERN_GL -DENABLE_VM_GML_PROFILER -DENABLE_VM_STUB_LOGS -DENABLE_VM_TRACING -DENABLE_WAD14 -DENABLE_WAD16 -DENABLE_WAD17 -DPLATFORM_ANDROID -DUSE_MINIAUDIO -Dbutterscotch_EXPORTS
@@ -168,6 +196,8 @@ build CMakeFiles/butterscotch.dir/src/json_reader.c.o: C_COMPILER__butterscotch_
   INCLUDES = -I/app/applet/app/src/main/cpp/butterscotch/src -I/app/applet/app/src/main/cpp/butterscotch/vendor/miniaudio -I/app/applet/app/src/main/cpp/butterscotch/src/audio/miniaudio -I/app/applet/app/src/main/cpp/butterscotch/vendor/md5 -I/app/applet/app/src/main/cpp/butterscotch/vendor/base64 -I/app/applet/app/src/main/cpp/butterscotch/src/gl -I/app/applet/app/src/main/cpp/butterscotch/src/gl_common -I/app/applet/app/src/main/cpp/butterscotch/src/image -I/app/applet/app/src/main/cpp/butterscotch/vendor/stb/image -I/app/applet/app/src/main/cpp/butterscotch/vendor/bzip2 -isystem /app/applet/app/src/main/cpp/butterscotch/vendor/stb/vorbis -isystem /app/applet/app/src/main/cpp/butterscotch/vendor/stb/ds -isystem /app/applet/app/src/main/cpp/butterscotch/vendor/sha1
   OBJECT_DIR = CMakeFiles/butterscotch.dir
   OBJECT_FILE_DIR = CMakeFiles/butterscotch.dir/src
+  TARGET_COMPILE_PDB = CMakeFiles/butterscotch.dir/
+  TARGET_PDB = /app/applet/app/build/intermediates/cxx/Debug/491uq2r4/obj/x86_64/libbutterscotch.pdb
 
 build CMakeFiles/butterscotch.dir/src/json_writer.c.o: C_COMPILER__butterscotch_Debug /app/applet/app/src/main/cpp/butterscotch/src/json_writer.c || cmake_object_order_depends_target_butterscotch
   DEFINES = -DBUTTERSCOTCH_COMMIT_DATE=\"unknown\" -DBUTTERSCOTCH_COMMIT_HASH=\"unknown\" -DENABLE_GLES -DENABLE_MODERN_GL -DENABLE_VM_GML_PROFILER -DENABLE_VM_STUB_LOGS -DENABLE_VM_TRACING -DENABLE_WAD14 -DENABLE_WAD16 -DENABLE_WAD17 -DPLATFORM_ANDROID -DUSE_MINIAUDIO -Dbutterscotch_EXPORTS
@@ -176,6 +206,8 @@ build CMakeFiles/butterscotch.dir/src/json_writer.c.o: C_COMPILER__butterscotch_
   INCLUDES = -I/app/applet/app/src/main/cpp/butterscotch/src -I/app/applet/app/src/main/cpp/butterscotch/vendor/miniaudio -I/app/applet/app/src/main/cpp/butterscotch/src/audio/miniaudio -I/app/applet/app/src/main/cpp/butterscotch/vendor/md5 -I/app/applet/app/src/main/cpp/butterscotch/vendor/base64 -I/app/applet/app/src/main/cpp/butterscotch/src/gl -I/app/applet/app/src/main/cpp/butterscotch/src/gl_common -I/app/applet/app/src/main/cpp/butterscotch/src/image -I/app/applet/app/src/main/cpp/butterscotch/vendor/stb/image -I/app/applet/app/src/main/cpp/butterscotch/vendor/bzip2 -isystem /app/applet/app/src/main/cpp/butterscotch/vendor/stb/vorbis -isystem /app/applet/app/src/main/cpp/butterscotch/vendor/stb/ds -isystem /app/applet/app/src/main/cpp/butterscotch/vendor/sha1
   OBJECT_DIR = CMakeFiles/butterscotch.dir
   OBJECT_FILE_DIR = CMakeFiles/butterscotch.dir/src
+  TARGET_COMPILE_PDB = CMakeFiles/butterscotch.dir/
+  TARGET_PDB = /app/applet/app/build/intermediates/cxx/Debug/491uq2r4/obj/x86_64/libbutterscotch.pdb
 
 build CMakeFiles/butterscotch.dir/src/noop_audio_system.c.o: C_COMPILER__butterscotch_Debug /app/applet/app/src/main/cpp/butterscotch/src/noop_audio_system.c || cmake_object_order_depends_target_butterscotch
   DEFINES = -DBUTTERSCOTCH_COMMIT_DATE=\"unknown\" -DBUTTERSCOTCH_COMMIT_HASH=\"unknown\" -DENABLE_GLES -DENABLE_MODERN_GL -DENABLE_VM_GML_PROFILER -DENABLE_VM_STUB_LOGS -DENABLE_VM_TRACING -DENABLE_WAD14 -DENABLE_WAD16 -DENABLE_WAD17 -DPLATFORM_ANDROID -DUSE_MINIAUDIO -Dbutterscotch_EXPORTS
@@ -184,6 +216,8 @@ build CMakeFiles/butterscotch.dir/src/noop_audio_system.c.o: C_COMPILER__butters
   INCLUDES = -I/app/applet/app/src/main/cpp/butterscotch/src -I/app/applet/app/src/main/cpp/butterscotch/vendor/miniaudio -I/app/applet/app/src/main/cpp/butterscotch/src/audio/miniaudio -I/app/applet/app/src/main/cpp/butterscotch/vendor/md5 -I/app/applet/app/src/main/cpp/butterscotch/vendor/base64 -I/app/applet/app/src/main/cpp/butterscotch/src/gl -I/app/applet/app/src/main/cpp/butterscotch/src/gl_common -I/app/applet/app/src/main/cpp/butterscotch/src/image -I/app/applet/app/src/main/cpp/butterscotch/vendor/stb/image -I/app/applet/app/src/main/cpp/butterscotch/vendor/bzip2 -isystem /app/applet/app/src/main/cpp/butterscotch/vendor/stb/vorbis -isystem /app/applet/app/src/main/cpp/butterscotch/vendor/stb/ds -isystem /app/applet/app/src/main/cpp/butterscotch/vendor/sha1
   OBJECT_DIR = CMakeFiles/butterscotch.dir
   OBJECT_FILE_DIR = CMakeFiles/butterscotch.dir/src
+  TARGET_COMPILE_PDB = CMakeFiles/butterscotch.dir/
+  TARGET_PDB = /app/applet/app/build/intermediates/cxx/Debug/491uq2r4/obj/x86_64/libbutterscotch.pdb
 
 build CMakeFiles/butterscotch.dir/src/noop_file_system.c.o: C_COMPILER__butterscotch_Debug /app/applet/app/src/main/cpp/butterscotch/src/noop_file_system.c || cmake_object_order_depends_target_butterscotch
   DEFINES = -DBUTTERSCOTCH_COMMIT_DATE=\"unknown\" -DBUTTERSCOTCH_COMMIT_HASH=\"unknown\" -DENABLE_GLES -DENABLE_MODERN_GL -DENABLE_VM_GML_PROFILER -DENABLE_VM_STUB_LOGS -DENABLE_VM_TRACING -DENABLE_WAD14 -DENABLE_WAD16 -DENABLE_WAD17 -DPLATFORM_ANDROID -DUSE_MINIAUDIO -Dbutterscotch_EXPORTS
@@ -192,6 +226,8 @@ build CMakeFiles/butterscotch.dir/src/noop_file_system.c.o: C_COMPILER__buttersc
   INCLUDES = -I/app/applet/app/src/main/cpp/butterscotch/src -I/app/applet/app/src/main/cpp/butterscotch/vendor/miniaudio -I/app/applet/app/src/main/cpp/butterscotch/src/audio/miniaudio -I/app/applet/app/src/main/cpp/butterscotch/vendor/md5 -I/app/applet/app/src/main/cpp/butterscotch/vendor/base64 -I/app/applet/app/src/main/cpp/butterscotch/src/gl -I/app/applet/app/src/main/cpp/butterscotch/src/gl_common -I/app/applet/app/src/main/cpp/butterscotch/src/image -I/app/applet/app/src/main/cpp/butterscotch/vendor/stb/image -I/app/applet/app/src/main/cpp/butterscotch/vendor/bzip2 -isystem /app/applet/app/src/main/cpp/butterscotch/vendor/stb/vorbis -isystem /app/applet/app/src/main/cpp/butterscotch/vendor/stb/ds -isystem /app/applet/app/src/main/cpp/butterscotch/vendor/sha1
   OBJECT_DIR = CMakeFiles/butterscotch.dir
   OBJECT_FILE_DIR = CMakeFiles/butterscotch.dir/src
+  TARGET_COMPILE_PDB = CMakeFiles/butterscotch.dir/
+  TARGET_PDB = /app/applet/app/build/intermediates/cxx/Debug/491uq2r4/obj/x86_64/libbutterscotch.pdb
 
 build CMakeFiles/butterscotch.dir/src/overlay_file_system.c.o: C_COMPILER__butterscotch_Debug /app/applet/app/src/main/cpp/butterscotch/src/overlay_file_system.c || cmake_object_order_depends_target_butterscotch
   DEFINES = -DBUTTERSCOTCH_COMMIT_DATE=\"unknown\" -DBUTTERSCOTCH_COMMIT_HASH=\"unknown\" -DENABLE_GLES -DENABLE_MODERN_GL -DENABLE_VM_GML_PROFILER -DENABLE_VM_STUB_LOGS -DENABLE_VM_TRACING -DENABLE_WAD14 -DENABLE_WAD16 -DENABLE_WAD17 -DPLATFORM_ANDROID -DUSE_MINIAUDIO -Dbutterscotch_EXPORTS
@@ -200,6 +236,8 @@ build CMakeFiles/butterscotch.dir/src/overlay_file_system.c.o: C_COMPILER__butte
   INCLUDES = -I/app/applet/app/src/main/cpp/butterscotch/src -I/app/applet/app/src/main/cpp/butterscotch/vendor/miniaudio -I/app/applet/app/src/main/cpp/butterscotch/src/audio/miniaudio -I/app/applet/app/src/main/cpp/butterscotch/vendor/md5 -I/app/applet/app/src/main/cpp/butterscotch/vendor/base64 -I/app/applet/app/src/main/cpp/butterscotch/src/gl -I/app/applet/app/src/main/cpp/butterscotch/src/gl_common -I/app/applet/app/src/main/cpp/butterscotch/src/image -I/app/applet/app/src/main/cpp/butterscotch/vendor/stb/image -I/app/applet/app/src/main/cpp/butterscotch/vendor/bzip2 -isystem /app/applet/app/src/main/cpp/butterscotch/vendor/stb/vorbis -isystem /app/applet/app/src/main/cpp/butterscotch/vendor/stb/ds -isystem /app/applet/app/src/main/cpp/butterscotch/vendor/sha1
   OBJECT_DIR = CMakeFiles/butterscotch.dir
   OBJECT_FILE_DIR = CMakeFiles/butterscotch.dir/src
+  TARGET_COMPILE_PDB = CMakeFiles/butterscotch.dir/
+  TARGET_PDB = /app/applet/app/build/intermediates/cxx/Debug/491uq2r4/obj/x86_64/libbutterscotch.pdb
 
 build CMakeFiles/butterscotch.dir/src/profiler.c.o: C_COMPILER__butterscotch_Debug /app/applet/app/src/main/cpp/butterscotch/src/profiler.c || cmake_object_order_depends_target_butterscotch
   DEFINES = -DBUTTERSCOTCH_COMMIT_DATE=\"unknown\" -DBUTTERSCOTCH_COMMIT_HASH=\"unknown\" -DENABLE_GLES -DENABLE_MODERN_GL -DENABLE_VM_GML_PROFILER -DENABLE_VM_STUB_LOGS -DENABLE_VM_TRACING -DENABLE_WAD14 -DENABLE_WAD16 -DENABLE_WAD17 -DPLATFORM_ANDROID -DUSE_MINIAUDIO -Dbutterscotch_EXPORTS
@@ -208,6 +246,8 @@ build CMakeFiles/butterscotch.dir/src/profiler.c.o: C_COMPILER__butterscotch_Deb
   INCLUDES = -I/app/applet/app/src/main/cpp/butterscotch/src -I/app/applet/app/src/main/cpp/butterscotch/vendor/miniaudio -I/app/applet/app/src/main/cpp/butterscotch/src/audio/miniaudio -I/app/applet/app/src/main/cpp/butterscotch/vendor/md5 -I/app/applet/app/src/main/cpp/butterscotch/vendor/base64 -I/app/applet/app/src/main/cpp/butterscotch/src/gl -I/app/applet/app/src/main/cpp/butterscotch/src/gl_common -I/app/applet/app/src/main/cpp/butterscotch/src/image -I/app/applet/app/src/main/cpp/butterscotch/vendor/stb/image -I/app/applet/app/src/main/cpp/butterscotch/vendor/bzip2 -isystem /app/applet/app/src/main/cpp/butterscotch/vendor/stb/vorbis -isystem /app/applet/app/src/main/cpp/butterscotch/vendor/stb/ds -isystem /app/applet/app/src/main/cpp/butterscotch/vendor/sha1
   OBJECT_DIR = CMakeFiles/butterscotch.dir
   OBJECT_FILE_DIR = CMakeFiles/butterscotch.dir/src
+  TARGET_COMPILE_PDB = CMakeFiles/butterscotch.dir/
+  TARGET_PDB = /app/applet/app/build/intermediates/cxx/Debug/491uq2r4/obj/x86_64/libbutterscotch.pdb
 
 build CMakeFiles/butterscotch.dir/src/runner.c.o: C_COMPILER__butterscotch_Debug /app/applet/app/src/main/cpp/butterscotch/src/runner.c || cmake_object_order_depends_target_butterscotch
   DEFINES = -DBUTTERSCOTCH_COMMIT_DATE=\"unknown\" -DBUTTERSCOTCH_COMMIT_HASH=\"unknown\" -DENABLE_GLES -DENABLE_MODERN_GL -DENABLE_VM_GML_PROFILER -DENABLE_VM_STUB_LOGS -DENABLE_VM_TRACING -DENABLE_WAD14 -DENABLE_WAD16 -DENABLE_WAD17 -DPLATFORM_ANDROID -DUSE_MINIAUDIO -Dbutterscotch_EXPORTS
@@ -216,6 +256,8 @@ build CMakeFiles/butterscotch.dir/src/runner.c.o: C_COMPILER__butterscotch_Debug
   INCLUDES = -I/app/applet/app/src/main/cpp/butterscotch/src -I/app/applet/app/src/main/cpp/butterscotch/vendor/miniaudio -I/app/applet/app/src/main/cpp/butterscotch/src/audio/miniaudio -I/app/applet/app/src/main/cpp/butterscotch/vendor/md5 -I/app/applet/app/src/main/cpp/butterscotch/vendor/base64 -I/app/applet/app/src/main/cpp/butterscotch/src/gl -I/app/applet/app/src/main/cpp/butterscotch/src/gl_common -I/app/applet/app/src/main/cpp/butterscotch/src/image -I/app/applet/app/src/main/cpp/butterscotch/vendor/stb/image -I/app/applet/app/src/main/cpp/butterscotch/vendor/bzip2 -isystem /app/applet/app/src/main/cpp/butterscotch/vendor/stb/vorbis -isystem /app/applet/app/src/main/cpp/butterscotch/vendor/stb/ds -isystem /app/applet/app/src/main/cpp/butterscotch/vendor/sha1
   OBJECT_DIR = CMakeFiles/butterscotch.dir
   OBJECT_FILE_DIR = CMakeFiles/butterscotch.dir/src
+  TARGET_COMPILE_PDB = CMakeFiles/butterscotch.dir/
+  TARGET_PDB = /app/applet/app/build/intermediates/cxx/Debug/491uq2r4/obj/x86_64/libbutterscotch.pdb
 
 build CMakeFiles/butterscotch.dir/src/runner_gamepad.c.o: C_COMPILER__butterscotch_Debug /app/applet/app/src/main/cpp/butterscotch/src/runner_gamepad.c || cmake_object_order_depends_target_butterscotch
   DEFINES = -DBUTTERSCOTCH_COMMIT_DATE=\"unknown\" -DBUTTERSCOTCH_COMMIT_HASH=\"unknown\" -DENABLE_GLES -DENABLE_MODERN_GL -DENABLE_VM_GML_PROFILER -DENABLE_VM_STUB_LOGS -DENABLE_VM_TRACING -DENABLE_WAD14 -DENABLE_WAD16 -DENABLE_WAD17 -DPLATFORM_ANDROID -DUSE_MINIAUDIO -Dbutterscotch_EXPORTS
@@ -224,6 +266,8 @@ build CMakeFiles/butterscotch.dir/src/runner_gamepad.c.o: C_COMPILER__butterscot
   INCLUDES = -I/app/applet/app/src/main/cpp/butterscotch/src -I/app/applet/app/src/main/cpp/butterscotch/vendor/miniaudio -I/app/applet/app/src/main/cpp/butterscotch/src/audio/miniaudio -I/app/applet/app/src/main/cpp/butterscotch/vendor/md5 -I/app/applet/app/src/main/cpp/butterscotch/vendor/base64 -I/app/applet/app/src/main/cpp/butterscotch/src/gl -I/app/applet/app/src/main/cpp/butterscotch/src/gl_common -I/app/applet/app/src/main/cpp/butterscotch/src/image -I/app/applet/app/src/main/cpp/butterscotch/vendor/stb/image -I/app/applet/app/src/main/cpp/butterscotch/vendor/bzip2 -isystem /app/applet/app/src/main/cpp/butterscotch/vendor/stb/vorbis -isystem /app/applet/app/src/main/cpp/butterscotch/vendor/stb/ds -isystem /app/applet/app/src/main/cpp/butterscotch/vendor/sha1
   OBJECT_DIR = CMakeFiles/butterscotch.dir
   OBJECT_FILE_DIR = CMakeFiles/butterscotch.dir/src
+  TARGET_COMPILE_PDB = CMakeFiles/butterscotch.dir/
+  TARGET_PDB = /app/applet/app/build/intermediates/cxx/Debug/491uq2r4/obj/x86_64/libbutterscotch.pdb
 
 build CMakeFiles/butterscotch.dir/src/runner_keyboard.c.o: C_COMPILER__butterscotch_Debug /app/applet/app/src/main/cpp/butterscotch/src/runner_keyboard.c || cmake_object_order_depends_target_butterscotch
   DEFINES = -DBUTTERSCOTCH_COMMIT_DATE=\"unknown\" -DBUTTERSCOTCH_COMMIT_HASH=\"unknown\" -DENABLE_GLES -DENABLE_MODERN_GL -DENABLE_VM_GML_PROFILER -DENABLE_VM_STUB_LOGS -DENABLE_VM_TRACING -DENABLE_WAD14 -DENABLE_WAD16 -DENABLE_WAD17 -DPLATFORM_ANDROID -DUSE_MINIAUDIO -Dbutterscotch_EXPORTS
@@ -232,6 +276,8 @@ build CMakeFiles/butterscotch.dir/src/runner_keyboard.c.o: C_COMPILER__buttersco
   INCLUDES = -I/app/applet/app/src/main/cpp/butterscotch/src -I/app/applet/app/src/main/cpp/butterscotch/vendor/miniaudio -I/app/applet/app/src/main/cpp/butterscotch/src/audio/miniaudio -I/app/applet/app/src/main/cpp/butterscotch/vendor/md5 -I/app/applet/app/src/main/cpp/butterscotch/vendor/base64 -I/app/applet/app/src/main/cpp/butterscotch/src/gl -I/app/applet/app/src/main/cpp/butterscotch/src/gl_common -I/app/applet/app/src/main/cpp/butterscotch/src/image -I/app/applet/app/src/main/cpp/butterscotch/vendor/stb/image -I/app/applet/app/src/main/cpp/butterscotch/vendor/bzip2 -isystem /app/applet/app/src/main/cpp/butterscotch/vendor/stb/vorbis -isystem /app/applet/app/src/main/cpp/butterscotch/vendor/stb/ds -isystem /app/applet/app/src/main/cpp/butterscotch/vendor/sha1
   OBJECT_DIR = CMakeFiles/butterscotch.dir
   OBJECT_FILE_DIR = CMakeFiles/butterscotch.dir/src
+  TARGET_COMPILE_PDB = CMakeFiles/butterscotch.dir/
+  TARGET_PDB = /app/applet/app/build/intermediates/cxx/Debug/491uq2r4/obj/x86_64/libbutterscotch.pdb
 
 build CMakeFiles/butterscotch.dir/src/runner_mouse.c.o: C_COMPILER__butterscotch_Debug /app/applet/app/src/main/cpp/butterscotch/src/runner_mouse.c || cmake_object_order_depends_target_butterscotch
   DEFINES = -DBUTTERSCOTCH_COMMIT_DATE=\"unknown\" -DBUTTERSCOTCH_COMMIT_HASH=\"unknown\" -DENABLE_GLES -DENABLE_MODERN_GL -DENABLE_VM_GML_PROFILER -DENABLE_VM_STUB_LOGS -DENABLE_VM_TRACING -DENABLE_WAD14 -DENABLE_WAD16 -DENABLE_WAD17 -DPLATFORM_ANDROID -DUSE_MINIAUDIO -Dbutterscotch_EXPORTS
@@ -240,6 +286,8 @@ build CMakeFiles/butterscotch.dir/src/runner_mouse.c.o: C_COMPILER__butterscotch
   INCLUDES = -I/app/applet/app/src/main/cpp/butterscotch/src -I/app/applet/app/src/main/cpp/butterscotch/vendor/miniaudio -I/app/applet/app/src/main/cpp/butterscotch/src/audio/miniaudio -I/app/applet/app/src/main/cpp/butterscotch/vendor/md5 -I/app/applet/app/src/main/cpp/butterscotch/vendor/base64 -I/app/applet/app/src/main/cpp/butterscotch/src/gl -I/app/applet/app/src/main/cpp/butterscotch/src/gl_common -I/app/applet/app/src/main/cpp/butterscotch/src/image -I/app/applet/app/src/main/cpp/butterscotch/vendor/stb/image -I/app/applet/app/src/main/cpp/butterscotch/vendor/bzip2 -isystem /app/applet/app/src/main/cpp/butterscotch/vendor/stb/vorbis -isystem /app/applet/app/src/main/cpp/butterscotch/vendor/stb/ds -isystem /app/applet/app/src/main/cpp/butterscotch/vendor/sha1
   OBJECT_DIR = CMakeFiles/butterscotch.dir
   OBJECT_FILE_DIR = CMakeFiles/butterscotch.dir/src
+  TARGET_COMPILE_PDB = CMakeFiles/butterscotch.dir/
+  TARGET_PDB = /app/applet/app/build/intermediates/cxx/Debug/491uq2r4/obj/x86_64/libbutterscotch.pdb
 
 build CMakeFiles/butterscotch.dir/src/spatial_grid.c.o: C_COMPILER__butterscotch_Debug /app/applet/app/src/main/cpp/butterscotch/src/spatial_grid.c || cmake_object_order_depends_target_butterscotch
   DEFINES = -DBUTTERSCOTCH_COMMIT_DATE=\"unknown\" -DBUTTERSCOTCH_COMMIT_HASH=\"unknown\" -DENABLE_GLES -DENABLE_MODERN_GL -DENABLE_VM_GML_PROFILER -DENABLE_VM_STUB_LOGS -DENABLE_VM_TRACING -DENABLE_WAD14 -DENABLE_WAD16 -DENABLE_WAD17 -DPLATFORM_ANDROID -DUSE_MINIAUDIO -Dbutterscotch_EXPORTS
@@ -248,6 +296,8 @@ build CMakeFiles/butterscotch.dir/src/spatial_grid.c.o: C_COMPILER__butterscotch
   INCLUDES = -I/app/applet/app/src/main/cpp/butterscotch/src -I/app/applet/app/src/main/cpp/butterscotch/vendor/miniaudio -I/app/applet/app/src/main/cpp/butterscotch/src/audio/miniaudio -I/app/applet/app/src/main/cpp/butterscotch/vendor/md5 -I/app/applet/app/src/main/cpp/butterscotch/vendor/base64 -I/app/applet/app/src/main/cpp/butterscotch/src/gl -I/app/applet/app/src/main/cpp/butterscotch/src/gl_common -I/app/applet/app/src/main/cpp/butterscotch/src/image -I/app/applet/app/src/main/cpp/butterscotch/vendor/stb/image -I/app/applet/app/src/main/cpp/butterscotch/vendor/bzip2 -isystem /app/applet/app/src/main/cpp/butterscotch/vendor/stb/vorbis -isystem /app/applet/app/src/main/cpp/butterscotch/vendor/stb/ds -isystem /app/applet/app/src/main/cpp/butterscotch/vendor/sha1
   OBJECT_DIR = CMakeFiles/butterscotch.dir
   OBJECT_FILE_DIR = CMakeFiles/butterscotch.dir/src
+  TARGET_COMPILE_PDB = CMakeFiles/butterscotch.dir/
+  TARGET_PDB = /app/applet/app/build/intermediates/cxx/Debug/491uq2r4/obj/x86_64/libbutterscotch.pdb
 
 build CMakeFiles/butterscotch.dir/src/string_builder.c.o: C_COMPILER__butterscotch_Debug /app/applet/app/src/main/cpp/butterscotch/src/string_builder.c || cmake_object_order_depends_target_butterscotch
   DEFINES = -DBUTTERSCOTCH_COMMIT_DATE=\"unknown\" -DBUTTERSCOTCH_COMMIT_HASH=\"unknown\" -DENABLE_GLES -DENABLE_MODERN_GL -DENABLE_VM_GML_PROFILER -DENABLE_VM_STUB_LOGS -DENABLE_VM_TRACING -DENABLE_WAD14 -DENABLE_WAD16 -DENABLE_WAD17 -DPLATFORM_ANDROID -DUSE_MINIAUDIO -Dbutterscotch_EXPORTS
@@ -256,6 +306,8 @@ build CMakeFiles/butterscotch.dir/src/string_builder.c.o: C_COMPILER__butterscot
   INCLUDES = -I/app/applet/app/src/main/cpp/butterscotch/src -I/app/applet/app/src/main/cpp/butterscotch/vendor/miniaudio -I/app/applet/app/src/main/cpp/butterscotch/src/audio/miniaudio -I/app/applet/app/src/main/cpp/butterscotch/vendor/md5 -I/app/applet/app/src/main/cpp/butterscotch/vendor/base64 -I/app/applet/app/src/main/cpp/butterscotch/src/gl -I/app/applet/app/src/main/cpp/butterscotch/src/gl_common -I/app/applet/app/src/main/cpp/butterscotch/src/image -I/app/applet/app/src/main/cpp/butterscotch/vendor/stb/image -I/app/applet/app/src/main/cpp/butterscotch/vendor/bzip2 -isystem /app/applet/app/src/main/cpp/butterscotch/vendor/stb/vorbis -isystem /app/applet/app/src/main/cpp/butterscotch/vendor/stb/ds -isystem /app/applet/app/src/main/cpp/butterscotch/vendor/sha1
   OBJECT_DIR = CMakeFiles/butterscotch.dir
   OBJECT_FILE_DIR = CMakeFiles/butterscotch.dir/src
+  TARGET_COMPILE_PDB = CMakeFiles/butterscotch.dir/
+  TARGET_PDB = /app/applet/app/build/intermediates/cxx/Debug/491uq2r4/obj/x86_64/libbutterscotch.pdb
 
 build CMakeFiles/butterscotch.dir/src/vm.c.o: C_COMPILER__butterscotch_Debug /app/applet/app/src/main/cpp/butterscotch/src/vm.c || cmake_object_order_depends_target_butterscotch
   DEFINES = -DBUTTERSCOTCH_COMMIT_DATE=\"unknown\" -DBUTTERSCOTCH_COMMIT_HASH=\"unknown\" -DENABLE_GLES -DENABLE_MODERN_GL -DENABLE_VM_GML_PROFILER -DENABLE_VM_STUB_LOGS -DENABLE_VM_TRACING -DENABLE_WAD14 -DENABLE_WAD16 -DENABLE_WAD17 -DPLATFORM_ANDROID -DUSE_MINIAUDIO -Dbutterscotch_EXPORTS
@@ -264,6 +316,8 @@ build CMakeFiles/butterscotch.dir/src/vm.c.o: C_COMPILER__butterscotch_Debug /ap
   INCLUDES = -I/app/applet/app/src/main/cpp/butterscotch/src -I/app/applet/app/src/main/cpp/butterscotch/vendor/miniaudio -I/app/applet/app/src/main/cpp/butterscotch/src/audio/miniaudio -I/app/applet/app/src/main/cpp/butterscotch/vendor/md5 -I/app/applet/app/src/main/cpp/butterscotch/vendor/base64 -I/app/applet/app/src/main/cpp/butterscotch/src/gl -I/app/applet/app/src/main/cpp/butterscotch/src/gl_common -I/app/applet/app/src/main/cpp/butterscotch/src/image -I/app/applet/app/src/main/cpp/butterscotch/vendor/stb/image -I/app/applet/app/src/main/cpp/butterscotch/vendor/bzip2 -isystem /app/applet/app/src/main/cpp/butterscotch/vendor/stb/vorbis -isystem /app/applet/app/src/main/cpp/butterscotch/vendor/stb/ds -isystem /app/applet/app/src/main/cpp/butterscotch/vendor/sha1
   OBJECT_DIR = CMakeFiles/butterscotch.dir
   OBJECT_FILE_DIR = CMakeFiles/butterscotch.dir/src
+  TARGET_COMPILE_PDB = CMakeFiles/butterscotch.dir/
+  TARGET_PDB = /app/applet/app/build/intermediates/cxx/Debug/491uq2r4/obj/x86_64/libbutterscotch.pdb
 
 build CMakeFiles/butterscotch.dir/src/vm_builtins.c.o: C_COMPILER__butterscotch_Debug /app/applet/app/src/main/cpp/butterscotch/src/vm_builtins.c || cmake_object_order_depends_target_butterscotch
   DEFINES = -DBUTTERSCOTCH_COMMIT_DATE=\"unknown\" -DBUTTERSCOTCH_COMMIT_HASH=\"unknown\" -DENABLE_GLES -DENABLE_MODERN_GL -DENABLE_VM_GML_PROFILER -DENABLE_VM_STUB_LOGS -DENABLE_VM_TRACING -DENABLE_WAD14 -DENABLE_WAD16 -DENABLE_WAD17 -DPLATFORM_ANDROID -DUSE_MINIAUDIO -Dbutterscotch_EXPORTS
@@ -272,6 +326,8 @@ build CMakeFiles/butterscotch.dir/src/vm_builtins.c.o: C_COMPILER__butterscotch_
   INCLUDES = -I/app/applet/app/src/main/cpp/butterscotch/src -I/app/applet/app/src/main/cpp/butterscotch/vendor/miniaudio -I/app/applet/app/src/main/cpp/butterscotch/src/audio/miniaudio -I/app/applet/app/src/main/cpp/butterscotch/vendor/md5 -I/app/applet/app/src/main/cpp/butterscotch/vendor/base64 -I/app/applet/app/src/main/cpp/butterscotch/src/gl -I/app/applet/app/src/main/cpp/butterscotch/src/gl_common -I/app/applet/app/src/main/cpp/butterscotch/src/image -I/app/applet/app/src/main/cpp/butterscotch/vendor/stb/image -I/app/applet/app/src/main/cpp/butterscotch/vendor/bzip2 -isystem /app/applet/app/src/main/cpp/butterscotch/vendor/stb/vorbis -isystem /app/applet/app/src/main/cpp/butterscotch/vendor/stb/ds -isystem /app/applet/app/src/main/cpp/butterscotch/vendor/sha1
   OBJECT_DIR = CMakeFiles/butterscotch.dir
   OBJECT_FILE_DIR = CMakeFiles/butterscotch.dir/src
+  TARGET_COMPILE_PDB = CMakeFiles/butterscotch.dir/
+  TARGET_PDB = /app/applet/app/build/intermediates/cxx/Debug/491uq2r4/obj/x86_64/libbutterscotch.pdb
 
 build CMakeFiles/butterscotch.dir/src/android/main.c.o: C_COMPILER__butterscotch_Debug /app/applet/app/src/main/cpp/butterscotch/src/android/main.c || cmake_object_order_depends_target_butterscotch
   DEFINES = -DBUTTERSCOTCH_COMMIT_DATE=\"unknown\" -DBUTTERSCOTCH_COMMIT_HASH=\"unknown\" -DENABLE_GLES -DENABLE_MODERN_GL -DENABLE_VM_GML_PROFILER -DENABLE_VM_STUB_LOGS -DENABLE_VM_TRACING -DENABLE_WAD14 -DENABLE_WAD16 -DENABLE_WAD17 -DPLATFORM_ANDROID -DUSE_MINIAUDIO -Dbutterscotch_EXPORTS
@@ -280,6 +336,8 @@ build CMakeFiles/butterscotch.dir/src/android/main.c.o: C_COMPILER__butterscotch
   INCLUDES = -I/app/applet/app/src/main/cpp/butterscotch/src -I/app/applet/app/src/main/cpp/butterscotch/vendor/miniaudio -I/app/applet/app/src/main/cpp/butterscotch/src/audio/miniaudio -I/app/applet/app/src/main/cpp/butterscotch/vendor/md5 -I/app/applet/app/src/main/cpp/butterscotch/vendor/base64 -I/app/applet/app/src/main/cpp/butterscotch/src/gl -I/app/applet/app/src/main/cpp/butterscotch/src/gl_common -I/app/applet/app/src/main/cpp/butterscotch/src/image -I/app/applet/app/src/main/cpp/butterscotch/vendor/stb/image -I/app/applet/app/src/main/cpp/butterscotch/vendor/bzip2 -isystem /app/applet/app/src/main/cpp/butterscotch/vendor/stb/vorbis -isystem /app/applet/app/src/main/cpp/butterscotch/vendor/stb/ds -isystem /app/applet/app/src/main/cpp/butterscotch/vendor/sha1
   OBJECT_DIR = CMakeFiles/butterscotch.dir
   OBJECT_FILE_DIR = CMakeFiles/butterscotch.dir/src/android
+  TARGET_COMPILE_PDB = CMakeFiles/butterscotch.dir/
+  TARGET_PDB = /app/applet/app/build/intermediates/cxx/Debug/491uq2r4/obj/x86_64/libbutterscotch.pdb
 
 build CMakeFiles/butterscotch.dir/src/android/stb_impl.c.o: C_COMPILER__butterscotch_Debug /app/applet/app/src/main/cpp/butterscotch/src/android/stb_impl.c || cmake_object_order_depends_target_butterscotch
   DEFINES = -DBUTTERSCOTCH_COMMIT_DATE=\"unknown\" -DBUTTERSCOTCH_COMMIT_HASH=\"unknown\" -DENABLE_GLES -DENABLE_MODERN_GL -DENABLE_VM_GML_PROFILER -DENABLE_VM_STUB_LOGS -DENABLE_VM_TRACING -DENABLE_WAD14 -DENABLE_WAD16 -DENABLE_WAD17 -DPLATFORM_ANDROID -DUSE_MINIAUDIO -Dbutterscotch_EXPORTS
@@ -288,6 +346,8 @@ build CMakeFiles/butterscotch.dir/src/android/stb_impl.c.o: C_COMPILER__buttersc
   INCLUDES = -I/app/applet/app/src/main/cpp/butterscotch/src -I/app/applet/app/src/main/cpp/butterscotch/vendor/miniaudio -I/app/applet/app/src/main/cpp/butterscotch/src/audio/miniaudio -I/app/applet/app/src/main/cpp/butterscotch/vendor/md5 -I/app/applet/app/src/main/cpp/butterscotch/vendor/base64 -I/app/applet/app/src/main/cpp/butterscotch/src/gl -I/app/applet/app/src/main/cpp/butterscotch/src/gl_common -I/app/applet/app/src/main/cpp/butterscotch/src/image -I/app/applet/app/src/main/cpp/butterscotch/vendor/stb/image -I/app/applet/app/src/main/cpp/butterscotch/vendor/bzip2 -isystem /app/applet/app/src/main/cpp/butterscotch/vendor/stb/vorbis -isystem /app/applet/app/src/main/cpp/butterscotch/vendor/stb/ds -isystem /app/applet/app/src/main/cpp/butterscotch/vendor/sha1
   OBJECT_DIR = CMakeFiles/butterscotch.dir
   OBJECT_FILE_DIR = CMakeFiles/butterscotch.dir/src/android
+  TARGET_COMPILE_PDB = CMakeFiles/butterscotch.dir/
+  TARGET_PDB = /app/applet/app/build/intermediates/cxx/Debug/491uq2r4/obj/x86_64/libbutterscotch.pdb
 
 build CMakeFiles/butterscotch.dir/src/audio/miniaudio/ma_audio_system.c.o: C_COMPILER__butterscotch_Debug /app/applet/app/src/main/cpp/butterscotch/src/audio/miniaudio/ma_audio_system.c || cmake_object_order_depends_target_butterscotch
   DEFINES = -DBUTTERSCOTCH_COMMIT_DATE=\"unknown\" -DBUTTERSCOTCH_COMMIT_HASH=\"unknown\" -DENABLE_GLES -DENABLE_MODERN_GL -DENABLE_VM_GML_PROFILER -DENABLE_VM_STUB_LOGS -DENABLE_VM_TRACING -DENABLE_WAD14 -DENABLE_WAD16 -DENABLE_WAD17 -DPLATFORM_ANDROID -DUSE_MINIAUDIO -Dbutterscotch_EXPORTS
@@ -296,6 +356,8 @@ build CMakeFiles/butterscotch.dir/src/audio/miniaudio/ma_audio_system.c.o: C_COM
   INCLUDES = -I/app/applet/app/src/main/cpp/butterscotch/src -I/app/applet/app/src/main/cpp/butterscotch/vendor/miniaudio -I/app/applet/app/src/main/cpp/butterscotch/src/audio/miniaudio -I/app/applet/app/src/main/cpp/butterscotch/vendor/md5 -I/app/applet/app/src/main/cpp/butterscotch/vendor/base64 -I/app/applet/app/src/main/cpp/butterscotch/src/gl -I/app/applet/app/src/main/cpp/butterscotch/src/gl_common -I/app/applet/app/src/main/cpp/butterscotch/src/image -I/app/applet/app/src/main/cpp/butterscotch/vendor/stb/image -I/app/applet/app/src/main/cpp/butterscotch/vendor/bzip2 -isystem /app/applet/app/src/main/cpp/butterscotch/vendor/stb/vorbis -isystem /app/applet/app/src/main/cpp/butterscotch/vendor/stb/ds -isystem /app/applet/app/src/main/cpp/butterscotch/vendor/sha1
   OBJECT_DIR = CMakeFiles/butterscotch.dir
   OBJECT_FILE_DIR = CMakeFiles/butterscotch.dir/src/audio/miniaudio
+  TARGET_COMPILE_PDB = CMakeFiles/butterscotch.dir/
+  TARGET_PDB = /app/applet/app/build/intermediates/cxx/Debug/491uq2r4/obj/x86_64/libbutterscotch.pdb
 
 build CMakeFiles/butterscotch.dir/vendor/md5/md5.c.o: C_COMPILER__butterscotch_Debug /app/applet/app/src/main/cpp/butterscotch/vendor/md5/md5.c || cmake_object_order_depends_target_butterscotch
   DEFINES = -DBUTTERSCOTCH_COMMIT_DATE=\"unknown\" -DBUTTERSCOTCH_COMMIT_HASH=\"unknown\" -DENABLE_GLES -DENABLE_MODERN_GL -DENABLE_VM_GML_PROFILER -DENABLE_VM_STUB_LOGS -DENABLE_VM_TRACING -DENABLE_WAD14 -DENABLE_WAD16 -DENABLE_WAD17 -DPLATFORM_ANDROID -DUSE_MINIAUDIO -Dbutterscotch_EXPORTS
@@ -304,6 +366,8 @@ build CMakeFiles/butterscotch.dir/vendor/md5/md5.c.o: C_COMPILER__butterscotch_D
   INCLUDES = -I/app/applet/app/src/main/cpp/butterscotch/src -I/app/applet/app/src/main/cpp/butterscotch/vendor/miniaudio -I/app/applet/app/src/main/cpp/butterscotch/src/audio/miniaudio -I/app/applet/app/src/main/cpp/butterscotch/vendor/md5 -I/app/applet/app/src/main/cpp/butterscotch/vendor/base64 -I/app/applet/app/src/main/cpp/butterscotch/src/gl -I/app/applet/app/src/main/cpp/butterscotch/src/gl_common -I/app/applet/app/src/main/cpp/butterscotch/src/image -I/app/applet/app/src/main/cpp/butterscotch/vendor/stb/image -I/app/applet/app/src/main/cpp/butterscotch/vendor/bzip2 -isystem /app/applet/app/src/main/cpp/butterscotch/vendor/stb/vorbis -isystem /app/applet/app/src/main/cpp/butterscotch/vendor/stb/ds -isystem /app/applet/app/src/main/cpp/butterscotch/vendor/sha1
   OBJECT_DIR = CMakeFiles/butterscotch.dir
   OBJECT_FILE_DIR = CMakeFiles/butterscotch.dir/vendor/md5
+  TARGET_COMPILE_PDB = CMakeFiles/butterscotch.dir/
+  TARGET_PDB = /app/applet/app/build/intermediates/cxx/Debug/491uq2r4/obj/x86_64/libbutterscotch.pdb
 
 build CMakeFiles/butterscotch.dir/vendor/base64/base64.c.o: C_COMPILER__butterscotch_Debug /app/applet/app/src/main/cpp/butterscotch/vendor/base64/base64.c || cmake_object_order_depends_target_butterscotch
   DEFINES = -DBUTTERSCOTCH_COMMIT_DATE=\"unknown\" -DBUTTERSCOTCH_COMMIT_HASH=\"unknown\" -DENABLE_GLES -DENABLE_MODERN_GL -DENABLE_VM_GML_PROFILER -DENABLE_VM_STUB_LOGS -DENABLE_VM_TRACING -DENABLE_WAD14 -DENABLE_WAD16 -DENABLE_WAD17 -DPLATFORM_ANDROID -DUSE_MINIAUDIO -Dbutterscotch_EXPORTS
@@ -312,6 +376,8 @@ build CMakeFiles/butterscotch.dir/vendor/base64/base64.c.o: C_COMPILER__buttersc
   INCLUDES = -I/app/applet/app/src/main/cpp/butterscotch/src -I/app/applet/app/src/main/cpp/butterscotch/vendor/miniaudio -I/app/applet/app/src/main/cpp/butterscotch/src/audio/miniaudio -I/app/applet/app/src/main/cpp/butterscotch/vendor/md5 -I/app/applet/app/src/main/cpp/butterscotch/vendor/base64 -I/app/applet/app/src/main/cpp/butterscotch/src/gl -I/app/applet/app/src/main/cpp/butterscotch/src/gl_common -I/app/applet/app/src/main/cpp/butterscotch/src/image -I/app/applet/app/src/main/cpp/butterscotch/vendor/stb/image -I/app/applet/app/src/main/cpp/butterscotch/vendor/bzip2 -isystem /app/applet/app/src/main/cpp/butterscotch/vendor/stb/vorbis -isystem /app/applet/app/src/main/cpp/butterscotch/vendor/stb/ds -isystem /app/applet/app/src/main/cpp/butterscotch/vendor/sha1
   OBJECT_DIR = CMakeFiles/butterscotch.dir
   OBJECT_FILE_DIR = CMakeFiles/butterscotch.dir/vendor/base64
+  TARGET_COMPILE_PDB = CMakeFiles/butterscotch.dir/
+  TARGET_PDB = /app/applet/app/build/intermediates/cxx/Debug/491uq2r4/obj/x86_64/libbutterscotch.pdb
 
 build CMakeFiles/butterscotch.dir/src/gl/gl_renderer.c.o: C_COMPILER__butterscotch_Debug /app/applet/app/src/main/cpp/butterscotch/src/gl/gl_renderer.c || cmake_object_order_depends_target_butterscotch
   DEFINES = -DBUTTERSCOTCH_COMMIT_DATE=\"unknown\" -DBUTTERSCOTCH_COMMIT_HASH=\"unknown\" -DENABLE_GLES -DENABLE_MODERN_GL -DENABLE_VM_GML_PROFILER -DENABLE_VM_STUB_LOGS -DENABLE_VM_TRACING -DENABLE_WAD14 -DENABLE_WAD16 -DENABLE_WAD17 -DPLATFORM_ANDROID -DUSE_MINIAUDIO -Dbutterscotch_EXPORTS
@@ -320,6 +386,8 @@ build CMakeFiles/butterscotch.dir/src/gl/gl_renderer.c.o: C_COMPILER__butterscot
   INCLUDES = -I/app/applet/app/src/main/cpp/butterscotch/src -I/app/applet/app/src/main/cpp/butterscotch/vendor/miniaudio -I/app/applet/app/src/main/cpp/butterscotch/src/audio/miniaudio -I/app/applet/app/src/main/cpp/butterscotch/vendor/md5 -I/app/applet/app/src/main/cpp/butterscotch/vendor/base64 -I/app/applet/app/src/main/cpp/butterscotch/src/gl -I/app/applet/app/src/main/cpp/butterscotch/src/gl_common -I/app/applet/app/src/main/cpp/butterscotch/src/image -I/app/applet/app/src/main/cpp/butterscotch/vendor/stb/image -I/app/applet/app/src/main/cpp/butterscotch/vendor/bzip2 -isystem /app/applet/app/src/main/cpp/butterscotch/vendor/stb/vorbis -isystem /app/applet/app/src/main/cpp/butterscotch/vendor/stb/ds -isystem /app/applet/app/src/main/cpp/butterscotch/vendor/sha1
   OBJECT_DIR = CMakeFiles/butterscotch.dir
   OBJECT_FILE_DIR = CMakeFiles/butterscotch.dir/src/gl
+  TARGET_COMPILE_PDB = CMakeFiles/butterscotch.dir/
+  TARGET_PDB = /app/applet/app/build/intermediates/cxx/Debug/491uq2r4/obj/x86_64/libbutterscotch.pdb
 
 build CMakeFiles/butterscotch.dir/src/gl_common/gl_common.c.o: C_COMPILER__butterscotch_Debug /app/applet/app/src/main/cpp/butterscotch/src/gl_common/gl_common.c || cmake_object_order_depends_target_butterscotch
   DEFINES = -DBUTTERSCOTCH_COMMIT_DATE=\"unknown\" -DBUTTERSCOTCH_COMMIT_HASH=\"unknown\" -DENABLE_GLES -DENABLE_MODERN_GL -DENABLE_VM_GML_PROFILER -DENABLE_VM_STUB_LOGS -DENABLE_VM_TRACING -DENABLE_WAD14 -DENABLE_WAD16 -DENABLE_WAD17 -DPLATFORM_ANDROID -DUSE_MINIAUDIO -Dbutterscotch_EXPORTS
@@ -328,6 +396,8 @@ build CMakeFiles/butterscotch.dir/src/gl_common/gl_common.c.o: C_COMPILER__butte
   INCLUDES = -I/app/applet/app/src/main/cpp/butterscotch/src -I/app/applet/app/src/main/cpp/butterscotch/vendor/miniaudio -I/app/applet/app/src/main/cpp/butterscotch/src/audio/miniaudio -I/app/applet/app/src/main/cpp/butterscotch/vendor/md5 -I/app/applet/app/src/main/cpp/butterscotch/vendor/base64 -I/app/applet/app/src/main/cpp/butterscotch/src/gl -I/app/applet/app/src/main/cpp/butterscotch/src/gl_common -I/app/applet/app/src/main/cpp/butterscotch/src/image -I/app/applet/app/src/main/cpp/butterscotch/vendor/stb/image -I/app/applet/app/src/main/cpp/butterscotch/vendor/bzip2 -isystem /app/applet/app/src/main/cpp/butterscotch/vendor/stb/vorbis -isystem /app/applet/app/src/main/cpp/butterscotch/vendor/stb/ds -isystem /app/applet/app/src/main/cpp/butterscotch/vendor/sha1
   OBJECT_DIR = CMakeFiles/butterscotch.dir
   OBJECT_FILE_DIR = CMakeFiles/butterscotch.dir/src/gl_common
+  TARGET_COMPILE_PDB = CMakeFiles/butterscotch.dir/
+  TARGET_PDB = /app/applet/app/build/intermediates/cxx/Debug/491uq2r4/obj/x86_64/libbutterscotch.pdb
 
 build CMakeFiles/butterscotch.dir/src/image/image_decoder.c.o: C_COMPILER__butterscotch_Debug /app/applet/app/src/main/cpp/butterscotch/src/image/image_decoder.c || cmake_object_order_depends_target_butterscotch
   DEFINES = -DBUTTERSCOTCH_COMMIT_DATE=\"unknown\" -DBUTTERSCOTCH_COMMIT_HASH=\"unknown\" -DENABLE_GLES -DENABLE_MODERN_GL -DENABLE_VM_GML_PROFILER -DENABLE_VM_STUB_LOGS -DENABLE_VM_TRACING -DENABLE_WAD14 -DENABLE_WAD16 -DENABLE_WAD17 -DPLATFORM_ANDROID -DUSE_MINIAUDIO -Dbutterscotch_EXPORTS
@@ -336,6 +406,8 @@ build CMakeFiles/butterscotch.dir/src/image/image_decoder.c.o: C_COMPILER__butte
   INCLUDES = -I/app/applet/app/src/main/cpp/butterscotch/src -I/app/applet/app/src/main/cpp/butterscotch/vendor/miniaudio -I/app/applet/app/src/main/cpp/butterscotch/src/audio/miniaudio -I/app/applet/app/src/main/cpp/butterscotch/vendor/md5 -I/app/applet/app/src/main/cpp/butterscotch/vendor/base64 -I/app/applet/app/src/main/cpp/butterscotch/src/gl -I/app/applet/app/src/main/cpp/butterscotch/src/gl_common -I/app/applet/app/src/main/cpp/butterscotch/src/image -I/app/applet/app/src/main/cpp/butterscotch/vendor/stb/image -I/app/applet/app/src/main/cpp/butterscotch/vendor/bzip2 -isystem /app/applet/app/src/main/cpp/butterscotch/vendor/stb/vorbis -isystem /app/applet/app/src/main/cpp/butterscotch/vendor/stb/ds -isystem /app/applet/app/src/main/cpp/butterscotch/vendor/sha1
   OBJECT_DIR = CMakeFiles/butterscotch.dir
   OBJECT_FILE_DIR = CMakeFiles/butterscotch.dir/src/image
+  TARGET_COMPILE_PDB = CMakeFiles/butterscotch.dir/
+  TARGET_PDB = /app/applet/app/build/intermediates/cxx/Debug/491uq2r4/obj/x86_64/libbutterscotch.pdb
 
 
 # =============================================================================
@@ -354,8 +426,9 @@ build /app/applet/app/build/intermediates/cxx/Debug/491uq2r4/obj/x86_64/libbutte
   PRE_LINK = :
   SONAME = libbutterscotch.so
   SONAME_FLAG = -Wl,-soname,
+  TARGET_COMPILE_PDB = CMakeFiles/butterscotch.dir/
   TARGET_FILE = /app/applet/app/build/intermediates/cxx/Debug/491uq2r4/obj/x86_64/libbutterscotch.so
-  TARGET_PDB = butterscotch.so.dbg
+  TARGET_PDB = /app/applet/app/build/intermediates/cxx/Debug/491uq2r4/obj/x86_64/libbutterscotch.pdb
 
 # =============================================================================
 # Object build statements for STATIC_LIBRARY target sha1
@@ -373,6 +446,8 @@ build CMakeFiles/sha1.dir/vendor/sha1/sha1.c.o: C_COMPILER__sha1_Debug /app/appl
   INCLUDES = -isystem /app/applet/app/src/main/cpp/butterscotch/vendor/sha1
   OBJECT_DIR = CMakeFiles/sha1.dir
   OBJECT_FILE_DIR = CMakeFiles/sha1.dir/vendor/sha1
+  TARGET_COMPILE_PDB = CMakeFiles/sha1.dir/sha1.pdb
+  TARGET_PDB = libsha1.pdb
 
 
 # =============================================================================
@@ -387,8 +462,9 @@ build libsha1.a: C_STATIC_LIBRARY_LINKER__sha1_Debug CMakeFiles/sha1.dir/vendor/
   OBJECT_DIR = CMakeFiles/sha1.dir
   POST_BUILD = :
   PRE_LINK = :
+  TARGET_COMPILE_PDB = CMakeFiles/sha1.dir/sha1.pdb
   TARGET_FILE = libsha1.a
-  TARGET_PDB = sha1.a.dbg
+  TARGET_PDB = libsha1.pdb
 
 # =============================================================================
 # Object build statements for STATIC_LIBRARY target bzip2
@@ -406,6 +482,8 @@ build CMakeFiles/bzip2.dir/vendor/bzip2/blocksort.c.o: C_COMPILER__bzip2_Debug /
   INCLUDES = -I/app/applet/app/src/main/cpp/butterscotch/vendor/bzip2
   OBJECT_DIR = CMakeFiles/bzip2.dir
   OBJECT_FILE_DIR = CMakeFiles/bzip2.dir/vendor/bzip2
+  TARGET_COMPILE_PDB = CMakeFiles/bzip2.dir/bzip2.pdb
+  TARGET_PDB = libbzip2.pdb
 
 build CMakeFiles/bzip2.dir/vendor/bzip2/bzlib.c.o: C_COMPILER__bzip2_Debug /app/applet/app/src/main/cpp/butterscotch/vendor/bzip2/bzlib.c || cmake_object_order_depends_target_bzip2
   DEFINES = -DBUTTERSCOTCH_COMMIT_DATE=\"unknown\" -DBUTTERSCOTCH_COMMIT_HASH=\"unknown\" -DENABLE_GLES -DENABLE_MODERN_GL -DENABLE_VM_GML_PROFILER -DENABLE_VM_STUB_LOGS -DENABLE_VM_TRACING -DENABLE_WAD14 -DENABLE_WAD16 -DENABLE_WAD17 -DPLATFORM_ANDROID -DUSE_MINIAUDIO
@@ -414,6 +492,8 @@ build CMakeFiles/bzip2.dir/vendor/bzip2/bzlib.c.o: C_COMPILER__bzip2_Debug /app/
   INCLUDES = -I/app/applet/app/src/main/cpp/butterscotch/vendor/bzip2
   OBJECT_DIR = CMakeFiles/bzip2.dir
   OBJECT_FILE_DIR = CMakeFiles/bzip2.dir/vendor/bzip2
+  TARGET_COMPILE_PDB = CMakeFiles/bzip2.dir/bzip2.pdb
+  TARGET_PDB = libbzip2.pdb
 
 build CMakeFiles/bzip2.dir/vendor/bzip2/compress.c.o: C_COMPILER__bzip2_Debug /app/applet/app/src/main/cpp/butterscotch/vendor/bzip2/compress.c || cmake_object_order_depends_target_bzip2
   DEFINES = -DBUTTERSCOTCH_COMMIT_DATE=\"unknown\" -DBUTTERSCOTCH_COMMIT_HASH=\"unknown\" -DENABLE_GLES -DENABLE_MODERN_GL -DENABLE_VM_GML_PROFILER -DENABLE_VM_STUB_LOGS -DENABLE_VM_TRACING -DENABLE_WAD14 -DENABLE_WAD16 -DENABLE_WAD17 -DPLATFORM_ANDROID -DUSE_MINIAUDIO
@@ -422,6 +502,8 @@ build CMakeFiles/bzip2.dir/vendor/bzip2/compress.c.o: C_COMPILER__bzip2_Debug /a
   INCLUDES = -I/app/applet/app/src/main/cpp/butterscotch/vendor/bzip2
   OBJECT_DIR = CMakeFiles/bzip2.dir
   OBJECT_FILE_DIR = CMakeFiles/bzip2.dir/vendor/bzip2
+  TARGET_COMPILE_PDB = CMakeFiles/bzip2.dir/bzip2.pdb
+  TARGET_PDB = libbzip2.pdb
 
 build CMakeFiles/bzip2.dir/vendor/bzip2/crctable.c.o: C_COMPILER__bzip2_Debug /app/applet/app/src/main/cpp/butterscotch/vendor/bzip2/crctable.c || cmake_object_order_depends_target_bzip2
   DEFINES = -DBUTTERSCOTCH_COMMIT_DATE=\"unknown\" -DBUTTERSCOTCH_COMMIT_HASH=\"unknown\" -DENABLE_GLES -DENABLE_MODERN_GL -DENABLE_VM_GML_PROFILER -DENABLE_VM_STUB_LOGS -DENABLE_VM_TRACING -DENABLE_WAD14 -DENABLE_WAD16 -DENABLE_WAD17 -DPLATFORM_ANDROID -DUSE_MINIAUDIO
@@ -430,6 +512,8 @@ build CMakeFiles/bzip2.dir/vendor/bzip2/crctable.c.o: C_COMPILER__bzip2_Debug /a
   INCLUDES = -I/app/applet/app/src/main/cpp/butterscotch/vendor/bzip2
   OBJECT_DIR = CMakeFiles/bzip2.dir
   OBJECT_FILE_DIR = CMakeFiles/bzip2.dir/vendor/bzip2
+  TARGET_COMPILE_PDB = CMakeFiles/bzip2.dir/bzip2.pdb
+  TARGET_PDB = libbzip2.pdb
 
 build CMakeFiles/bzip2.dir/vendor/bzip2/decompress.c.o: C_COMPILER__bzip2_Debug /app/applet/app/src/main/cpp/butterscotch/vendor/bzip2/decompress.c || cmake_object_order_depends_target_bzip2
   DEFINES = -DBUTTERSCOTCH_COMMIT_DATE=\"unknown\" -DBUTTERSCOTCH_COMMIT_HASH=\"unknown\" -DENABLE_GLES -DENABLE_MODERN_GL -DENABLE_VM_GML_PROFILER -DENABLE_VM_STUB_LOGS -DENABLE_VM_TRACING -DENABLE_WAD14 -DENABLE_WAD16 -DENABLE_WAD17 -DPLATFORM_ANDROID -DUSE_MINIAUDIO
@@ -438,6 +522,8 @@ build CMakeFiles/bzip2.dir/vendor/bzip2/decompress.c.o: C_COMPILER__bzip2_Debug 
   INCLUDES = -I/app/applet/app/src/main/cpp/butterscotch/vendor/bzip2
   OBJECT_DIR = CMakeFiles/bzip2.dir
   OBJECT_FILE_DIR = CMakeFiles/bzip2.dir/vendor/bzip2
+  TARGET_COMPILE_PDB = CMakeFiles/bzip2.dir/bzip2.pdb
+  TARGET_PDB = libbzip2.pdb
 
 build CMakeFiles/bzip2.dir/vendor/bzip2/huffman.c.o: C_COMPILER__bzip2_Debug /app/applet/app/src/main/cpp/butterscotch/vendor/bzip2/huffman.c || cmake_object_order_depends_target_bzip2
   DEFINES = -DBUTTERSCOTCH_COMMIT_DATE=\"unknown\" -DBUTTERSCOTCH_COMMIT_HASH=\"unknown\" -DENABLE_GLES -DENABLE_MODERN_GL -DENABLE_VM_GML_PROFILER -DENABLE_VM_STUB_LOGS -DENABLE_VM_TRACING -DENABLE_WAD14 -DENABLE_WAD16 -DENABLE_WAD17 -DPLATFORM_ANDROID -DUSE_MINIAUDIO
@@ -446,6 +532,8 @@ build CMakeFiles/bzip2.dir/vendor/bzip2/huffman.c.o: C_COMPILER__bzip2_Debug /ap
   INCLUDES = -I/app/applet/app/src/main/cpp/butterscotch/vendor/bzip2
   OBJECT_DIR = CMakeFiles/bzip2.dir
   OBJECT_FILE_DIR = CMakeFiles/bzip2.dir/vendor/bzip2
+  TARGET_COMPILE_PDB = CMakeFiles/bzip2.dir/bzip2.pdb
+  TARGET_PDB = libbzip2.pdb
 
 build CMakeFiles/bzip2.dir/vendor/bzip2/randtable.c.o: C_COMPILER__bzip2_Debug /app/applet/app/src/main/cpp/butterscotch/vendor/bzip2/randtable.c || cmake_object_order_depends_target_bzip2
   DEFINES = -DBUTTERSCOTCH_COMMIT_DATE=\"unknown\" -DBUTTERSCOTCH_COMMIT_HASH=\"unknown\" -DENABLE_GLES -DENABLE_MODERN_GL -DENABLE_VM_GML_PROFILER -DENABLE_VM_STUB_LOGS -DENABLE_VM_TRACING -DENABLE_WAD14 -DENABLE_WAD16 -DENABLE_WAD17 -DPLATFORM_ANDROID -DUSE_MINIAUDIO
@@ -454,6 +542,8 @@ build CMakeFiles/bzip2.dir/vendor/bzip2/randtable.c.o: C_COMPILER__bzip2_Debug /
   INCLUDES = -I/app/applet/app/src/main/cpp/butterscotch/vendor/bzip2
   OBJECT_DIR = CMakeFiles/bzip2.dir
   OBJECT_FILE_DIR = CMakeFiles/bzip2.dir/vendor/bzip2
+  TARGET_COMPILE_PDB = CMakeFiles/bzip2.dir/bzip2.pdb
+  TARGET_PDB = libbzip2.pdb
 
 
 # =============================================================================
@@ -468,8 +558,9 @@ build libbzip2.a: C_STATIC_LIBRARY_LINKER__bzip2_Debug CMakeFiles/bzip2.dir/vend
   OBJECT_DIR = CMakeFiles/bzip2.dir
   POST_BUILD = :
   PRE_LINK = :
+  TARGET_COMPILE_PDB = CMakeFiles/bzip2.dir/bzip2.pdb
   TARGET_FILE = libbzip2.a
-  TARGET_PDB = bzip2.a.dbg
+  TARGET_PDB = libbzip2.pdb
 
 
 #############################################
@@ -522,14 +613,14 @@ build all: phony /app/applet/app/build/intermediates/cxx/Debug/491uq2r4/obj/x86_
 #############################################
 # Re-run CMake if any of its inputs changed.
 
-build build.ninja: RERUN_CMAKE | /app/applet/app/src/main/cpp/butterscotch/CMakeLists.txt /opt/android/sdk/cmake/3.22.1/share/cmake-3.22/Modules/CMakeCInformation.cmake /opt/android/sdk/cmake/3.22.1/share/cmake-3.22/Modules/CMakeCommonLanguageInclude.cmake /opt/android/sdk/cmake/3.22.1/share/cmake-3.22/Modules/CMakeGenericSystem.cmake /opt/android/sdk/cmake/3.22.1/share/cmake-3.22/Modules/CMakeInitializeConfigs.cmake /opt/android/sdk/cmake/3.22.1/share/cmake-3.22/Modules/CMakeLanguageInformation.cmake /opt/android/sdk/cmake/3.22.1/share/cmake-3.22/Modules/CMakeSystemSpecificInformation.cmake /opt/android/sdk/cmake/3.22.1/share/cmake-3.22/Modules/CMakeSystemSpecificInitialize.cmake /opt/android/sdk/cmake/3.22.1/share/cmake-3.22/Modules/Compiler/CMakeCommonCompilerMacros.cmake /opt/android/sdk/cmake/3.22.1/share/cmake-3.22/Modules/Compiler/Clang-C.cmake /opt/android/sdk/cmake/3.22.1/share/cmake-3.22/Modules/Compiler/Clang.cmake /opt/android/sdk/cmake/3.22.1/share/cmake-3.22/Modules/Compiler/GNU.cmake /opt/android/sdk/cmake/3.22.1/share/cmake-3.22/Modules/Platform/Android-Clang-C.cmake /opt/android/sdk/cmake/3.22.1/share/cmake-3.22/Modules/Platform/Android-Clang.cmake /opt/android/sdk/cmake/3.22.1/share/cmake-3.22/Modules/Platform/Android-Initialize.cmake /opt/android/sdk/cmake/3.22.1/share/cmake-3.22/Modules/Platform/Android.cmake /opt/android/sdk/cmake/3.22.1/share/cmake-3.22/Modules/Platform/Linux.cmake /opt/android/sdk/cmake/3.22.1/share/cmake-3.22/Modules/Platform/UnixPaths.cmake /opt/android/sdk/ndk/27.2.12479018/build/cmake/abis.cmake /opt/android/sdk/ndk/27.2.12479018/build/cmake/android-legacy.toolchain.cmake /opt/android/sdk/ndk/27.2.12479018/build/cmake/android.toolchain.cmake /opt/android/sdk/ndk/27.2.12479018/build/cmake/flags.cmake /opt/android/sdk/ndk/27.2.12479018/build/cmake/hooks/pre/Android-Clang.cmake /opt/android/sdk/ndk/27.2.12479018/build/cmake/hooks/pre/Android-Initialize.cmake /opt/android/sdk/ndk/27.2.12479018/build/cmake/hooks/pre/Android.cmake /opt/android/sdk/ndk/27.2.12479018/build/cmake/platforms.cmake CMakeCache.txt CMakeFiles/3.22.1-g37088a8/CMakeCCompiler.cmake CMakeFiles/3.22.1-g37088a8/CMakeSystem.cmake
+build build.ninja: RERUN_CMAKE | /app/applet/app/src/main/cpp/butterscotch/CMakeLists.txt /opt/android/sdk/cmake/3.22.1/share/cmake-3.22/Modules/CMakeCCompiler.cmake.in /opt/android/sdk/cmake/3.22.1/share/cmake-3.22/Modules/CMakeCCompilerABI.c /opt/android/sdk/cmake/3.22.1/share/cmake-3.22/Modules/CMakeCInformation.cmake /opt/android/sdk/cmake/3.22.1/share/cmake-3.22/Modules/CMakeCommonLanguageInclude.cmake /opt/android/sdk/cmake/3.22.1/share/cmake-3.22/Modules/CMakeCompilerIdDetection.cmake /opt/android/sdk/cmake/3.22.1/share/cmake-3.22/Modules/CMakeDetermineCCompiler.cmake /opt/android/sdk/cmake/3.22.1/share/cmake-3.22/Modules/CMakeDetermineCompileFeatures.cmake /opt/android/sdk/cmake/3.22.1/share/cmake-3.22/Modules/CMakeDetermineCompiler.cmake /opt/android/sdk/cmake/3.22.1/share/cmake-3.22/Modules/CMakeDetermineCompilerABI.cmake /opt/android/sdk/cmake/3.22.1/share/cmake-3.22/Modules/CMakeDetermineCompilerId.cmake /opt/android/sdk/cmake/3.22.1/share/cmake-3.22/Modules/CMakeDetermineSystem.cmake /opt/android/sdk/cmake/3.22.1/share/cmake-3.22/Modules/CMakeFindBinUtils.cmake /opt/android/sdk/cmake/3.22.1/share/cmake-3.22/Modules/CMakeGenericSystem.cmake /opt/android/sdk/cmake/3.22.1/share/cmake-3.22/Modules/CMakeInitializeConfigs.cmake /opt/android/sdk/cmake/3.22.1/share/cmake-3.22/Modules/CMakeLanguageInformation.cmake /opt/android/sdk/cmake/3.22.1/share/cmake-3.22/Modules/CMakeParseImplicitIncludeInfo.cmake /opt/android/sdk/cmake/3.22.1/share/cmake-3.22/Modules/CMakeParseImplicitLinkInfo.cmake /opt/android/sdk/cmake/3.22.1/share/cmake-3.22/Modules/CMakeParseLibraryArchitecture.cmake /opt/android/sdk/cmake/3.22.1/share/cmake-3.22/Modules/CMakeSystem.cmake.in /opt/android/sdk/cmake/3.22.1/share/cmake-3.22/Modules/CMakeSystemSpecificInformation.cmake /opt/android/sdk/cmake/3.22.1/share/cmake-3.22/Modules/CMakeSystemSpecificInitialize.cmake /opt/android/sdk/cmake/3.22.1/share/cmake-3.22/Modules/CMakeTestCCompiler.cmake /opt/android/sdk/cmake/3.22.1/share/cmake-3.22/Modules/CMakeTestCompilerCommon.cmake /opt/android/sdk/cmake/3.22.1/share/cmake-3.22/Modules/Compiler/ADSP-DetermineCompiler.cmake /opt/android/sdk/cmake/3.22.1/share/cmake-3.22/Modules/Compiler/ARMCC-DetermineCompiler.cmake /opt/android/sdk/cmake/3.22.1/share/cmake-3.22/Modules/Compiler/ARMClang-DetermineCompiler.cmake /opt/android/sdk/cmake/3.22.1/share/cmake-3.22/Modules/Compiler/AppleClang-DetermineCompiler.cmake /opt/android/sdk/cmake/3.22.1/share/cmake-3.22/Modules/Compiler/Borland-DetermineCompiler.cmake /opt/android/sdk/cmake/3.22.1/share/cmake-3.22/Modules/Compiler/Bruce-C-DetermineCompiler.cmake /opt/android/sdk/cmake/3.22.1/share/cmake-3.22/Modules/Compiler/CMakeCommonCompilerMacros.cmake /opt/android/sdk/cmake/3.22.1/share/cmake-3.22/Modules/Compiler/Clang-C.cmake /opt/android/sdk/cmake/3.22.1/share/cmake-3.22/Modules/Compiler/Clang-DetermineCompiler.cmake /opt/android/sdk/cmake/3.22.1/share/cmake-3.22/Modules/Compiler/Clang-DetermineCompilerInternal.cmake /opt/android/sdk/cmake/3.22.1/share/cmake-3.22/Modules/Compiler/Clang-FindBinUtils.cmake /opt/android/sdk/cmake/3.22.1/share/cmake-3.22/Modules/Compiler/Clang.cmake /opt/android/sdk/cmake/3.22.1/share/cmake-3.22/Modules/Compiler/Compaq-C-DetermineCompiler.cmake /opt/android/sdk/cmake/3.22.1/share/cmake-3.22/Modules/Compiler/Cray-DetermineCompiler.cmake /opt/android/sdk/cmake/3.22.1/share/cmake-3.22/Modules/Compiler/Embarcadero-DetermineCompiler.cmake /opt/android/sdk/cmake/3.22.1/share/cmake-3.22/Modules/Compiler/Fujitsu-DetermineCompiler.cmake /opt/android/sdk/cmake/3.22.1/share/cmake-3.22/Modules/Compiler/FujitsuClang-DetermineCompiler.cmake /opt/android/sdk/cmake/3.22.1/share/cmake-3.22/Modules/Compiler/GHS-DetermineCompiler.cmake /opt/android/sdk/cmake/3.22.1/share/cmake-3.22/Modules/Compiler/GNU-C-DetermineCompiler.cmake /opt/android/sdk/cmake/3.22.1/share/cmake-3.22/Modules/Compiler/GNU.cmake /opt/android/sdk/cmake/3.22.1/share/cmake-3.22/Modules/Compiler/HP-C-DetermineCompiler.cmake /opt/android/sdk/cmake/3.22.1/share/cmake-3.22/Modules/Compiler/IAR-DetermineCompiler.cmake /opt/android/sdk/cmake/3.22.1/share/cmake-3.22/Modules/Compiler/IBMCPP-C-DetermineVersionInternal.cmake /opt/android/sdk/cmake/3.22.1/share/cmake-3.22/Modules/Compiler/Intel-DetermineCompiler.cmake /opt/android/sdk/cmake/3.22.1/share/cmake-3.22/Modules/Compiler/IntelLLVM-DetermineCompiler.cmake /opt/android/sdk/cmake/3.22.1/share/cmake-3.22/Modules/Compiler/MSVC-DetermineCompiler.cmake /opt/android/sdk/cmake/3.22.1/share/cmake-3.22/Modules/Compiler/NVHPC-DetermineCompiler.cmake /opt/android/sdk/cmake/3.22.1/share/cmake-3.22/Modules/Compiler/NVIDIA-DetermineCompiler.cmake /opt/android/sdk/cmake/3.22.1/share/cmake-3.22/Modules/Compiler/OpenWatcom-DetermineCompiler.cmake /opt/android/sdk/cmake/3.22.1/share/cmake-3.22/Modules/Compiler/PGI-DetermineCompiler.cmake /opt/android/sdk/cmake/3.22.1/share/cmake-3.22/Modules/Compiler/PathScale-DetermineCompiler.cmake /opt/android/sdk/cmake/3.22.1/share/cmake-3.22/Modules/Compiler/SCO-DetermineCompiler.cmake /opt/android/sdk/cmake/3.22.1/share/cmake-3.22/Modules/Compiler/SDCC-C-DetermineCompiler.cmake /opt/android/sdk/cmake/3.22.1/share/cmake-3.22/Modules/Compiler/SunPro-C-DetermineCompiler.cmake /opt/android/sdk/cmake/3.22.1/share/cmake-3.22/Modules/Compiler/TI-DetermineCompiler.cmake /opt/android/sdk/cmake/3.22.1/share/cmake-3.22/Modules/Compiler/TinyCC-C-DetermineCompiler.cmake /opt/android/sdk/cmake/3.22.1/share/cmake-3.22/Modules/Compiler/VisualAge-C-DetermineCompiler.cmake /opt/android/sdk/cmake/3.22.1/share/cmake-3.22/Modules/Compiler/Watcom-DetermineCompiler.cmake /opt/android/sdk/cmake/3.22.1/share/cmake-3.22/Modules/Compiler/XL-C-DetermineCompiler.cmake /opt/android/sdk/cmake/3.22.1/share/cmake-3.22/Modules/Compiler/XLClang-C-DetermineCompiler.cmake /opt/android/sdk/cmake/3.22.1/share/cmake-3.22/Modules/Compiler/zOS-C-DetermineCompiler.cmake /opt/android/sdk/cmake/3.22.1/share/cmake-3.22/Modules/Internal/FeatureTesting.cmake /opt/android/sdk/cmake/3.22.1/share/cmake-3.22/Modules/Platform/Android-Clang-C.cmake /opt/android/sdk/cmake/3.22.1/share/cmake-3.22/Modules/Platform/Android-Clang.cmake /opt/android/sdk/cmake/3.22.1/share/cmake-3.22/Modules/Platform/Android-Determine-C.cmake /opt/android/sdk/cmake/3.22.1/share/cmake-3.22/Modules/Platform/Android-Determine.cmake /opt/android/sdk/cmake/3.22.1/share/cmake-3.22/Modules/Platform/Android-Initialize.cmake /opt/android/sdk/cmake/3.22.1/share/cmake-3.22/Modules/Platform/Android.cmake /opt/android/sdk/cmake/3.22.1/share/cmake-3.22/Modules/Platform/Android/Determine-Compiler.cmake /opt/android/sdk/cmake/3.22.1/share/cmake-3.22/Modules/Platform/Linux.cmake /opt/android/sdk/cmake/3.22.1/share/cmake-3.22/Modules/Platform/UnixPaths.cmake /opt/android/sdk/ndk/27.2.12479018/build/cmake/abis.cmake /opt/android/sdk/ndk/27.2.12479018/build/cmake/android-legacy.toolchain.cmake /opt/android/sdk/ndk/27.2.12479018/build/cmake/android.toolchain.cmake /opt/android/sdk/ndk/27.2.12479018/build/cmake/flags.cmake /opt/android/sdk/ndk/27.2.12479018/build/cmake/hooks/pre/Android-Clang.cmake /opt/android/sdk/ndk/27.2.12479018/build/cmake/hooks/pre/Android-Determine.cmake /opt/android/sdk/ndk/27.2.12479018/build/cmake/hooks/pre/Android-Initialize.cmake /opt/android/sdk/ndk/27.2.12479018/build/cmake/hooks/pre/Android.cmake /opt/android/sdk/ndk/27.2.12479018/build/cmake/hooks/pre/Determine-Compiler.cmake /opt/android/sdk/ndk/27.2.12479018/build/cmake/platforms.cmake CMakeCache.txt CMakeFiles/3.22.1-g37088a8/CMakeCCompiler.cmake CMakeFiles/3.22.1-g37088a8/CMakeSystem.cmake
   pool = console
 
 
 #############################################
 # A missing CMake input file is not an error.
 
-build /app/applet/app/src/main/cpp/butterscotch/CMakeLists.txt /opt/android/sdk/cmake/3.22.1/share/cmake-3.22/Modules/CMakeCInformation.cmake /opt/android/sdk/cmake/3.22.1/share/cmake-3.22/Modules/CMakeCommonLanguageInclude.cmake /opt/android/sdk/cmake/3.22.1/share/cmake-3.22/Modules/CMakeGenericSystem.cmake /opt/android/sdk/cmake/3.22.1/share/cmake-3.22/Modules/CMakeInitializeConfigs.cmake /opt/android/sdk/cmake/3.22.1/share/cmake-3.22/Modules/CMakeLanguageInformation.cmake /opt/android/sdk/cmake/3.22.1/share/cmake-3.22/Modules/CMakeSystemSpecificInformation.cmake /opt/android/sdk/cmake/3.22.1/share/cmake-3.22/Modules/CMakeSystemSpecificInitialize.cmake /opt/android/sdk/cmake/3.22.1/share/cmake-3.22/Modules/Compiler/CMakeCommonCompilerMacros.cmake /opt/android/sdk/cmake/3.22.1/share/cmake-3.22/Modules/Compiler/Clang-C.cmake /opt/android/sdk/cmake/3.22.1/share/cmake-3.22/Modules/Compiler/Clang.cmake /opt/android/sdk/cmake/3.22.1/share/cmake-3.22/Modules/Compiler/GNU.cmake /opt/android/sdk/cmake/3.22.1/share/cmake-3.22/Modules/Platform/Android-Clang-C.cmake /opt/android/sdk/cmake/3.22.1/share/cmake-3.22/Modules/Platform/Android-Clang.cmake /opt/android/sdk/cmake/3.22.1/share/cmake-3.22/Modules/Platform/Android-Initialize.cmake /opt/android/sdk/cmake/3.22.1/share/cmake-3.22/Modules/Platform/Android.cmake /opt/android/sdk/cmake/3.22.1/share/cmake-3.22/Modules/Platform/Linux.cmake /opt/android/sdk/cmake/3.22.1/share/cmake-3.22/Modules/Platform/UnixPaths.cmake /opt/android/sdk/ndk/27.2.12479018/build/cmake/abis.cmake /opt/android/sdk/ndk/27.2.12479018/build/cmake/android-legacy.toolchain.cmake /opt/android/sdk/ndk/27.2.12479018/build/cmake/android.toolchain.cmake /opt/android/sdk/ndk/27.2.12479018/build/cmake/flags.cmake /opt/android/sdk/ndk/27.2.12479018/build/cmake/hooks/pre/Android-Clang.cmake /opt/android/sdk/ndk/27.2.12479018/build/cmake/hooks/pre/Android-Initialize.cmake /opt/android/sdk/ndk/27.2.12479018/build/cmake/hooks/pre/Android.cmake /opt/android/sdk/ndk/27.2.12479018/build/cmake/platforms.cmake CMakeCache.txt CMakeFiles/3.22.1-g37088a8/CMakeCCompiler.cmake CMakeFiles/3.22.1-g37088a8/CMakeSystem.cmake: phony
+build /app/applet/app/src/main/cpp/butterscotch/CMakeLists.txt /opt/android/sdk/cmake/3.22.1/share/cmake-3.22/Modules/CMakeCCompiler.cmake.in /opt/android/sdk/cmake/3.22.1/share/cmake-3.22/Modules/CMakeCCompilerABI.c /opt/android/sdk/cmake/3.22.1/share/cmake-3.22/Modules/CMakeCInformation.cmake /opt/android/sdk/cmake/3.22.1/share/cmake-3.22/Modules/CMakeCommonLanguageInclude.cmake /opt/android/sdk/cmake/3.22.1/share/cmake-3.22/Modules/CMakeCompilerIdDetection.cmake /opt/android/sdk/cmake/3.22.1/share/cmake-3.22/Modules/CMakeDetermineCCompiler.cmake /opt/android/sdk/cmake/3.22.1/share/cmake-3.22/Modules/CMakeDetermineCompileFeatures.cmake /opt/android/sdk/cmake/3.22.1/share/cmake-3.22/Modules/CMakeDetermineCompiler.cmake /opt/android/sdk/cmake/3.22.1/share/cmake-3.22/Modules/CMakeDetermineCompilerABI.cmake /opt/android/sdk/cmake/3.22.1/share/cmake-3.22/Modules/CMakeDetermineCompilerId.cmake /opt/android/sdk/cmake/3.22.1/share/cmake-3.22/Modules/CMakeDetermineSystem.cmake /opt/android/sdk/cmake/3.22.1/share/cmake-3.22/Modules/CMakeFindBinUtils.cmake /opt/android/sdk/cmake/3.22.1/share/cmake-3.22/Modules/CMakeGenericSystem.cmake /opt/android/sdk/cmake/3.22.1/share/cmake-3.22/Modules/CMakeInitializeConfigs.cmake /opt/android/sdk/cmake/3.22.1/share/cmake-3.22/Modules/CMakeLanguageInformation.cmake /opt/android/sdk/cmake/3.22.1/share/cmake-3.22/Modules/CMakeParseImplicitIncludeInfo.cmake /opt/android/sdk/cmake/3.22.1/share/cmake-3.22/Modules/CMakeParseImplicitLinkInfo.cmake /opt/android/sdk/cmake/3.22.1/share/cmake-3.22/Modules/CMakeParseLibraryArchitecture.cmake /opt/android/sdk/cmake/3.22.1/share/cmake-3.22/Modules/CMakeSystem.cmake.in /opt/android/sdk/cmake/3.22.1/share/cmake-3.22/Modules/CMakeSystemSpecificInformation.cmake /opt/android/sdk/cmake/3.22.1/share/cmake-3.22/Modules/CMakeSystemSpecificInitialize.cmake /opt/android/sdk/cmake/3.22.1/share/cmake-3.22/Modules/CMakeTestCCompiler.cmake /opt/android/sdk/cmake/3.22.1/share/cmake-3.22/Modules/CMakeTestCompilerCommon.cmake /opt/android/sdk/cmake/3.22.1/share/cmake-3.22/Modules/Compiler/ADSP-DetermineCompiler.cmake /opt/android/sdk/cmake/3.22.1/share/cmake-3.22/Modules/Compiler/ARMCC-DetermineCompiler.cmake /opt/android/sdk/cmake/3.22.1/share/cmake-3.22/Modules/Compiler/ARMClang-DetermineCompiler.cmake /opt/android/sdk/cmake/3.22.1/share/cmake-3.22/Modules/Compiler/AppleClang-DetermineCompiler.cmake /opt/android/sdk/cmake/3.22.1/share/cmake-3.22/Modules/Compiler/Borland-DetermineCompiler.cmake /opt/android/sdk/cmake/3.22.1/share/cmake-3.22/Modules/Compiler/Bruce-C-DetermineCompiler.cmake /opt/android/sdk/cmake/3.22.1/share/cmake-3.22/Modules/Compiler/CMakeCommonCompilerMacros.cmake /opt/android/sdk/cmake/3.22.1/share/cmake-3.22/Modules/Compiler/Clang-C.cmake /opt/android/sdk/cmake/3.22.1/share/cmake-3.22/Modules/Compiler/Clang-DetermineCompiler.cmake /opt/android/sdk/cmake/3.22.1/share/cmake-3.22/Modules/Compiler/Clang-DetermineCompilerInternal.cmake /opt/android/sdk/cmake/3.22.1/share/cmake-3.22/Modules/Compiler/Clang-FindBinUtils.cmake /opt/android/sdk/cmake/3.22.1/share/cmake-3.22/Modules/Compiler/Clang.cmake /opt/android/sdk/cmake/3.22.1/share/cmake-3.22/Modules/Compiler/Compaq-C-DetermineCompiler.cmake /opt/android/sdk/cmake/3.22.1/share/cmake-3.22/Modules/Compiler/Cray-DetermineCompiler.cmake /opt/android/sdk/cmake/3.22.1/share/cmake-3.22/Modules/Compiler/Embarcadero-DetermineCompiler.cmake /opt/android/sdk/cmake/3.22.1/share/cmake-3.22/Modules/Compiler/Fujitsu-DetermineCompiler.cmake /opt/android/sdk/cmake/3.22.1/share/cmake-3.22/Modules/Compiler/FujitsuClang-DetermineCompiler.cmake /opt/android/sdk/cmake/3.22.1/share/cmake-3.22/Modules/Compiler/GHS-DetermineCompiler.cmake /opt/android/sdk/cmake/3.22.1/share/cmake-3.22/Modules/Compiler/GNU-C-DetermineCompiler.cmake /opt/android/sdk/cmake/3.22.1/share/cmake-3.22/Modules/Compiler/GNU.cmake /opt/android/sdk/cmake/3.22.1/share/cmake-3.22/Modules/Compiler/HP-C-DetermineCompiler.cmake /opt/android/sdk/cmake/3.22.1/share/cmake-3.22/Modules/Compiler/IAR-DetermineCompiler.cmake /opt/android/sdk/cmake/3.22.1/share/cmake-3.22/Modules/Compiler/IBMCPP-C-DetermineVersionInternal.cmake /opt/android/sdk/cmake/3.22.1/share/cmake-3.22/Modules/Compiler/Intel-DetermineCompiler.cmake /opt/android/sdk/cmake/3.22.1/share/cmake-3.22/Modules/Compiler/IntelLLVM-DetermineCompiler.cmake /opt/android/sdk/cmake/3.22.1/share/cmake-3.22/Modules/Compiler/MSVC-DetermineCompiler.cmake /opt/android/sdk/cmake/3.22.1/share/cmake-3.22/Modules/Compiler/NVHPC-DetermineCompiler.cmake /opt/android/sdk/cmake/3.22.1/share/cmake-3.22/Modules/Compiler/NVIDIA-DetermineCompiler.cmake /opt/android/sdk/cmake/3.22.1/share/cmake-3.22/Modules/Compiler/OpenWatcom-DetermineCompiler.cmake /opt/android/sdk/cmake/3.22.1/share/cmake-3.22/Modules/Compiler/PGI-DetermineCompiler.cmake /opt/android/sdk/cmake/3.22.1/share/cmake-3.22/Modules/Compiler/PathScale-DetermineCompiler.cmake /opt/android/sdk/cmake/3.22.1/share/cmake-3.22/Modules/Compiler/SCO-DetermineCompiler.cmake /opt/android/sdk/cmake/3.22.1/share/cmake-3.22/Modules/Compiler/SDCC-C-DetermineCompiler.cmake /opt/android/sdk/cmake/3.22.1/share/cmake-3.22/Modules/Compiler/SunPro-C-DetermineCompiler.cmake /opt/android/sdk/cmake/3.22.1/share/cmake-3.22/Modules/Compiler/TI-DetermineCompiler.cmake /opt/android/sdk/cmake/3.22.1/share/cmake-3.22/Modules/Compiler/TinyCC-C-DetermineCompiler.cmake /opt/android/sdk/cmake/3.22.1/share/cmake-3.22/Modules/Compiler/VisualAge-C-DetermineCompiler.cmake /opt/android/sdk/cmake/3.22.1/share/cmake-3.22/Modules/Compiler/Watcom-DetermineCompiler.cmake /opt/android/sdk/cmake/3.22.1/share/cmake-3.22/Modules/Compiler/XL-C-DetermineCompiler.cmake /opt/android/sdk/cmake/3.22.1/share/cmake-3.22/Modules/Compiler/XLClang-C-DetermineCompiler.cmake /opt/android/sdk/cmake/3.22.1/share/cmake-3.22/Modules/Compiler/zOS-C-DetermineCompiler.cmake /opt/android/sdk/cmake/3.22.1/share/cmake-3.22/Modules/Internal/FeatureTesting.cmake /opt/android/sdk/cmake/3.22.1/share/cmake-3.22/Modules/Platform/Android-Clang-C.cmake /opt/android/sdk/cmake/3.22.1/share/cmake-3.22/Modules/Platform/Android-Clang.cmake /opt/android/sdk/cmake/3.22.1/share/cmake-3.22/Modules/Platform/Android-Determine-C.cmake /opt/android/sdk/cmake/3.22.1/share/cmake-3.22/Modules/Platform/Android-Determine.cmake /opt/android/sdk/cmake/3.22.1/share/cmake-3.22/Modules/Platform/Android-Initialize.cmake /opt/android/sdk/cmake/3.22.1/share/cmake-3.22/Modules/Platform/Android.cmake /opt/android/sdk/cmake/3.22.1/share/cmake-3.22/Modules/Platform/Android/Determine-Compiler.cmake /opt/android/sdk/cmake/3.22.1/share/cmake-3.22/Modules/Platform/Linux.cmake /opt/android/sdk/cmake/3.22.1/share/cmake-3.22/Modules/Platform/UnixPaths.cmake /opt/android/sdk/ndk/27.2.12479018/build/cmake/abis.cmake /opt/android/sdk/ndk/27.2.12479018/build/cmake/android-legacy.toolchain.cmake /opt/android/sdk/ndk/27.2.12479018/build/cmake/android.toolchain.cmake /opt/android/sdk/ndk/27.2.12479018/build/cmake/flags.cmake /opt/android/sdk/ndk/27.2.12479018/build/cmake/hooks/pre/Android-Clang.cmake /opt/android/sdk/ndk/27.2.12479018/build/cmake/hooks/pre/Android-Determine.cmake /opt/android/sdk/ndk/27.2.12479018/build/cmake/hooks/pre/Android-Initialize.cmake /opt/android/sdk/ndk/27.2.12479018/build/cmake/hooks/pre/Android.cmake /opt/android/sdk/ndk/27.2.12479018/build/cmake/hooks/pre/Determine-Compiler.cmake /opt/android/sdk/ndk/27.2.12479018/build/cmake/platforms.cmake CMakeCache.txt CMakeFiles/3.22.1-g37088a8/CMakeCCompiler.cmake CMakeFiles/3.22.1-g37088a8/CMakeSystem.cmake: phony
 
 
 #############################################

@@ -68,6 +68,11 @@ import com.cyndyr.crossworlds.ui.SettingsDialog
 import com.cyndyr.crossworlds.ui.SgdbAssetType
 import com.cyndyr.crossworlds.ui.SteamGridDbDialog
 import com.cyndyr.crossworlds.ui.SurfaceStyle
+import com.cyndyr.crossworlds.data.AchievementsStore
+import com.cyndyr.crossworlds.portal.AeternumPortalHostActivity
+import com.cyndyr.crossworlds.portal.AeternumPortalSteamBridge
+import com.cyndyr.crossworlds.portal.SteamLibrarySectionBuilder
+import com.example.aeternumportal.data.SteamGame
 import android.app.AlertDialog
 import android.widget.EditText
 import android.widget.HorizontalScrollView
@@ -170,6 +175,11 @@ class MainActivity : ComponentActivity() {
     private var searchBarExpanded: Boolean = false
     private var currentStorageStatus: CrossworldsStorageStatus? = null
     private var storageNoticeDismissed: Boolean = false
+    private var steamBridgeSnapshot: AeternumPortalSteamBridge.BridgeSnapshot =
+        AeternumPortalSteamBridge.BridgeSnapshot(profile = null, games = emptyList(), localMatches = emptyMap())
+    private var steamLibraryLoading: Boolean = false
+    private var lastSteamCredsFingerprint: String = ""
+    private var steamVisibleLimit: Int = 20
 
     private val preferences by lazy {
         getSharedPreferences("crossworlds_library", MODE_PRIVATE)
@@ -419,8 +429,11 @@ class MainActivity : ComponentActivity() {
         statusFilter = StatusFilter.fromKey(preferences.getString("library_status_filter", null))
 
         loadLibrary()
+        steamBridgeSnapshot = AeternumPortalSteamBridge.loadLocalSnapshot(applicationContext)
+        lastSteamCredsFingerprint = AeternumPortalSteamBridge.credentialsFingerprint(applicationContext)
         buildInterface(animateIn = savedInstanceState == null)
         inspectAllGames()
+        refreshSteamLibraryAsync(showToast = false)
         ioExecutor.execute {
             CrossworldsBackendManager.initializeAll(applicationContext)
         }
@@ -442,6 +455,54 @@ class MainActivity : ComponentActivity() {
     override fun onResume() {
         super.onResume()
         refreshDeltaruneChaptersOnResume()
+        val fp = AeternumPortalSteamBridge.credentialsFingerprint(applicationContext)
+        if (fp != lastSteamCredsFingerprint) {
+            refreshSteamLibraryAsync(showToast = false)
+        }
+    }
+
+    private fun refreshSteamLibraryAsync(showToast: Boolean) {
+        if (steamLibraryLoading) return
+        steamLibraryLoading = true
+        lastSteamCredsFingerprint = AeternumPortalSteamBridge.credentialsFingerprint(applicationContext)
+        if (showToast) buildInterface(animateIn = false)
+        ioExecutor.execute {
+            val snapshot = AeternumPortalSteamBridge.loadEnrichedSnapshot(applicationContext)
+            runOnUiThread {
+                if (isFinishing || isDestroyed) return@runOnUiThread
+                steamLibraryLoading = false
+                steamBridgeSnapshot = snapshot
+                buildInterface(animateIn = false)
+                if (showToast) {
+                    val msg = snapshot.note
+                        ?: if (snapshot.games.isNotEmpty()) "Synced ${snapshot.games.size} Steam game(s)."
+                        else "No Steam games found. Add your Steam Web API key and SteamID64 in Settings."
+                    Toast.makeText(this, msg, Toast.LENGTH_SHORT).show()
+                }
+            }
+        }
+    }
+
+    private fun openSteamGameDetails(game: SteamGame) {
+        val appearance = appearanceStore.load()
+        val localMatch = steamBridgeSnapshot.localMatches[game.appId]
+        SteamLibrarySectionBuilder.showSteamGameDetailDialog(
+            context = this,
+            fonts = fonts,
+            game = game,
+            isLinkedLocal = localMatch != null,
+            accentColor = appearance.accentColor,
+            executor = ioExecutor,
+            onLaunch = {
+                AeternumPortalSteamBridge.launchSteamGame(this, game, localMatch)
+            },
+            onOpenInSteam = {
+                AeternumPortalSteamBridge.openSteamUri(this, game.steamDetailsUri)
+            },
+            onOpenBigPicture = {
+                AeternumPortalSteamBridge.openSteamUri(this, AeternumPortalSteamBridge.STEAM_BIG_PICTURE_URI)
+            }
+        )
     }
 
     private fun refreshDeltaruneChaptersOnResume() {
@@ -827,6 +888,10 @@ class MainActivity : ComponentActivity() {
                     ?: "Chapter $chapterNumber was not found in Main Storage/Aeternum/Games/DELTARUNE/ or the imported folder."
             }
         } else if (validation?.status?.isVerified != true && profile.engineOverrideKey == "auto") {
+            val matchedSteamId = AchievementsStore.load(this, game.uri).steamAppId
+            if (matchedSteamId != null && matchedSteamId > 0) {
+                return AeternumPortalSteamBridge.openSteamUri(this, "steam://rungameid/$matchedSteamId")
+            }
             return getString(R.string.detail_launch_invalid)
         }
         lastLaunchMs = now
@@ -913,6 +978,7 @@ class MainActivity : ComponentActivity() {
     private fun openGameDetails(game: GameEntry) {
         val validation = validationCache[game.uri]
         val appearance = appearanceStore.load()
+        val matchedSteamAppId = AchievementsStore.load(this, game.uri).steamAppId?.takeIf { it > 0 }?.toLong()
         GameDetailDialog(
             context = this,
             fonts = fonts,
@@ -926,6 +992,13 @@ class MainActivity : ComponentActivity() {
             onLaunchChapter = null,
             onSelectChapterFolder = null,
             onClearChapterFolder = null,
+            steamAppId = matchedSteamAppId,
+            onLaunchSteam = matchedSteamAppId?.let { appId ->
+                { AeternumPortalSteamBridge.openSteamUri(this, "steam://rungameid/$appId") }
+            },
+            onOpenInSteam = matchedSteamAppId?.let { appId ->
+                { AeternumPortalSteamBridge.openSteamUri(this, "steam://nav/games/details/$appId") }
+            },
             onLaunch = { launchGame(game) },
             onOpenProfile = { openGameProfile(game) },
             onRescan = { inspectGameAsync(game, showRescanToast = true) },
@@ -1133,7 +1206,11 @@ class MainActivity : ComponentActivity() {
             onRecheckStorage = { recheckStorageAsync(showToast = true) },
             onSave = { updated ->
                 appearanceStore.save(updated)
-                buildInterface(animateIn = false)
+                if (AeternumPortalSteamBridge.credentialsFingerprint(applicationContext) != lastSteamCredsFingerprint) {
+                    refreshSteamLibraryAsync(showToast = false)
+                } else {
+                    buildInterface(animateIn = false)
+                }
                 Toast.makeText(this, getString(R.string.toast_settings_saved), Toast.LENGTH_SHORT).show()
             },
             onReset = {
@@ -1143,6 +1220,9 @@ class MainActivity : ComponentActivity() {
             },
             onDismissUnapplied = { draftPath ->
                 appearanceStore.deleteUnusedTemp(draftPath, appearanceStore.load())
+                if (AeternumPortalSteamBridge.credentialsFingerprint(applicationContext) != lastSteamCredsFingerprint) {
+                    refreshSteamLibraryAsync(showToast = false)
+                }
             }
         )
         activeSettingsDialog = dlg
@@ -1366,41 +1446,43 @@ class MainActivity : ComponentActivity() {
         val cardGap = appearance.density.cardGapDp
         val sectionGap = appearance.density.sectionGapDp
 
-        // Placeholder card for upcoming separate Portal project
-        val mutedBorder = Color.rgb(66, 72, 86)
-        val mutedFill = Color.rgb(38, 42, 52)
-        val mutedText = Color.rgb(138, 146, 162)
+        // Aeternum Portal entry point wired directly to embedded Compose host activity
+        val portalAccent = appearance.accentColor
+        val portalBorder = ContextCompat.getColor(this, R.color.cw_border)
+        val portalPressed = ContextCompat.getColor(this, R.color.cw_surface_pressed)
+        val portalBtnText = CrossworldsComponents.contrastTextOn(portalAccent)
         val portalBanner = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
             isClickable = true
             isFocusable = true
-            background = SurfaceStyle.ripple(this@MainActivity, Color.rgb(16, 19, 26), Color.rgb(28, 32, 42), mutedBorder, radiusDp = 14f)
+            background = SurfaceStyle.ripple(this@MainActivity, Color.rgb(16, 19, 26), portalPressed, portalBorder, radiusDp = 14f)
             setPadding(14.dp(this@MainActivity), 10.dp(this@MainActivity), 14.dp(this@MainActivity), 10.dp(this@MainActivity))
             contentDescription = getString(R.string.portal_banner_title)
-            setOnClickListener {
-                Toast.makeText(this@MainActivity, getString(R.string.portal_banner_toast), Toast.LENGTH_SHORT).show()
+            val launchPortalAction = {
+                startActivity(Intent(this@MainActivity, AeternumPortalHostActivity::class.java))
             }
+            setOnClickListener { launchPortalAction() }
             addView(TextView(this@MainActivity).apply {
                 text = getString(R.string.portal_banner_title)
                 typeface = fonts.orbitronBold
                 setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f)
-                setTextColor(Color.rgb(186, 194, 210))
+                setTextColor(ContextCompat.getColor(this@MainActivity, R.color.cw_ink))
                 letterSpacing = 0.10f
             }, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
             addView(TextView(this@MainActivity).apply {
-                text = getString(R.string.portal_banner_unavailable)
+                text = getString(R.string.portal_banner_launch)
                 typeface = fonts.bodyBold
                 setTextSize(TypedValue.COMPLEX_UNIT_SP, 11.5f)
-                setTextColor(mutedText)
+                setTextColor(portalBtnText)
                 gravity = Gravity.CENTER
-                minHeight = 40.dp(this@MainActivity)
-                setPadding(12.dp(this@MainActivity), 0, 12.dp(this@MainActivity), 0)
-                background = SurfaceStyle.rounded(this@MainActivity, mutedFill, mutedBorder, 1f, radiusDp = 9f)
-                isEnabled = false
-                isClickable = false
-                isFocusable = false
-                alpha = 0.65f
+                minHeight = 48.dp(this@MainActivity)
+                setPadding(14.dp(this@MainActivity), 0, 14.dp(this@MainActivity), 0)
+                background = SurfaceStyle.ripple(this@MainActivity, portalAccent, portalPressed, Color.TRANSPARENT, radiusDp = 9f)
+                isClickable = true
+                isFocusable = true
+                contentDescription = getString(R.string.portal_banner_launch)
+                setOnClickListener { launchPortalAction() }
             })
         }
         body.addView(portalBanner, LinearLayout.LayoutParams(
@@ -1942,6 +2024,134 @@ class MainActivity : ComponentActivity() {
                         if (idx > 0) topMargin = cardGap.dp(this@MainActivity)
                     }
                 )
+            }
+        }
+
+        // Section 03: Steam Library (reuses AeternumPortalSteamBridge — no mock games or Store API)
+        val hasSteamCreds = AeternumPortalSteamBridge.hasSteamCredentials(this)
+        val steamAllGames = steamBridgeSnapshot.games
+        if (hasSteamCreds || steamAllGames.isNotEmpty()) {
+            addVerticalSpace(body, sectionGap)
+            val steamQuery = searchQuery.trim()
+            val sortedSteam = steamAllGames
+                .filter { g ->
+                    steamQuery.isEmpty() ||
+                        g.title.contains(steamQuery, ignoreCase = true) ||
+                        g.appId.toString().contains(steamQuery)
+                }
+                .sortedWith(
+                    compareByDescending<SteamGame> { steamBridgeSnapshot.localMatches.containsKey(it.appId) }
+                        .thenByDescending { it.lastLaunchedMillis }
+                        .thenByDescending { it.isRecentlyPlayed }
+                        .thenByDescending { it.playtimeMinutes }
+                        .thenBy { it.title.lowercase(Locale.US) }
+                )
+
+            val refreshSteamBtn = TextView(this).apply {
+                text = if (steamLibraryLoading) "Syncing…" else "Refresh"
+                typeface = fonts.bodyMedium
+                setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f)
+                setTextColor(appearance.accentColor)
+                gravity = Gravity.CENTER
+                minHeight = 48.dp(this@MainActivity)
+                minWidth = 48.dp(this@MainActivity)
+                setPadding(12.dp(this@MainActivity), 0, 12.dp(this@MainActivity), 0)
+                isClickable = !steamLibraryLoading
+                isFocusable = !steamLibraryLoading
+                contentDescription = "Refresh Steam library"
+                background = SurfaceStyle.ripple(this@MainActivity, Color.TRANSPARENT, pressedColor, borderColor, radiusDp = 10f)
+                setOnClickListener { refreshSteamLibraryAsync(showToast = true) }
+            }
+
+            val steamBadge = if (steamQuery.isNotEmpty()) {
+                "${sortedSteam.size}/${steamAllGames.size}"
+            } else {
+                steamAllGames.size.toString().padStart(2, '0')
+            }
+
+            body.addView(
+                CrossworldsComponents.sectionHeader(
+                    context = this,
+                    fonts = fonts,
+                    index = "03",
+                    title = getString(R.string.section_steam_library_title),
+                    trailingBadge = steamBadge,
+                    trailingView = refreshSteamBtn
+                )
+            )
+
+            if (sortedSteam.isEmpty()) {
+                val emptySteamMsg = when {
+                    steamLibraryLoading -> "Syncing your Steam library…"
+                    steamQuery.isNotEmpty() -> "No Steam games match \"$steamQuery\"."
+                    !steamBridgeSnapshot.note.isNullOrBlank() -> steamBridgeSnapshot.note!!
+                    else -> "No owned Steam games returned yet. Check your Steam Web API key, SteamID64, and Game Details privacy."
+                }
+                body.addView(TextView(this).apply {
+                    text = emptySteamMsg
+                    typeface = fonts.bodyRegular
+                    setTextSize(TypedValue.COMPLEX_UNIT_SP, 12.5f)
+                    setTextColor(inkMuted)
+                    background = SurfaceStyle.rounded(this@MainActivity, surfaceColor, borderColor, 1f, radiusDp = 14f)
+                    setPadding(14.dp(this@MainActivity), 14.dp(this@MainActivity), 14.dp(this@MainActivity), 14.dp(this@MainActivity))
+                })
+            } else {
+                val visibleSteam = sortedSteam.take(steamVisibleLimit)
+                visibleSteam.forEachIndexed { idx, sGame ->
+                    val localMatch = steamBridgeSnapshot.localMatches[sGame.appId]
+                    body.addView(
+                        SteamLibrarySectionBuilder.buildSteamGameCard(
+                            context = this,
+                            fonts = fonts,
+                            game = sGame,
+                            isLinkedLocal = localMatch != null,
+                            accentColor = appearance.accentColor,
+                            executor = ioExecutor,
+                            onPlay = {
+                                AeternumPortalSteamBridge.launchSteamGame(this, sGame, localMatch)?.let { err ->
+                                    Toast.makeText(this, err, Toast.LENGTH_LONG).show()
+                                }
+                            },
+                            onOpenInSteam = {
+                                AeternumPortalSteamBridge.openSteamUri(this, sGame.steamDetailsUri)?.let { err ->
+                                    Toast.makeText(this, err, Toast.LENGTH_LONG).show()
+                                }
+                            },
+                            onOpenDetails = { openSteamGameDetails(sGame) }
+                        ),
+                        LinearLayout.LayoutParams(
+                            LinearLayout.LayoutParams.MATCH_PARENT,
+                            LinearLayout.LayoutParams.WRAP_CONTENT
+                        ).apply {
+                            if (idx > 0) topMargin = cardGap.dp(this@MainActivity)
+                        }
+                    )
+                }
+
+                if (sortedSteam.size > steamVisibleLimit) {
+                    val remaining = sortedSteam.size - steamVisibleLimit
+                    body.addView(
+                        TextView(this).apply {
+                            text = "Show more ($remaining remaining)"
+                            typeface = fonts.bodyMedium
+                            setTextSize(TypedValue.COMPLEX_UNIT_SP, 12.5f)
+                            setTextColor(appearance.accentColor)
+                            gravity = Gravity.CENTER
+                            minHeight = 48.dp(this@MainActivity)
+                            isClickable = true
+                            isFocusable = true
+                            background = SurfaceStyle.ripple(this@MainActivity, surfaceRaisedColor, pressedColor, borderColor, radiusDp = 10f)
+                            setOnClickListener {
+                                steamVisibleLimit += 25
+                                buildInterface(animateIn = false)
+                            }
+                        },
+                        LinearLayout.LayoutParams(
+                            LinearLayout.LayoutParams.MATCH_PARENT,
+                            48.dp(this@MainActivity)
+                        ).apply { topMargin = cardGap.dp(this@MainActivity) }
+                    )
+                }
             }
         }
 

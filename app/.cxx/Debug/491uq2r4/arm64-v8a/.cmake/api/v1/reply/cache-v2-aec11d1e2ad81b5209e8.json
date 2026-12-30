@@ -11,7 +11,7 @@
 				}
 			],
 			"type" : "UNINITIALIZED",
-			"value" : "armeabi-v7a"
+			"value" : "arm64-v8a"
 		},
 		{
 			"name" : "ANDROID_NDK",
@@ -99,7 +99,7 @@
 				}
 			],
 			"type" : "UNINITIALIZED",
-			"value" : "armeabi-v7a"
+			"value" : "arm64-v8a"
 		},
 		{
 			"name" : "CMAKE_ANDROID_NDK",
@@ -187,7 +187,7 @@
 				}
 			],
 			"type" : "INTERNAL",
-			"value" : "/app/applet/app/.cxx/Debug/491uq2r4/armeabi-v7a"
+			"value" : "/app/applet/app/.cxx/Debug/491uq2r4/arm64-v8a"
 		},
 		{
 			"name" : "CMAKE_CACHE_MAJOR_VERSION",
@@ -651,7 +651,7 @@
 				}
 			],
 			"type" : "UNINITIALIZED",
-			"value" : "/app/applet/app/build/intermediates/cxx/Debug/491uq2r4/obj/armeabi-v7a"
+			"value" : "/app/applet/app/build/intermediates/cxx/Debug/491uq2r4/obj/arm64-v8a"
 		},
 		{
 			"name" : "CMAKE_LINKER",
@@ -923,7 +923,7 @@
 				}
 			],
 			"type" : "UNINITIALIZED",
-			"value" : "/app/applet/app/build/intermediates/cxx/Debug/491uq2r4/obj/armeabi-v7a"
+			"value" : "/app/applet/app/build/intermediates/cxx/Debug/491uq2r4/obj/arm64-v8a"
 		},
 		{
 			"name" : "CMAKE_SHARED_LINKER_FLAGS",
@@ -1163,10 +1163,10 @@
 			[
 				{
 					"name" : "HELPSTRING",
-					"value" : "No help, variable specified on the command line."
+					"value" : "The CMake toolchain file"
 				}
 			],
-			"type" : "UNINITIALIZED",
+			"type" : "FILEPATH",
 			"value" : "/opt/android/sdk/ndk/27.2.12479018/build/cmake/android.toolchain.cmake"
 		},
 		{
@@ -1375,7 +1375,7 @@
 				}
 			],
 			"type" : "STATIC",
-			"value" : "/app/applet/app/.cxx/Debug/491uq2r4/armeabi-v7a"
+			"value" : "/app/applet/app/.cxx/Debug/491uq2r4/arm64-v8a"
 		},
 		{
 			"name" : "butterscotch_IS_TOP_LEVEL",
