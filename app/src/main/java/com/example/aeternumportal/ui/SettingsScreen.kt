@@ -18,14 +18,23 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.input.key.KeyEventType
 import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.input.key.type
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.cyndyr.crossworlds.pcruntime.DeviceCompatibilityStatus
+import com.cyndyr.crossworlds.pcruntime.PcRuntimeManager
 import com.example.aeternumportal.data.PortalAction
 import com.example.aeternumportal.ui.theme.*
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 @Composable
 fun SettingsScreen(
@@ -38,6 +47,21 @@ fun SettingsScreen(
     val ownedGames by viewModel.ownedGames.collectAsStateWithLifecycle()
     val customMappings by viewModel.customKeyMappings.collectAsStateWithLifecycle()
     val connectedController = rememberConnectedControllerName()
+    val context = LocalContext.current
+    val lifecycleOwner = LocalLifecycleOwner.current
+    val coroutineScope = rememberCoroutineScope()
+    var pcStatus by remember { mutableStateOf(PcRuntimeManager.getRuntimeStatus(context)) }
+    var isAssessingPc by remember { mutableStateOf(false) }
+
+    DisposableEffect(lifecycleOwner, context) {
+        val observer = LifecycleEventObserver { _, event ->
+            if (event == Lifecycle.Event.ON_RESUME) {
+                pcStatus = PcRuntimeManager.getRuntimeStatus(context)
+            }
+        }
+        lifecycleOwner.lifecycle.addObserver(observer)
+        onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
+    }
 
     var remappingAction by remember { mutableStateOf<PortalAction?>(null) }
 
@@ -113,6 +137,85 @@ fun SettingsScreen(
                                 style = MaterialTheme.typography.bodySmall,
                                 color = Silver
                             )
+                        }
+                    }
+
+                    val pcGateColor = when (pcStatus.assessment.status) {
+                        DeviceCompatibilityStatus.COMPATIBLE -> CelestialGold
+                        DeviceCompatibilityStatus.PARTIALLY_COMPATIBLE,
+                        DeviceCompatibilityStatus.EXPERIMENTAL -> Silver
+                        DeviceCompatibilityStatus.INCOMPATIBLE,
+                        DeviceCompatibilityStatus.UNABLE_TO_VERIFY -> MaterialTheme.colorScheme.error
+                    }
+                    val pcCaps = pcStatus.assessment.capabilities
+                    Surface(
+                        modifier = Modifier.fillMaxWidth(),
+                        shape = MaterialTheme.shapes.large,
+                        color = Charcoal,
+                        border = BorderStroke(1.dp, pcGateColor.copy(alpha = 0.45f))
+                    ) {
+                        Column(
+                            modifier = Modifier.padding(18.dp),
+                            verticalArrangement = Arrangement.spacedBy(6.dp)
+                        ) {
+                            Text(
+                                text = "PC RUNTIME & COMPATIBILITY",
+                                style = MaterialTheme.typography.labelLarge,
+                                fontWeight = FontWeight.Bold,
+                                color = pcGateColor
+                            )
+                            Text(
+                                text = "Gate: ${pcStatus.assessment.status.label} · Missing components: ${pcStatus.missingBaselineComponents.size}",
+                                style = MaterialTheme.typography.titleSmall,
+                                fontWeight = FontWeight.Bold,
+                                color = PureWhite
+                            )
+                            Text(
+                                text = "ARM64: ${if (pcCaps.isArm64) "Yes" else "No"} · " +
+                                    "RAM: ${pcCaps.totalRamMb?.let { "$it MB" } ?: "Unknown"} · " +
+                                    "Vulkan: ${pcCaps.vulkanVersionLabel} · " +
+                                    "Pages: ${pcCaps.pageSizeLabel}",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = Silver
+                            )
+                            Text(
+                                text = "Windows .exe execution is not verified on hardware yet (Milestone 2 pending).",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = Silver
+                            )
+                            OutlinedButton(
+                                onClick = {
+                                    if (!isAssessingPc) {
+                                        isAssessingPc = true
+                                        coroutineScope.launch {
+                                            try {
+                                                val refreshed = withContext(Dispatchers.IO) {
+                                                    PcRuntimeManager.assessDeviceCompatibility(context)
+                                                    PcRuntimeManager.getRuntimeStatus(context)
+                                                }
+                                                pcStatus = refreshed
+                                            } finally {
+                                                isAssessingPc = false
+                                            }
+                                        }
+                                    }
+                                },
+                                enabled = !isAssessingPc,
+                                border = BorderStroke(1.dp, CelestialGold.copy(alpha = 0.5f)),
+                                colors = ButtonDefaults.outlinedButtonColors(contentColor = CelestialGold),
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .heightIn(min = 48.dp)
+                                    .consoleFocusBorder(RoundedCornerShape(12.dp), focusedColor = PureWhite)
+                                    .testTag("pc_runtime_reassess")
+                            ) {
+                                Icon(Icons.Default.Refresh, contentDescription = null, modifier = Modifier.size(18.dp))
+                                Spacer(modifier = Modifier.width(8.dp))
+                                Text(
+                                    if (isAssessingPc) "ASSESSING…" else "RE-ASSESS DEVICE",
+                                    fontWeight = FontWeight.Bold
+                                )
+                            }
                         }
                     }
 

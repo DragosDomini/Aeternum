@@ -40,6 +40,9 @@ import com.cyndyr.crossworlds.data.IntegrationStatus
 import com.cyndyr.crossworlds.data.SaveManager
 import com.cyndyr.crossworlds.data.SteamAchievementsService
 import com.cyndyr.crossworlds.data.StorageAccessState
+import com.cyndyr.crossworlds.pcruntime.DeviceCompatibilityStatus
+import com.cyndyr.crossworlds.pcruntime.PcRuntimeDiagnosticsDialog
+import com.cyndyr.crossworlds.pcruntime.PcRuntimeManager
 import com.cyndyr.crossworlds.runtime.ButterscotchRuntimeStatus
 import com.cyndyr.crossworlds.runtime.CheatsStore
 import com.cyndyr.crossworlds.runtime.ControllerStore
@@ -2568,6 +2571,77 @@ internal class SettingsDialog(
         )
         apiRuntimesBody.addView(bsNested.card)
         refreshButterscotchPanel(attemptLoad = true)
+
+        val pcStatusView = TextView(context).apply {
+            typeface = fonts.monoRegular
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 11f)
+            setPadding(0, 2.dp(context), 0, 4.dp(context))
+        }
+        fun renderPcCardSummary(snapshot: com.cyndyr.crossworlds.pcruntime.PcRuntimeStatusSnapshot) {
+            val gateColor = when (snapshot.assessment.status) {
+                DeviceCompatibilityStatus.COMPATIBLE -> ContextCompat.getColor(context, R.color.cw_emerald)
+                DeviceCompatibilityStatus.PARTIALLY_COMPATIBLE,
+                DeviceCompatibilityStatus.EXPERIMENTAL -> ContextCompat.getColor(context, R.color.cw_amber)
+                DeviceCompatibilityStatus.INCOMPATIBLE,
+                DeviceCompatibilityStatus.UNABLE_TO_VERIFY -> ContextCompat.getColor(context, R.color.cw_danger)
+            }
+            pcStatusView.text = "Gate: ${snapshot.assessment.status.label} · Missing baseline: ${snapshot.missingBaselineComponents.size}"
+            pcStatusView.setTextColor(gateColor)
+        }
+        val pcCard = LinearLayout(context).apply {
+            orientation = LinearLayout.VERTICAL
+            background = SurfaceStyle.rounded(context, surface, border, 1f, radiusDp = 12f)
+            setPadding(12.dp(context), 10.dp(context), 12.dp(context), 10.dp(context))
+        }
+        pcCard.addView(TextView(context).apply {
+            text = "PC Gaming Runtime (Milestone 1)"
+            typeface = fonts.bodyBold
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 13.5f)
+            setTextColor(ink)
+        })
+        pcCard.addView(pcStatusView)
+        renderPcCardSummary(PcRuntimeManager.getRuntimeStatus(context))
+        pcCard.addView(TextView(context).apply {
+            text = "Hardware detection, mandatory compatibility gate, and isolated container storage are active. " +
+                "Windows .exe execution requires signed Wine/Box64/rootfs packages (Milestone 2)."
+            typeface = fonts.bodyRegular
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 11.5f)
+            setTextColor(inkMuted)
+            setLineSpacing(2f.dpF(context), 1.15f)
+        })
+        val openPcDiagBtn = TextView(context).apply {
+            text = "Open PC Runtime Diagnostics"
+            contentDescription = "Open PC Runtime Diagnostics"
+            typeface = fonts.bodyBold
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f)
+            setTextColor(draft.accentColor)
+            gravity = Gravity.CENTER
+            minHeight = 48.dp(context)
+            isClickable = true
+            isFocusable = true
+            background = SurfaceStyle.ripple(context, surfaceRaised, pressed, border, radiusDp = 10f)
+            setOnClickListener {
+                PcRuntimeDiagnosticsDialog(
+                    context = context,
+                    fonts = fonts,
+                    accentColor = draft.accentColor,
+                    onStatusChanged = { updated -> renderPcCardSummary(updated) }
+                ).show()
+            }
+        }
+        accentOutlineButtons.add(openPcDiagBtn)
+        pcCard.addView(
+            openPcDiagBtn,
+            LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, 48.dp(context)).apply {
+                topMargin = 10.dp(context)
+            }
+        )
+        apiRuntimesBody.addView(
+            pcCard,
+            LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply {
+                topMargin = 8.dp(context)
+            }
+        )
 
         fun addPlannedRuntimeCard(title: String, summary: String, detail: String) {
             val cardBox = LinearLayout(context).apply {
