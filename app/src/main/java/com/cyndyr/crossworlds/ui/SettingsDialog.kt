@@ -120,6 +120,7 @@ internal class SettingsDialog(
     private val initialStorageStatus: CrossworldsStorageStatus? = null,
     private val onAuthorizeStorage: () -> Unit = {},
     private val onRecheckStorage: () -> Unit = {},
+    private val onOpenLibretro: () -> Unit = {},
     private val onSave: (AppearanceSettings) -> Unit,
     private val onReset: () -> Unit,
     private val onDismissUnapplied: (draftMediaPath: String?) -> Unit
@@ -2638,6 +2639,71 @@ internal class SettingsDialog(
         )
         apiRuntimesBody.addView(
             pcCard,
+            LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply {
+                topMargin = 8.dp(context)
+            }
+        )
+
+        val lrCoreMgr = com.cyndyr.crossworlds.libretro.LibretroCoreManager(context)
+        val lrCoresCount = lrCoreMgr.listInstalledCores().size
+        val lrCard = LinearLayout(context).apply {
+            orientation = LinearLayout.VERTICAL
+            background = SurfaceStyle.rounded(context, surface, border, 1f, radiusDp = 12f)
+            setPadding(12.dp(context), 10.dp(context), 12.dp(context), 10.dp(context))
+        }
+        lrCard.addView(TextView(context).apply {
+            text = "Retro Gaming Runtime (Libretro L1)"
+            typeface = fonts.bodyBold
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 13.5f)
+            setTextColor(ink)
+        })
+        lrCard.addView(TextView(context).apply {
+            val bridgeOk = com.cyndyr.crossworlds.libretro.LibretroNativeBridge.isNativeAvailable
+            text = if (bridgeOk) {
+                "Native bridge ready · $lrCoresCount ARM64/compatible core(s) installed"
+            } else {
+                "Native bridge not loaded · $lrCoresCount core(s) registered"
+            }
+            typeface = fonts.monoRegular
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 11f)
+            setTextColor(
+                if (bridgeOk) ContextCompat.getColor(context, R.color.cw_emerald)
+                else ContextCompat.getColor(context, R.color.cw_amber)
+            )
+            setPadding(0, 2.dp(context), 0, 4.dp(context))
+        })
+        lrCard.addView(TextView(context).apply {
+            text = "Import user-supplied Libretro cores (.so), ROM files, BIOS/system files, video/audio options, and hardware/touch controller profiles."
+            typeface = fonts.bodyRegular
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 11.5f)
+            setTextColor(inkMuted)
+            setLineSpacing(2f.dpF(context), 1.15f)
+        })
+        val openLrBtn = TextView(context).apply {
+            text = "Open Retro Gaming (Libretro L1)"
+            contentDescription = "Open Retro Gaming (Libretro L1)"
+            typeface = fonts.bodyBold
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f)
+            setTextColor(draft.accentColor)
+            gravity = Gravity.CENTER
+            minHeight = 48.dp(context)
+            isClickable = true
+            isFocusable = true
+            background = SurfaceStyle.ripple(context, surfaceRaised, pressed, border, radiusDp = 10f)
+            setOnClickListener {
+                dlg.dismiss()
+                onOpenLibretro()
+            }
+        }
+        accentOutlineButtons.add(openLrBtn)
+        lrCard.addView(
+            openLrBtn,
+            LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, 48.dp(context)).apply {
+                topMargin = 10.dp(context)
+            }
+        )
+        apiRuntimesBody.addView(
+            lrCard,
             LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply {
                 topMargin = 8.dp(context)
             }

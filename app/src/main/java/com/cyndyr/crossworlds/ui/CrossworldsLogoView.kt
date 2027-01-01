@@ -1,6 +1,7 @@
 package com.cyndyr.crossworlds.ui
 
 import android.content.Context
+import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.graphics.Color
 import android.graphics.PorterDuff
@@ -17,11 +18,90 @@ import android.widget.LinearLayout
 import android.widget.TextView
 import androidx.core.content.ContextCompat
 import com.cyndyr.crossworlds.R
+import com.cyndyr.crossworlds.audio.PhoneMediaRemoteController
+import com.cyndyr.crossworlds.audio.PhoneMediaTrackInfo
 import java.io.File
+
+internal class MiniMediaButtonHandle(
+    val container: FrameLayout,
+    val artImage: ImageView,
+    val badgeDot: View
+) {
+    private var lastArtKey: String? = null
+    private var lastBitmap: Bitmap? = null
+
+    fun update(context: Context, accentColor: Int, info: PhoneMediaTrackInfo) {
+        val statusColor = when {
+            info.isPlaying -> ContextCompat.getColor(context, R.color.cw_emerald)
+            !info.sourcePackage.isNullOrBlank() -> ContextCompat.getColor(context, R.color.cw_amber)
+            else -> ContextCompat.getColor(context, R.color.cw_ink_muted)
+        }
+        (badgeDot.background as? GradientDrawable)?.setColor(statusColor)
+
+        val playerName = info.sourceLabel ?: info.lastPlayerLabel ?: "audio player"
+        container.contentDescription = if (info.isPlaying) {
+            "Audio player: ${info.title} (${info.artist}). Tap to open."
+        } else {
+            "Open audio player ($playerName)"
+        }
+
+        val keyChanged = info.artworkKey != lastArtKey
+        lastArtKey = info.artworkKey
+
+        val bmp = info.albumArt
+        if (bmp != null) {
+            if (keyChanged || lastBitmap !== bmp) {
+                applyArt(bmp)
+            }
+            return
+        }
+
+        val uri = info.albumArtUri
+        if (!uri.isNullOrBlank()) {
+            val cached = PhoneMediaRemoteController.getCachedAlbumArt(uri)
+            if (cached != null) {
+                if (keyChanged || lastBitmap !== cached) {
+                    applyArt(cached)
+                }
+                return
+            }
+            if (keyChanged) showPlaceholder(context, accentColor)
+            val expectedKey = info.artworkKey
+            PhoneMediaRemoteController.loadAlbumArtAsync(context, uri) { loaded ->
+                if (loaded != null && lastArtKey == expectedKey && container.isAttachedToWindow) {
+                    applyArt(loaded)
+                }
+            }
+            return
+        }
+
+        if (keyChanged || lastBitmap != null) {
+            showPlaceholder(context, accentColor)
+        }
+    }
+
+    private fun applyArt(bitmap: Bitmap) {
+        lastBitmap = bitmap
+        artImage.clearColorFilter()
+        artImage.setPadding(0, 0, 0, 0)
+        artImage.scaleType = ImageView.ScaleType.CENTER_CROP
+        artImage.setImageBitmap(bitmap)
+    }
+
+    private fun showPlaceholder(context: Context, accentColor: Int) {
+        lastBitmap = null
+        val pad = 7.dp(context)
+        artImage.setPadding(pad, pad, pad, pad)
+        artImage.scaleType = ImageView.ScaleType.CENTER_INSIDE
+        artImage.setImageResource(R.drawable.ic_music_note)
+        artImage.setColorFilter(accentColor, PorterDuff.Mode.SRC_IN)
+    }
+}
 
 /**
  * Clean, human-crafted Crossworlds header: crisp rounded emblem, Orbitron
- * wordmark, short honest tagline, and optional SteamGridDB hero artwork backdrop.
+ * wordmark, short honest tagline, top-right mini audio + hamburger menu buttons,
+ * and optional SteamGridDB hero artwork backdrop.
  */
 internal object CrossworldsHeroBuilder {
 
@@ -33,8 +113,9 @@ internal object CrossworldsHeroBuilder {
         heroBannerPath: String? = null,
         hasAppBackgroundMedia: Boolean = false,
         onCustomizeHeroIcon: () -> Unit,
-        onFetchHeroArtwork: () -> Unit,
-        onOpenSettings: () -> Unit
+        onOpenMediaPlayer: () -> Unit,
+        onOpenMenu: () -> Unit,
+        onMiniMediaBound: ((MiniMediaButtonHandle) -> Unit)? = null
     ): View {
         val bg = ContextCompat.getColor(context, R.color.cw_bg)
         val surface = ContextCompat.getColor(context, R.color.cw_surface)
@@ -46,11 +127,11 @@ internal object CrossworldsHeroBuilder {
         val wrapper = FrameLayout(context)
 
         val heroBitmap = heroBannerPath?.takeIf { File(it).exists() }?.let {
-            BitmapFactory.decodeFile(it)
+            SurfaceStyle.decodeSampledBitmap(it, maxDimPx = 1280)
         }
         if (heroBitmap != null) {
             wrapper.addView(
-                ImageView(context).apply {
+                BackdropImageView(context).apply {
                     setImageBitmap(heroBitmap)
                     scaleType = ImageView.ScaleType.CENTER_CROP
                     alpha = 0.65f
@@ -116,16 +197,69 @@ internal object CrossworldsHeroBuilder {
 
         statusBar.addView(View(context), LinearLayout.LayoutParams(0, 1, 1f))
 
-        val telemetryTag = TextView(context).apply {
-            text = "64-BIT RUNTIME"
-            typeface = fonts.monoRegular
-            setTextSize(TypedValue.COMPLEX_UNIT_SP, 9f)
-            setTextColor(inkSecondary)
-            letterSpacing = 0.08f
-            background = SurfaceStyle.rounded(context, Color.argb(40, 26, 26, 36), strokeColor = Color.argb(60, 42, 42, 56), radiusDp = 6f)
-            setPadding(7.dp(context), 3.dp(context), 7.dp(context), 3.dp(context))
+        // Top-right corner: Minimized Audio Player + Hamburger Menu (48dp touch targets)
+        val miniArtImage = ImageView(context).apply {
+            setImageResource(R.drawable.ic_music_note)
+            setColorFilter(accentColor, PorterDuff.Mode.SRC_IN)
+            scaleType = ImageView.ScaleType.CENTER_INSIDE
+            val pad = 7.dp(context)
+            setPadding(pad, pad, pad, pad)
+            importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
         }
-        statusBar.addView(telemetryTag)
+        val miniArtCard = FrameLayout(context).apply {
+            background = SurfaceStyle.rounded(context, Color.argb(180, 22, 22, 34), Color.argb(90, 212, 175, 55), 1f, radiusDp = 10f)
+            clipToOutline = true
+            addView(
+                miniArtImage,
+                FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT)
+            )
+        }
+        val miniStatusDot = View(context).apply {
+            background = GradientDrawable().apply {
+                shape = GradientDrawable.OVAL
+                setColor(ContextCompat.getColor(context, R.color.cw_ink_muted))
+                setStroke(1.5f.dpF(context).toInt(), Color.rgb(14, 16, 21))
+            }
+        }
+        val miniAudioBtn = FrameLayout(context).apply {
+            isClickable = true
+            isFocusable = true
+            contentDescription = "Open audio player"
+            background = SurfaceStyle.circleRipple(context, pressed, Color.TRANSPARENT)
+            setOnClickListener { onOpenMediaPlayer() }
+            addView(miniArtCard, FrameLayout.LayoutParams(34.dp(context), 34.dp(context), Gravity.CENTER))
+            addView(
+                miniStatusDot,
+                FrameLayout.LayoutParams(10.dp(context), 10.dp(context), Gravity.BOTTOM or Gravity.END).apply {
+                    bottomMargin = 5.dp(context)
+                    marginEnd = 5.dp(context)
+                }
+            )
+        }
+        val miniHandle = MiniMediaButtonHandle(miniAudioBtn, miniArtImage, miniStatusDot)
+        miniHandle.update(context, accentColor, PhoneMediaRemoteController.getActiveTrackInfo(context))
+        onMiniMediaBound?.invoke(miniHandle)
+
+        val menuBtn = FrameLayout(context).apply {
+            isClickable = true
+            isFocusable = true
+            contentDescription = "Open Aeternum menu"
+            background = SurfaceStyle.circleRipple(context, pressed, Color.argb(90, 26, 26, 36))
+            setOnClickListener { onOpenMenu() }
+            addView(
+                ImageView(context).apply {
+                    setImageResource(R.drawable.ic_menu)
+                    setColorFilter(accentColor, PorterDuff.Mode.SRC_IN)
+                    importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
+                },
+                FrameLayout.LayoutParams(22.dp(context), 22.dp(context), Gravity.CENTER)
+            )
+        }
+
+        statusBar.addView(miniAudioBtn, LinearLayout.LayoutParams(48.dp(context), 48.dp(context)))
+        statusBar.addView(menuBtn, LinearLayout.LayoutParams(48.dp(context), 48.dp(context)).apply {
+            marginStart = 4.dp(context)
+        })
 
         content.addView(statusBar)
 
@@ -208,52 +342,6 @@ internal object CrossworldsHeroBuilder {
         })
 
         heroCard.addView(titleCol, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
-
-        // Action Buttons with 48dp minimum touch targets
-        val actionsCol = LinearLayout(context).apply {
-            orientation = LinearLayout.HORIZONTAL
-            gravity = Gravity.CENTER_VERTICAL
-        }
-
-        actionsCol.addView(
-            FrameLayout(context).apply {
-                isClickable = true
-                isFocusable = true
-                contentDescription = context.getString(R.string.cd_fetch_sgdb)
-                background = SurfaceStyle.circleRipple(context, pressed, Color.argb(40, 26, 26, 36))
-                setOnClickListener { onFetchHeroArtwork() }
-                addView(
-                    ImageView(context).apply {
-                        setImageResource(R.drawable.ic_photo)
-                        setColorFilter(accentColor, PorterDuff.Mode.SRC_IN)
-                        importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
-                    },
-                    FrameLayout.LayoutParams(20.dp(context), 20.dp(context), Gravity.CENTER)
-                )
-            },
-            LinearLayout.LayoutParams(48.dp(context), 48.dp(context))
-        )
-
-        actionsCol.addView(
-            FrameLayout(context).apply {
-                isClickable = true
-                isFocusable = true
-                contentDescription = context.getString(R.string.cd_open_settings)
-                background = SurfaceStyle.circleRipple(context, pressed, Color.argb(40, 26, 26, 36))
-                setOnClickListener { onOpenSettings() }
-                addView(
-                    ImageView(context).apply {
-                        setImageResource(R.drawable.ic_settings)
-                        setColorFilter(accentColor, PorterDuff.Mode.SRC_IN)
-                        importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
-                    },
-                    FrameLayout.LayoutParams(20.dp(context), 20.dp(context), Gravity.CENTER)
-                )
-            },
-            LinearLayout.LayoutParams(48.dp(context), 48.dp(context)).apply { marginStart = 4.dp(context) }
-        )
-
-        heroCard.addView(actionsCol)
         content.addView(heroCard)
 
         wrapper.addView(

@@ -88,4 +88,43 @@ internal object SurfaceStyle {
         fillColor: Int,
         strokeColor: Int = Color.TRANSPARENT
     ): GradientDrawable = rounded(context, fillColor, strokeColor, 1f, radiusDp = 99f)
+
+    fun decodeSampledBitmap(path: String, maxDimPx: Int = 960): android.graphics.Bitmap? {
+        return try {
+            val bounds = android.graphics.BitmapFactory.Options().apply { inJustDecodeBounds = true }
+            android.graphics.BitmapFactory.decodeFile(path, bounds)
+            if (bounds.outWidth <= 0 || bounds.outHeight <= 0) return null
+            var sampleSize = 1
+            while (maxOf(bounds.outWidth / sampleSize, bounds.outHeight / sampleSize) > maxDimPx * 2) {
+                sampleSize *= 2
+            }
+            val opts = android.graphics.BitmapFactory.Options().apply { inSampleSize = sampleSize }
+            android.graphics.BitmapFactory.decodeFile(path, opts)
+        } catch (_: Exception) {
+            null
+        } catch (_: OutOfMemoryError) {
+            null
+        }
+    }
+}
+
+/**
+ * ImageView used exclusively as a full-bleed backdrop inside a FrameLayout.
+ * Returns (0, 0) unless measured with EXACTLY specs so large cover/hero bitmaps
+ * never inflate a WRAP_CONTENT card or detail header to the photo's raw height.
+ */
+internal class BackdropImageView(context: Context) : android.widget.ImageView(context) {
+    override fun onMeasure(widthMeasureSpec: Int, heightMeasureSpec: Int) {
+        val w = if (MeasureSpec.getMode(widthMeasureSpec) == MeasureSpec.EXACTLY) {
+            MeasureSpec.getSize(widthMeasureSpec)
+        } else {
+            0
+        }
+        val h = if (MeasureSpec.getMode(heightMeasureSpec) == MeasureSpec.EXACTLY) {
+            MeasureSpec.getSize(heightMeasureSpec)
+        } else {
+            0
+        }
+        setMeasuredDimension(w, h)
+    }
 }

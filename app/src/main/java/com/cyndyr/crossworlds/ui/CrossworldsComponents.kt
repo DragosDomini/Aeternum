@@ -284,14 +284,14 @@ internal object CrossworldsComponents {
         val backdropPath = heroBannerPath?.takeIf { File(it).exists() }
             ?: gridCoverPath?.takeIf { File(it).exists() }
         val heroBitmap = backdropPath?.let {
-            BitmapFactory.decodeFile(it)
+            SurfaceStyle.decodeSampledBitmap(it, maxDimPx = 960)
         }
         if (heroBitmap != null) {
             cardFrame.addView(
-                ImageView(context).apply {
+                BackdropImageView(context).apply {
                     setImageBitmap(heroBitmap)
                     scaleType = ImageView.ScaleType.CENTER_CROP
-                    alpha = 0.50f
+                    alpha = 0.45f
                     importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
                 },
                 FrameLayout.LayoutParams(
@@ -303,7 +303,7 @@ internal object CrossworldsComponents {
                 View(context).apply {
                     background = GradientDrawable(
                         GradientDrawable.Orientation.LEFT_RIGHT,
-                        intArrayOf(0xEB161921.toInt(), 0xBD161921.toInt(), 0xE0161921.toInt())
+                        intArrayOf(0xEC11111A.toInt(), 0xCC11111A.toInt(), 0xEA11111A.toInt())
                     )
                 },
                 FrameLayout.LayoutParams(
@@ -373,6 +373,8 @@ internal object CrossworldsComponents {
             val statusLabel = when {
                 validationOk && detectedEngine == GameEngine.UNITY ->
                     context.getString(R.string.status_verified_unity)
+                validationOk && detectedEngine == GameEngine.LIBRETRO ->
+                    context.getString(R.string.status_verified_libretro)
                 validationOk -> context.getString(R.string.status_verified_gm)
                 validationSummary != null -> context.getString(R.string.status_needs_check)
                 else -> context.getString(R.string.status_imported_pending)
@@ -734,7 +736,9 @@ internal object CrossworldsComponents {
         }
         val validGridPath = gridCoverPath?.takeIf { File(it).exists() }
         val validHeroPath = heroBannerPath?.takeIf { File(it).exists() }
-        val coverBitmap = (validGridPath ?: validHeroPath)?.let { BitmapFactory.decodeFile(it) }
+        val coverBitmap = (validGridPath ?: validHeroPath)?.let {
+            SurfaceStyle.decodeSampledBitmap(it, maxDimPx = 720)
+        }
         if (coverBitmap != null) {
             artBox.addView(
                 ImageView(context).apply {
@@ -804,14 +808,27 @@ internal object CrossworldsComponents {
             maxLines = 1
             ellipsize = TextUtils.TruncateAt.END
         })
-        body.addView(TextView(context).apply {
+        val metaRow = LinearLayout(context).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            setPadding(0, 1.dp(context), 0, 8.dp(context))
+        }
+        metaRow.addView(TextView(context).apply {
             text = if (validationOk) detectedEngine.displayName else context.getString(R.string.status_needs_check)
             typeface = fonts.bodyMedium
             setTextSize(TypedValue.COMPLEX_UNIT_SP, 11f)
             setTextColor(if (validationOk) emerald else inkMuted)
             maxLines = 1
-            setPadding(0, 1.dp(context), 0, 8.dp(context))
+            ellipsize = TextUtils.TruncateAt.END
+        }, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
+        metaRow.addView(TextView(context).apply {
+            text = context.getString(R.string.library_info_label)
+            typeface = fonts.bodyMedium
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 11f)
+            setTextColor(accentColor)
+            setPadding(6.dp(context), 0, 0, 0)
         })
+        body.addView(metaRow)
         body.addView(
             buildPlayButton(context, fonts, game.title, accentColor, pressed, validationOk, detectedEngine, onPlay),
             LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, 48.dp(context))

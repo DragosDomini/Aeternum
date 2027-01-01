@@ -97,13 +97,13 @@ internal class GameDetailDialog(
         val headerFrame = FrameLayout(context)
         val headerPath = heroBannerPath?.takeIf { File(it).exists() }
             ?: gridCoverPath?.takeIf { File(it).exists() }
-        val heroBitmap = headerPath?.let { BitmapFactory.decodeFile(it) }
+        val heroBitmap = headerPath?.let { SurfaceStyle.decodeSampledBitmap(it, maxDimPx = 960) }
         if (heroBitmap != null) {
             headerFrame.addView(
-                ImageView(context).apply {
+                BackdropImageView(context).apply {
                     setImageBitmap(heroBitmap)
                     scaleType = ImageView.ScaleType.CENTER_CROP
-                    alpha = 0.6f
+                    alpha = 0.55f
                     importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
                 },
                 FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT)
@@ -112,7 +112,7 @@ internal class GameDetailDialog(
                 View(context).apply {
                     background = GradientDrawable(
                         GradientDrawable.Orientation.TOP_BOTTOM,
-                        intArrayOf(0x660E1015.toInt(), surface)
+                        intArrayOf(0x8811111A.toInt(), surface)
                     )
                 },
                 FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT)
@@ -151,6 +151,7 @@ internal class GameDetailDialog(
                 when (resolvedEngine) {
                     GameEngine.GAMEMAKER -> context.getString(R.string.engine_gamemaker)
                     GameEngine.UNITY -> context.getString(R.string.engine_unity)
+                    GameEngine.LIBRETRO -> context.getString(R.string.engine_libretro)
                     GameEngine.UNKNOWN -> context.getString(R.string.engine_unknown)
                 }
             )
@@ -182,7 +183,8 @@ internal class GameDetailDialog(
 
         val statusLabel = when (validation?.status) {
             ValidationStatus.VALID_GAMEMAKER,
-            ValidationStatus.VALID_UNITY ->
+            ValidationStatus.VALID_UNITY,
+            ValidationStatus.VALID_LIBRETRO ->
                 context.getString(R.string.detail_status_ready)
             ValidationStatus.MISSING_DATA_FILE -> context.getString(R.string.detail_status_missing)
             ValidationStatus.INVALID_CONTAINER -> context.getString(R.string.detail_status_invalid)
@@ -256,6 +258,28 @@ internal class GameDetailDialog(
         }
         if (profile.engineOverrideKey != "auto") {
             addMetaRow(metaBox, "Override", resolvedEngine.displayName, inkMuted, accentColor)
+        }
+        if (resolvedEngine == GameEngine.LIBRETRO) {
+            if (profile.platformName.isNotBlank()) {
+                addMetaRow(metaBox, "Platform", profile.platformName, inkMuted, inkSecondary)
+            }
+            addMetaRow(
+                metaBox,
+                "Libretro Core",
+                profile.libretroCoreId.ifBlank { "Auto-match by extension / global default" },
+                inkMuted,
+                inkSecondary
+            )
+        }
+        if (profile.isFavorite) {
+            addMetaRow(metaBox, "Favorite", "Pinned ★", inkMuted, accentColor)
+        }
+        if (!profile.showOnHomeScreen || !profile.showOnAppScreen) {
+            val visibilityLabel = buildList {
+                if (profile.showOnHomeScreen) add("Home")
+                if (profile.showOnAppScreen) add("Portal App Screen")
+            }.ifEmpty { listOf("Hidden from launch grids") }.joinToString(" · ")
+            addMetaRow(metaBox, "Visibility", visibilityLabel, inkMuted, inkSecondary)
         }
         if (profile.description.isNotBlank()) {
             addMetaRow(metaBox, "Notes", profile.description, inkMuted, inkSecondary)

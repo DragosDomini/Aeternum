@@ -59,7 +59,7 @@ internal enum class ProfileOsSpoof(val key: String, val label: String) {
 internal data class GameProfile(
     val customName: String = "",
     val description: String = "",
-    val engineOverrideKey: String = "auto", // "auto", "gamemaker", "unity"
+    val engineOverrideKey: String = "auto", // "auto", "gamemaker", "unity", "libretro"
     val runtimeMode: ProfileRuntimeMode = ProfileRuntimeMode.AUTO,
     val reportedOsMode: ProfileOsSpoof = ProfileOsSpoof.AUTO,
     val controllerProfileId: String = "",   // "" = global active profile
@@ -72,18 +72,25 @@ internal data class GameProfile(
     val autoBackupBeforeLaunch: Boolean = true,
     val maxBackupRetention: Int = 0,        // 0 = global retention
     val compatibilityNotes: String = "",
-    val chapterFolderUris: Map<Int, String> = emptyMap()
+    val chapterFolderUris: Map<Int, String> = emptyMap(),
+    val libretroCoreId: String = "",
+    val platformName: String = "",
+    val libretroSaveDir: String = "",
+    val isFavorite: Boolean = false,
+    val showOnHomeScreen: Boolean = true,
+    val showOnAppScreen: Boolean = true
 ) {
     fun resolveEngine(detected: GameEngine): GameEngine = when (engineOverrideKey) {
         "gamemaker" -> GameEngine.GAMEMAKER
         "unity" -> GameEngine.UNITY
+        "libretro" -> GameEngine.LIBRETRO
         else -> detected
     }
 }
 
 internal object GameProfileStore {
 
-    private fun gameKey(gameUri: String): String =
+    fun gameKey(gameUri: String): String =
         MessageDigest.getInstance("SHA-256")
             .digest(gameUri.toByteArray())
             .take(8)
@@ -127,7 +134,13 @@ internal object GameProfileStore {
                 autoBackupBeforeLaunch = obj.optBoolean("autoBackupBeforeLaunch", true),
                 maxBackupRetention = obj.optInt("maxBackupRetention", 0).coerceIn(0, 30),
                 compatibilityNotes = obj.optString("compatibilityNotes", ""),
-                chapterFolderUris = chaptersMap
+                chapterFolderUris = chaptersMap,
+                libretroCoreId = obj.optString("libretroCoreId", ""),
+                platformName = obj.optString("platformName", ""),
+                libretroSaveDir = obj.optString("libretroSaveDir", ""),
+                isFavorite = obj.optBoolean("isFavorite", false),
+                showOnHomeScreen = obj.optBoolean("showOnHomeScreen", true),
+                showOnAppScreen = obj.optBoolean("showOnAppScreen", true)
             )
         } catch (_: Exception) {
             GameProfile()
@@ -136,6 +149,7 @@ internal object GameProfileStore {
 
     fun save(context: Context, gameUri: String, profile: GameProfile) {
         val obj = JSONObject().apply {
+            put("gameUri", gameUri)
             put("customName", profile.customName.trim())
             put("description", profile.description.trim())
             put("engineOverrideKey", profile.engineOverrideKey)
@@ -151,6 +165,12 @@ internal object GameProfileStore {
             put("autoBackupBeforeLaunch", profile.autoBackupBeforeLaunch)
             put("maxBackupRetention", profile.maxBackupRetention.coerceIn(0, 30))
             put("compatibilityNotes", profile.compatibilityNotes.trim())
+            put("libretroCoreId", profile.libretroCoreId.trim())
+            put("platformName", profile.platformName.trim())
+            put("libretroSaveDir", profile.libretroSaveDir.trim())
+            put("isFavorite", profile.isFavorite)
+            put("showOnHomeScreen", profile.showOnHomeScreen)
+            put("showOnAppScreen", profile.showOnAppScreen)
             if (profile.chapterFolderUris.isNotEmpty()) {
                 val chObj = JSONObject()
                 profile.chapterFolderUris.toSortedMap().forEach { (num, uri) ->

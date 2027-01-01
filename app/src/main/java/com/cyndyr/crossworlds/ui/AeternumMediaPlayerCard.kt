@@ -28,6 +28,8 @@ internal class AeternumMediaPlayerCard(
     private val accentColor: Int
 ) : LinearLayout(context) {
 
+    private val albumArtFrame: FrameLayout
+    private val albumArtView: ImageView
     private val titleView: TextView
     private val artistView: TextView
     private val currentTimeView: TextView
@@ -36,6 +38,9 @@ internal class AeternumMediaPlayerCard(
     private val playPauseBtn: TextView
     private val statusDot: TextView
     private val permNotice: View
+
+    private var lastArtworkKey: String? = null
+    private var lastRenderedBitmap: android.graphics.Bitmap? = null
 
     init {
         orientation = VERTICAL
@@ -55,7 +60,6 @@ internal class AeternumMediaPlayerCard(
         val inkMuted = ContextCompat.getColor(context, R.color.cw_ink_muted)
         val pressed = ContextCompat.getColor(context, R.color.cw_surface_pressed)
         val surfaceRaised = ContextCompat.getColor(context, R.color.cw_surface_raised)
-        val emerald = ContextCompat.getColor(context, R.color.cw_emerald)
 
         // 1. Top Header Row: Title & Active Status Dot
         val headerRow = LinearLayout(context).apply {
@@ -99,17 +103,31 @@ internal class AeternumMediaPlayerCard(
             setPadding(12.dp(context), 10.dp(context), 12.dp(context), 10.dp(context))
         }
 
-        // Vinyl / Music Art Emblem
-        val artBox = FrameLayout(context).apply {
-            background = SurfaceStyle.rounded(context, Color.rgb(22, 22, 34), accentColor, 1f, radiusDp = 10f)
-            val icon = TextView(context).apply {
-                text = "🎵"
-                gravity = Gravity.CENTER
-                setTextSize(TypedValue.COMPLEX_UNIT_SP, 16f)
+        // Album Art Cover (64dp rounded square, clickable to open active/last player)
+        albumArtFrame = FrameLayout(context).apply {
+            background = SurfaceStyle.rounded(context, Color.rgb(22, 22, 34), Color.TRANSPARENT, 0f, radiusDp = 12f)
+            clipToOutline = true
+            isClickable = true
+            isFocusable = true
+            contentDescription = "Album artwork. Tap to open audio player."
+            foreground = SurfaceStyle.ripple(context, Color.TRANSPARENT, pressed, Color.argb(110, 212, 175, 55), radiusDp = 12f)
+            setOnClickListener {
+                PhoneMediaRemoteController.openLastPlayer(context)
             }
-            addView(icon, FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT))
         }
-        trackRow.addView(artBox, LayoutParams(42.dp(context), 42.dp(context)))
+        albumArtView = ImageView(context).apply {
+            importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
+            setImageResource(R.drawable.ic_music_note)
+            setColorFilter(accentColor)
+            scaleType = ImageView.ScaleType.CENTER_INSIDE
+            val pad = 16.dp(context)
+            setPadding(pad, pad, pad, pad)
+        }
+        albumArtFrame.addView(
+            albumArtView,
+            FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT)
+        )
+        trackRow.addView(albumArtFrame, LayoutParams(64.dp(context), 64.dp(context)))
 
         val textCol = LinearLayout(context).apply {
             orientation = VERTICAL
@@ -131,7 +149,7 @@ internal class AeternumMediaPlayerCard(
             typeface = fonts.bodyMedium
             setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f)
             setTextColor(inkSecondary)
-            maxLines = 1
+            maxLines = 2
             ellipsize = TextUtils.TruncateAt.END
             setPadding(0, 2.dp(context), 0, 0)
         }
@@ -213,8 +231,10 @@ internal class AeternumMediaPlayerCard(
         }
         controlsRow.addView(prevBtn, LayoutParams(0, 48.dp(context), 1.1f))
 
-        playPauseBtn = makeControlBtn("⏯ Play", true, "Play or Pause") {
-            PhoneMediaRemoteController.playPause(context)
+        playPauseBtn = makeControlBtn("▶ Play", true, "Play or Pause") {
+            PhoneMediaRemoteController.playPause(context) {
+                if (isAttachedToWindow) refreshImmediate()
+            }
             refreshImmediate()
         }
         controlsRow.addView(playPauseBtn, LayoutParams(0, 48.dp(context), 1.4f).apply {
@@ -263,7 +283,7 @@ internal class AeternumMediaPlayerCard(
             )
             setPadding(10.dp(context), 8.dp(context), 10.dp(context), 8.dp(context))
             addView(TextView(context).apply {
-                text = "Authorize Notification Access to read live song titles & artists from Spotify / YouTube Music."
+                text = "Authorize Notification Access to read live song titles, album art & artists from any audio player on your device."
                 typeface = fonts.bodyRegular
                 setTextSize(TypedValue.COMPLEX_UNIT_SP, 11f)
                 setTextColor(ink)
@@ -298,7 +318,16 @@ internal class AeternumMediaPlayerCard(
 
     fun update(info: PhoneMediaTrackInfo) {
         titleView.text = info.title
-        val artistText = if (info.album.isNotBlank()) "${info.artist} · ${info.album}" else info.artist
+        val artistText = buildString {
+            append(info.artist)
+            if (info.album.isNotBlank()) {
+                append(" · ")
+                append(info.album)
+            } else if (!info.sourceLabel.isNullOrBlank() && info.artist != info.sourceLabel) {
+                append(" · ")
+                append(info.sourceLabel)
+            }
+        }
         artistView.text = artistText
         currentTimeView.text = formatTime(info.positionMs)
         durationView.text = formatTime(info.durationMs)
@@ -310,21 +339,86 @@ internal class AeternumMediaPlayerCard(
         }
         progressBar.progress = prog
 
+        updateAlbumArtwork(info)
+
+        val playerLabel = info.sourceLabel ?: info.lastPlayerLabel
+        albumArtFrame.contentDescription = if (!playerLabel.isNullOrBlank()) {
+            "Album artwork for ${info.title}. Tap to open $playerLabel."
+        } else {
+            "Album artwork for ${info.title}. Tap to open audio player."
+        }
+
         if (info.isPlaying) {
             statusDot.text = "● PLAYING"
             statusDot.setTextColor(ContextCompat.getColor(context, R.color.cw_emerald))
             playPauseBtn.text = "⏸ Pause"
-        } else if (info.title != "No media playing" && info.title != "Ready to play") {
+        } else if (!info.sourcePackage.isNullOrBlank()) {
             statusDot.text = "● PAUSED"
             statusDot.setTextColor(ContextCompat.getColor(context, R.color.cw_amber))
             playPauseBtn.text = "▶ Play"
         } else {
             statusDot.text = "● STANDBY"
             statusDot.setTextColor(ContextCompat.getColor(context, R.color.cw_ink_muted))
-            playPauseBtn.text = "⏯ Play"
+            playPauseBtn.text = "▶ Play"
         }
 
         updateNotificationPermissionState()
+    }
+
+    private fun updateAlbumArtwork(info: PhoneMediaTrackInfo) {
+        val artKey = info.artworkKey
+        val keyChanged = artKey != lastArtworkKey
+        lastArtworkKey = artKey
+
+        val bitmap = info.albumArt
+        if (bitmap != null) {
+            if (keyChanged || lastRenderedBitmap !== bitmap) {
+                applyAlbumBitmap(bitmap)
+            }
+            return
+        }
+
+        val uri = info.albumArtUri
+        if (!uri.isNullOrBlank()) {
+            val cached = PhoneMediaRemoteController.getCachedAlbumArt(uri)
+            if (cached != null) {
+                if (keyChanged || lastRenderedBitmap !== cached) {
+                    applyAlbumBitmap(cached)
+                }
+                return
+            }
+            if (keyChanged) {
+                showAlbumPlaceholder()
+            }
+            val expectedKey = artKey
+            PhoneMediaRemoteController.loadAlbumArtAsync(context, uri) { loaded ->
+                if (loaded != null && lastArtworkKey == expectedKey && isAttachedToWindow) {
+                    applyAlbumBitmap(loaded)
+                }
+            }
+            return
+        }
+
+        if (keyChanged || lastRenderedBitmap != null) {
+            showAlbumPlaceholder()
+        }
+    }
+
+    private fun applyAlbumBitmap(bitmap: android.graphics.Bitmap) {
+        lastRenderedBitmap = bitmap
+        albumArtView.clearColorFilter()
+        albumArtView.setPadding(0, 0, 0, 0)
+        albumArtView.scaleType = ImageView.ScaleType.CENTER_CROP
+        albumArtView.setImageBitmap(bitmap)
+    }
+
+    private fun showAlbumPlaceholder() {
+        lastRenderedBitmap = null
+        val pad = 16.dp(context)
+        albumArtView.setPadding(pad, pad, pad, pad)
+        albumArtView.scaleType = ImageView.ScaleType.CENTER_INSIDE
+        albumArtView.setImageResource(R.drawable.ic_music_note)
+        albumArtView.setColorFilter(accentColor)
     }
 
     private fun updateNotificationPermissionState() {

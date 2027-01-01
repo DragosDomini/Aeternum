@@ -12,6 +12,13 @@
             <action android:name="android.intent.action.VIEW" />
             <data android:scheme="aeternum" />
         </intent>
+        <intent>
+            <action android:name="android.intent.action.MEDIA_BUTTON" />
+        </intent>
+        <intent>
+            <action android:name="android.intent.action.MAIN" />
+            <category android:name="android.intent.category.APP_MUSIC" />
+        </intent>
     </queries>
 
     <application
@@ -112,6 +119,12 @@
 
         <activity
             android:name="com.cyndyr.crossworlds.runtime.GameRuntimeActivity"
+            android:configChanges="orientation|screenSize|screenLayout|keyboardHidden|keyboard"
+            android:theme="@style/AppTheme"
+            android:exported="false" />
+
+        <activity
+            android:name="com.cyndyr.crossworlds.libretro.LibretroGameActivity"
             android:configChanges="orientation|screenSize|screenLayout|keyboardHidden|keyboard"
             android:theme="@style/AppTheme"
             android:exported="false" />

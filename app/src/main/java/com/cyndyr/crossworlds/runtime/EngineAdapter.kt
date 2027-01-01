@@ -137,14 +137,58 @@ internal object UnityPcRuntimeAdapter : EngineAdapter {
     }
 }
 
+internal object LibretroEngineAdapter : EngineAdapter {
+    override val engine: GameEngine = GameEngine.LIBRETRO
+    override val displayName: String = "Libretro L1 (Native ARM64)"
+    override val capabilities: EngineCapabilities = EngineCapabilities(
+        supportsExecution = true,
+        supportsInput = true,
+        supportsAudio = true,
+        supportsGraphics = true,
+        supportsSaves = true,
+        supportsCheats = false
+    )
+
+    override fun identify(context: Context, uriString: String): GameValidationInfo {
+        val coreId = com.cyndyr.crossworlds.data.GameProfileStore.load(context, uriString).libretroCoreId
+        return GameValidationInfo(
+            status = com.cyndyr.crossworlds.data.ValidationStatus.VALID_LIBRETRO,
+            engine = GameEngine.LIBRETRO,
+            confidence = if (coreId.isNotBlank()) com.cyndyr.crossworlds.data.DetectionConfidence.HIGH else com.cyndyr.crossworlds.data.DetectionConfidence.MEDIUM,
+            recommendedConfig = "Native ARM64 Libretro v1 · ${coreId.ifBlank { "Assign core" }}",
+            summary = if (coreId.isNotBlank()) "Libretro · $coreId" else "Libretro · Core unassigned",
+            architecture = "arm64-v8a"
+        )
+    }
+
+    override fun validate(context: Context, uriString: String): GameValidationInfo = identify(context, uriString)
+
+    override fun compatibilityReport(info: GameValidationInfo): EngineCompatibilityReport =
+        EngineCompatibilityReport(
+            engine = GameEngine.LIBRETRO,
+            executionSupported = true,
+            statusSummary = info.summary,
+            recommendedConfig = info.recommendedConfig ?: "Native ARM64 Libretro v1 · GLES2 + AudioTrack",
+            missingItems = info.missingDependencies
+        )
+
+    override fun diagnosticsSummary(context: Context): String {
+        val nativeReady = com.cyndyr.crossworlds.libretro.LibretroNativeBridge.isNativeAvailable
+        val cores = runCatching { com.cyndyr.crossworlds.libretro.LibretroCoreManager(context).listInstalledCores().size }.getOrDefault(0)
+        return "Native: ${if (nativeReady) "Loaded" else "Standby"} · $cores core(s) installed"
+    }
+}
+
 internal object EngineRegistry {
     val adapters: List<EngineAdapter> = listOf(
         ButterscotchGameMakerAdapter,
-        UnityPcRuntimeAdapter
+        UnityPcRuntimeAdapter,
+        LibretroEngineAdapter
     )
 
     fun forEngine(engine: GameEngine): EngineAdapter = when (engine) {
         GameEngine.UNITY -> UnityPcRuntimeAdapter
+        GameEngine.LIBRETRO -> LibretroEngineAdapter
         GameEngine.GAMEMAKER, GameEngine.UNKNOWN -> ButterscotchGameMakerAdapter
     }
 }

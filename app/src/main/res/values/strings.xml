@@ -15,6 +15,8 @@
     <string name="import_custom_meta">Select any GameMaker folder</string>
     <string name="import_unity_title">Unity PC game</string>
     <string name="import_unity_meta">Unity · IL2CPP or Mono PC folder</string>
+    <string name="import_libretro_title">Retro Game (Libretro ROM)</string>
+    <string name="import_libretro_meta">ARM64 Libretro · Pick ROM file</string>
     <string name="import_action_label">Add</string>
     <string name="section_library_title">Library</string>
     <string name="section_steam_library_title">Steam Library</string>
@@ -122,16 +124,17 @@
     <string name="settings_summary_key_missing">No key</string>
     <string name="cd_toggle_section">Toggle %1$s section</string>
     <string name="settings_section_backup">Backup &amp; restore</string>
-    <string name="settings_backup_summary">%1$d games · Settings &amp; art</string>
-    <string name="settings_backup_help">Saves your settings, library list, icons, grids, hero banners, background image or GIF, and your SteamGridDB API key to a .zip file for easy restore. Keep your backup file private.</string>
+    <string name="settings_backup_summary">%1$d games · Full App &amp; Libretro</string>
+    <string name="settings_backup_help">Exports a complete Aeternum archive (.zip): game library, profiles, playtime stats, achievements, controller &amp; cheat configs, PC runtime profiles, Libretro cores/options/mappings/BIOS/saves/save-states, artwork, and exportable API keys. Keep your backup file private.</string>
     <string name="settings_backup_export">Export backup</string>
     <string name="settings_backup_restore">Restore</string>
-    <string name="toast_backup_export_ok">Backup saved (%1$d games, %2$d images).</string>
+    <string name="toast_backup_export_ok">Backup saved (%1$d games, %2$d assets).</string>
     <string name="toast_backup_export_failed">Backup failed: %1$s</string>
     <string name="toast_backup_restore_ok">Restored settings and %1$d games.</string>
     <string name="toast_backup_restore_failed">Restore failed: %1$s</string>
     <string name="engine_gamemaker">GameMaker</string>
     <string name="engine_unity">Unity (PC)</string>
+    <string name="engine_libretro">Retro (Libretro)</string>
     <string name="engine_unknown">Unknown</string>
     <string name="detail_btn_launch">Launch</string>
     <string name="detail_btn_rescan">Re-scan</string>
@@ -161,6 +164,7 @@
     <string name="cd_open_game_details">Open details for %1$s</string>
     <string name="status_verified_gm">GameMaker · Verified</string>
     <string name="status_verified_unity">Unity · Files verified</string>
+    <string name="status_verified_libretro">Libretro · Ready</string>
     <string name="status_needs_check">Needs folder check</string>
     <string name="toast_rescan_done">Re-scan complete.</string>
     <string name="portal_banner_title">AETERNUM PORTAL</string>

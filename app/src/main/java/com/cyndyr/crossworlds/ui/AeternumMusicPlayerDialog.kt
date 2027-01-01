@@ -10,6 +10,8 @@ import android.util.TypedValue
 import android.view.Gravity
 import android.view.ViewGroup
 import android.view.Window
+import android.widget.FrameLayout
+import android.widget.ImageView
 import android.widget.LinearLayout
 import android.widget.ProgressBar
 import android.widget.TextView
@@ -72,6 +74,34 @@ internal class AeternumMusicPlayerDialog(
             setPadding(14.dp(context), 14.dp(context), 14.dp(context), 14.dp(context))
         }
 
+        val artRow = LinearLayout(context).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+        }
+        val artFrame = FrameLayout(context).apply {
+            background = SurfaceStyle.rounded(context, Color.rgb(22, 22, 34), accentColor, 1f, radiusDp = 10f)
+            clipToOutline = true
+            isClickable = true
+            isFocusable = true
+            contentDescription = "Album artwork. Tap to open audio player."
+            setOnClickListener { PhoneMediaRemoteController.openLastPlayer(context) }
+        }
+        val artView = ImageView(context).apply {
+            importantForAccessibility = android.view.View.IMPORTANT_FOR_ACCESSIBILITY_NO
+            setImageResource(R.drawable.ic_music_note)
+            setColorFilter(accentColor)
+            scaleType = ImageView.ScaleType.CENTER_INSIDE
+            val pad = 14.dp(context)
+            setPadding(pad, pad, pad, pad)
+        }
+        artFrame.addView(artView, FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT))
+        artRow.addView(artFrame, LinearLayout.LayoutParams(56.dp(context), 56.dp(context)))
+
+        val titleCol = LinearLayout(context).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(12.dp(context), 0, 0, 0)
+        }
+
         val songTitleView = TextView(context).apply {
             text = "Loading track…"
             typeface = fonts.bodyBold
@@ -84,9 +114,12 @@ internal class AeternumMusicPlayerDialog(
             typeface = fonts.bodyMedium
             setTextSize(TypedValue.COMPLEX_UNIT_SP, 13f)
             setTextColor(accentColor)
-            maxLines = 1
-            setPadding(0, 2.dp(context), 0, 8.dp(context))
+            maxLines = 2
+            setPadding(0, 2.dp(context), 0, 0)
         }
+        titleCol.addView(songTitleView)
+        titleCol.addView(artistView)
+        artRow.addView(titleCol, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
 
         // Time Progress Bar & Time labels
         val progressBar = ProgressBar(context, null, android.R.attr.progressBarStyleHorizontal).apply {
@@ -107,7 +140,7 @@ internal class AeternumMusicPlayerDialog(
             setTextColor(inkMuted)
         }
         val durationView = TextView(context).apply {
-            text = "3:00"
+            text = "0:00"
             typeface = fonts.monoRegular
             setTextSize(TypedValue.COMPLEX_UNIT_SP, 11f)
             setTextColor(inkMuted)
@@ -116,9 +149,8 @@ internal class AeternumMusicPlayerDialog(
         timeRow.addView(currentTimeView, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
         timeRow.addView(durationView, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
 
-        infoBox.addView(songTitleView)
-        infoBox.addView(artistView)
-        infoBox.addView(progressBar, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { topMargin = 4.dp(context) })
+        infoBox.addView(artRow)
+        infoBox.addView(progressBar, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { topMargin = 10.dp(context) })
         infoBox.addView(timeRow)
         root.addView(infoBox)
 
@@ -129,9 +161,29 @@ internal class AeternumMusicPlayerDialog(
             return "%d:%02d".format(min, sec)
         }
 
+        var lastArtKey: String? = null
+        var lastBmp: android.graphics.Bitmap? = null
+
+        fun applyArt(bmp: android.graphics.Bitmap) {
+            lastBmp = bmp
+            artView.clearColorFilter()
+            artView.setPadding(0, 0, 0, 0)
+            artView.scaleType = ImageView.ScaleType.CENTER_CROP
+            artView.setImageBitmap(bmp)
+        }
+
+        fun showPlaceholderArt() {
+            lastBmp = null
+            val pad = 14.dp(context)
+            artView.setPadding(pad, pad, pad, pad)
+            artView.scaleType = ImageView.ScaleType.CENTER_INSIDE
+            artView.setImageResource(R.drawable.ic_music_note)
+            artView.setColorFilter(accentColor)
+        }
+
         fun updateUi(info: PhoneMediaTrackInfo) {
             songTitleView.text = info.title
-            artistView.text = "${info.artist} · ${info.album}"
+            artistView.text = if (info.album.isNotBlank()) "${info.artist} · ${info.album}" else info.artist
             currentTimeView.text = formatTime(info.positionMs)
             durationView.text = formatTime(info.durationMs)
             val prog = if (info.durationMs > 0L) {
@@ -140,6 +192,28 @@ internal class AeternumMusicPlayerDialog(
                 0
             }
             progressBar.progress = prog
+
+            val artKeyChanged = info.artworkKey != lastArtKey
+            lastArtKey = info.artworkKey
+            val bmp = info.albumArt
+            if (bmp != null) {
+                if (artKeyChanged || lastBmp !== bmp) applyArt(bmp)
+            } else if (!info.albumArtUri.isNullOrBlank()) {
+                val cached = PhoneMediaRemoteController.getCachedAlbumArt(info.albumArtUri)
+                if (cached != null) {
+                    if (artKeyChanged || lastBmp !== cached) applyArt(cached)
+                } else {
+                    if (artKeyChanged) showPlaceholderArt()
+                    val expectedKey = info.artworkKey
+                    PhoneMediaRemoteController.loadAlbumArtAsync(context, info.albumArtUri) { loaded ->
+                        if (loaded != null && lastArtKey == expectedKey && dlg.isShowing) {
+                            applyArt(loaded)
+                        }
+                    }
+                }
+            } else if (artKeyChanged || lastBmp != null) {
+                showPlaceholderArt()
+            }
         }
 
         val pollRunnable = object : Runnable {
@@ -159,7 +233,7 @@ internal class AeternumMusicPlayerDialog(
             setPadding(12.dp(context), 10.dp(context), 12.dp(context), 10.dp(context))
         }
         permNotice.addView(TextView(context).apply {
-            text = "Enable Notification Access to view live song titles and artists from Spotify / YouTube Music."
+            text = "Enable Notification Access to view live song titles, album art, and artists from any audio player on your device."
             typeface = fonts.bodyRegular
             setTextSize(TypedValue.COMPLEX_UNIT_SP, 11.5f)
             setTextColor(ink)
@@ -228,7 +302,9 @@ internal class AeternumMusicPlayerDialog(
         )
         controlsRow.addView(
             btn("⏯ Play / Pause", true) {
-                PhoneMediaRemoteController.playPause(context)
+                PhoneMediaRemoteController.playPause(context) {
+                    if (dlg.isShowing) updateUi(PhoneMediaRemoteController.getActiveTrackInfo(context))
+                }
                 updateUi(PhoneMediaRemoteController.getActiveTrackInfo(context))
             },
             LinearLayout.LayoutParams(0, 48.dp(context), 1.3f).apply { marginStart = 8.dp(context); marginEnd = 8.dp(context) }

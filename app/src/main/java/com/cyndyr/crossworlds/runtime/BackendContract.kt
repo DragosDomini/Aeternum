@@ -23,6 +23,7 @@ internal enum class BackendId(
 
     companion object {
         fun forEngine(engine: GameEngine): BackendId = when (engine) {
+            GameEngine.LIBRETRO -> LIBRETRO
             GameEngine.GAMEMAKER, GameEngine.UNITY, GameEngine.UNKNOWN -> BUTTERSCOTCH
         }
     }

@@ -70,8 +70,15 @@ import com.cyndyr.crossworlds.ui.SteamGridDbDialog
 import com.cyndyr.crossworlds.ui.SurfaceStyle
 import com.cyndyr.crossworlds.data.AchievementsStore
 import com.cyndyr.crossworlds.ui.AeternumMusicPlayerDialog
-import com.cyndyr.crossworlds.ui.AeternumMediaPlayerCard
+import com.cyndyr.crossworlds.ui.AeternumHamburgerMenuDialog
+import com.cyndyr.crossworlds.ui.MiniMediaButtonHandle
 import com.cyndyr.crossworlds.audio.PhoneMediaRemoteController
+import com.cyndyr.crossworlds.libretro.LibretroContentImporter
+import com.cyndyr.crossworlds.libretro.LibretroCoreInfo
+import com.cyndyr.crossworlds.libretro.LibretroCoreManager
+import com.cyndyr.crossworlds.libretro.LibretroGameActivity
+import com.cyndyr.crossworlds.libretro.LibretroResult
+import com.cyndyr.crossworlds.libretro.LibretroSettingsDialog
 import com.cyndyr.crossworlds.portal.AeternumPortalHostActivity
 import com.cyndyr.crossworlds.portal.AeternumPortalSteamBridge
 import com.cyndyr.crossworlds.portal.SteamLibrarySectionBuilder
@@ -85,6 +92,7 @@ import com.cyndyr.crossworlds.ui.dp
 import com.cyndyr.crossworlds.ui.dpF
 import com.cyndyr.crossworlds.runtime.BackendPackageManager
 import com.cyndyr.crossworlds.runtime.CrossworldsBackendManager
+import com.cyndyr.crossworlds.runtime.LibretroEngineAdapter
 import com.cyndyr.crossworlds.runtime.PackageInstallResult
 import java.util.concurrent.Executors
 
@@ -104,7 +112,8 @@ private enum class LibrarySort(val key: String, val label: String) {
 private enum class EngineFilter(val key: String, val label: String) {
     ALL("all", "All Engines"),
     GAMEMAKER("gamemaker", "GameMaker"),
-    UNITY("unity", "Unity");
+    UNITY("unity", "Unity"),
+    LIBRETRO("libretro", "Retro (Libretro)");
 
     companion object {
         fun fromKey(key: String?): EngineFilter = entries.firstOrNull { it.key == key } ?: ALL
@@ -186,13 +195,13 @@ class MainActivity : ComponentActivity() {
     private var steamLibraryLoading: Boolean = false
     private var lastSteamCredsFingerprint: String = ""
     private var steamVisibleLimit: Int = 20
-    private var activeMediaPlayerCard: AeternumMediaPlayerCard? = null
+    private var activeMiniMediaHandle: MiniMediaButtonHandle? = null
     private val mediaPollHandler = Handler(Looper.getMainLooper())
     private val mediaPollRunnable = object : Runnable {
         override fun run() {
-            activeMediaPlayerCard?.let { card ->
+            activeMiniMediaHandle?.let { handle ->
                 val info = PhoneMediaRemoteController.getActiveTrackInfo(this@MainActivity)
-                card.update(info)
+                handle.update(this@MainActivity, appearanceStore.load().accentColor, info)
             }
             mediaPollHandler.postDelayed(this, 1000L)
         }
@@ -238,6 +247,15 @@ class MainActivity : ComponentActivity() {
             engine = GameEngine.UNITY,
             autoName = true,
             accentLeft = false
+        ),
+        ImportTarget(
+            titleRes = R.string.import_libretro_title,
+            metaRes = R.string.import_libretro_meta,
+            iconRes = R.drawable.ic_game_cube,
+            storageTitle = "Retro Game",
+            engine = GameEngine.LIBRETRO,
+            autoName = true,
+            accentLeft = false
         )
     )
 
@@ -247,6 +265,24 @@ class MainActivity : ComponentActivity() {
         ) { uri ->
             uri?.let { selected ->
                 importGameFolder(selected, pendingGameTitle, pendingGameEngine, pendingAutoName)
+            }
+        }
+
+    private val libretroCorePicker =
+        registerForActivityResult(
+            ActivityResultContracts.OpenDocument()
+        ) { uri ->
+            uri?.let { selected ->
+                importLibretroCoreUri(selected)
+            }
+        }
+
+    private val libretroRomPicker =
+        registerForActivityResult(
+            ActivityResultContracts.OpenDocument()
+        ) { uri ->
+            uri?.let { selected ->
+                importLibretroRomUri(selected)
             }
         }
 
@@ -615,8 +651,14 @@ class MainActivity : ComponentActivity() {
 
     private fun inspectGameAsync(game: GameEntry, showRescanToast: Boolean = false) {
         ioExecutor.execute {
-            val info = GameDataInspector.inspectEntry(applicationContext, game.uri, game.engine)
-            val customChapters = GameProfileStore.load(applicationContext, game.uri).chapterFolderUris
+            val existingProfile = GameProfileStore.load(applicationContext, game.uri)
+            val resolvedHint = existingProfile.resolveEngine(game.engine)
+            val info = if (resolvedHint == GameEngine.LIBRETRO) {
+                LibretroEngineAdapter.identify(applicationContext, game.uri)
+            } else {
+                GameDataInspector.inspectEntry(applicationContext, game.uri, resolvedHint)
+            }
+            val customChapters = existingProfile.chapterFolderUris
             val chapters = if (
                 info.engine == GameEngine.GAMEMAKER &&
                 (GameRuntimeStaging.isDeltaruneTitle(game.title) ||
@@ -633,9 +675,8 @@ class MainActivity : ComponentActivity() {
                 emptyMap()
             }
             if (info.engine == GameEngine.UNITY && info.status.isVerified) {
-                val profile = GameProfileStore.load(applicationContext, game.uri)
                 val steamAppId = AchievementsStore.load(applicationContext, game.uri).steamAppId?.takeIf { it > 0 }?.toLong()
-                val titleForContainer = profile.customName.ifBlank { info.detectedTitle ?: game.title }
+                val titleForContainer = existingProfile.customName.ifBlank { info.detectedTitle ?: game.title }
                 com.cyndyr.crossworlds.pcruntime.UnityPcRuntimeBridge.ensureContainer(
                     context = applicationContext,
                     gameUri = game.uri,
@@ -740,6 +781,10 @@ class MainActivity : ComponentActivity() {
     }
 
     private fun chooseGame(target: ImportTarget) {
+        if (target.engine == GameEngine.LIBRETRO) {
+            libretroRomPicker.launch(arrayOf("*/*"))
+            return
+        }
         pendingGameTitle = target.storageTitle
         pendingGameEngine = target.engine
         pendingAutoName = target.autoName
@@ -755,6 +800,106 @@ class MainActivity : ComponentActivity() {
             val gamesHint = CrossworldsStorage.lastKnownStatus()?.gamesDir?.resolvedUri
             folderPicker.launch(gamesHint)
         }
+    }
+
+    private fun importLibretroCoreUri(uri: Uri) {
+        ioExecutor.execute {
+            val fileName = resolveDocumentDisplayName(uri) ?: "core.so"
+            val result = LibretroCoreManager(applicationContext).installCoreFromUri(uri, fileNameHint = fileName)
+            runOnUiThread {
+                if (isFinishing || isDestroyed) return@runOnUiThread
+                when (result) {
+                    is LibretroResult.Ok -> {
+                        val c = result.value
+                        Toast.makeText(
+                            this,
+                            "Core registered: ${c.displayName} (${c.abi} · ${c.verificationStatus.label})",
+                            Toast.LENGTH_LONG
+                        ).show()
+                        openLibretroSettings()
+                    }
+                    is LibretroResult.Error -> {
+                        AlertDialog.Builder(this)
+                            .setTitle("Libretro Core Import Failed")
+                            .setMessage(result.message)
+                            .setPositiveButton("OK", null)
+                            .show()
+                    }
+                }
+            }
+        }
+    }
+
+    private fun importLibretroRomUri(uri: Uri) {
+        ioExecutor.execute {
+            val importer = LibretroContentImporter(applicationContext)
+            val result = importer.importFromSafUri(uri)
+            runOnUiThread {
+                if (isFinishing || isDestroyed) return@runOnUiThread
+                if (!result.success) {
+                    AlertDialog.Builder(this)
+                        .setTitle("Retro Content Import")
+                        .setMessage(result.errorMessage ?: "Could not import selected ROM.")
+                        .setPositiveButton("OK", null)
+                        .show()
+                    return@runOnUiThread
+                }
+                val uriStr = result.contentUri ?: uri.toString()
+                if (importedGames.any { it.uri == uriStr }) {
+                    Toast.makeText(this, getString(R.string.toast_already_imported), Toast.LENGTH_SHORT).show()
+                    return@runOnUiThread
+                }
+                val title = result.displayTitle?.takeIf { it.isNotBlank() } ?: "Retro Game"
+                val entry = GameEntry(title, uriStr, GameEngine.LIBRETRO)
+                importedGames.add(entry)
+                importedGames.sortBy { it.title }
+                saveLibrary()
+
+                val existingProfile = GameProfileStore.load(this, uriStr)
+                GameProfileStore.save(
+                    this,
+                    uriStr,
+                    existingProfile.copy(
+                        engineOverrideKey = "libretro",
+                        libretroCoreId = result.matchedCoreId.orEmpty(),
+                        platformName = result.platformName
+                    )
+                )
+                buildInterface(animateIn = false)
+                inspectGameAsync(entry)
+
+                val notes = buildList {
+                    if (result.matchedCoreId == null) {
+                        add("No compatible Libretro core (.so) installed yet for .${result.extension.orEmpty()} files. Import a core in Retro Gaming (Libretro L1).")
+                    } else {
+                        add("Matched core: ${result.matchedCoreId}")
+                    }
+                    if (result.missingBiosFiles.isNotEmpty()) {
+                        add("Missing BIOS/system file(s) in libretro/system/: ${result.missingBiosFiles.joinToString(", ")}")
+                    }
+                }
+                if (notes.isNotEmpty() && (result.matchedCoreId == null || result.missingBiosFiles.isNotEmpty())) {
+                    AlertDialog.Builder(this)
+                        .setTitle("Added \"$title\"")
+                        .setMessage(notes.joinToString("\n\n"))
+                        .setPositiveButton("OK", null)
+                        .setNeutralButton("Open Retro Settings") { _, _ -> openLibretroSettings() }
+                        .show()
+                } else {
+                    Toast.makeText(this, getString(R.string.toast_folder_imported, title), Toast.LENGTH_SHORT).show()
+                }
+            }
+        }
+    }
+
+    private fun launchContentlessCore(core: LibretroCoreInfo) {
+        val intent = Intent(this, LibretroGameActivity::class.java).apply {
+            putExtra(LibretroGameActivity.EXTRA_GAME_URI, LibretroContentImporter.contentlessUri(core.id))
+            putExtra(LibretroGameActivity.EXTRA_GAME_TITLE, core.displayName)
+            putExtra(LibretroGameActivity.EXTRA_CORE_ID, core.id)
+            putExtra(LibretroGameActivity.EXTRA_CONTENTLESS, true)
+        }
+        startActivity(intent)
     }
 
     private fun pickDeltaruneChapterFolder(game: GameEntry, chapterNumber: Int) {
@@ -918,6 +1063,29 @@ class MainActivity : ComponentActivity() {
         val customChapterUri = chapterNumber?.let { profile.chapterFolderUris[it] }?.takeIf { it.isNotBlank() }
         val detectedEngine = validation?.engine?.takeIf { it != GameEngine.UNKNOWN } ?: game.engine
         val engine = profile.resolveEngine(detectedEngine)
+        val baseTitle = profile.customName.ifBlank { game.title }
+        if (engine == GameEngine.LIBRETRO && chapterNumber == null) {
+            val coreManager = LibretroCoreManager(this)
+            val resolvedCoreId = profile.libretroCoreId.takeIf { it.isNotBlank() }
+                ?: coreManager.getGlobalConfig().defaultCoreId
+                ?: coreManager.listInstalledCores().firstOrNull()?.id
+            if (resolvedCoreId.isNullOrBlank()) {
+                return "No Libretro core installed or assigned. Open Retro Gaming (Libretro L1) from the menu to import an ARM64 core (.so)."
+            }
+            if (coreManager.getCore(resolvedCoreId) == null) {
+                return "Assigned Libretro core '$resolvedCoreId' is missing on this device. Re-import it in Retro Gaming (Libretro L1)."
+            }
+            lastLaunchMs = now
+            val isContentless = LibretroContentImporter.isContentlessUri(game.uri)
+            val intent = Intent(this, LibretroGameActivity::class.java).apply {
+                putExtra(LibretroGameActivity.EXTRA_GAME_URI, game.uri)
+                putExtra(LibretroGameActivity.EXTRA_GAME_TITLE, baseTitle)
+                putExtra(LibretroGameActivity.EXTRA_CORE_ID, resolvedCoreId)
+                putExtra(LibretroGameActivity.EXTRA_CONTENTLESS, isContentless)
+            }
+            startActivity(intent)
+            return null
+        }
         if (chapterNumber != null) {
             if (chapterNumber <= 0) {
                 return "Invalid chapter number: $chapterNumber."
@@ -941,7 +1109,6 @@ class MainActivity : ComponentActivity() {
             }
             return getString(R.string.detail_launch_invalid)
         }
-        val baseTitle = profile.customName.ifBlank { game.title }
         if (engine == GameEngine.UNITY && chapterNumber == null) {
             lastLaunchMs = now
             val matchedSteamId = AchievementsStore.load(this, game.uri).steamAppId?.takeIf { it > 0 }?.toLong()
@@ -1239,6 +1406,37 @@ class MainActivity : ComponentActivity() {
         }
     }
 
+    private fun openMusicPlayerDialog() {
+        AeternumMusicPlayerDialog(
+            context = this,
+            fonts = fonts,
+            accentColor = appearanceStore.load().accentColor
+        ).show()
+    }
+
+    private fun openLibretroSettings() {
+        LibretroSettingsDialog(
+            context = this,
+            fonts = fonts,
+            accentColor = appearanceStore.load().accentColor,
+            onImportCore = { libretroCorePicker.launch(arrayOf("*/*")) },
+            onImportRom = { libretroRomPicker.launch(arrayOf("*/*")) },
+            onLaunchContentless = { core -> launchContentlessCore(core) }
+        ).show()
+    }
+
+    private fun openHamburgerMenu() {
+        AeternumHamburgerMenuDialog(
+            context = this,
+            fonts = fonts,
+            accentColor = appearanceStore.load().accentColor,
+            onOpenMediaPlayer = { openMusicPlayerDialog() },
+            onChangeBackground = { openSteamGridDbForHero(SgdbAssetType.HERO) },
+            onOpenLibretro = { openLibretroSettings() },
+            onOpenSettings = { openSettingsDialog() }
+        ).show()
+    }
+
     private fun openSettingsDialog() {
         val dlg = SettingsDialog(
             context = this,
@@ -1275,6 +1473,7 @@ class MainActivity : ComponentActivity() {
             initialStorageStatus = currentStorageStatus,
             onAuthorizeStorage = { promptStorageAuthorization() },
             onRecheckStorage = { recheckStorageAsync(showToast = true) },
+            onOpenLibretro = { openLibretroSettings() },
             onSave = { updated ->
                 appearanceStore.save(updated)
                 if (AeternumPortalSteamBridge.credentialsFingerprint(applicationContext) != lastSteamCredsFingerprint) {
@@ -1343,11 +1542,27 @@ class MainActivity : ComponentActivity() {
                 currentStorageStatus = refreshedStorage
                 activeSettingsDialog?.updateStorageStatus(refreshedStorage)
                 when (outcome) {
-                    is BackupOutcome.Success -> Toast.makeText(
-                        this,
-                        getString(R.string.toast_backup_export_ok, outcome.data.gameCount, outcome.data.assetCount),
-                        Toast.LENGTH_LONG
-                    ).show()
+                    is BackupOutcome.Success -> {
+                        val d = outcome.data
+                        val toastMsg = getString(R.string.toast_backup_export_ok, d.gameCount, d.assetCount)
+                        Toast.makeText(this, toastMsg, Toast.LENGTH_LONG).show()
+                        if (d.skippedItems.isNotEmpty() || d.libretroCoresCount > 0 || d.libretroSavesCount > 0 || d.libretroStatesCount > 0) {
+                            val summary = buildString {
+                                appendLine("Exported ${d.gameCount} game(s), ${d.assetCount} asset/save files.")
+                                appendLine("Libretro: ${d.libretroCoresCount} core(s), ${d.libretroSavesCount} SRAM file(s), ${d.libretroStatesCount} save state(s), ${d.libretroSystemFilesCount} BIOS/system file(s).")
+                                if (d.skippedItems.isNotEmpty()) {
+                                    appendLine("\nNot exported (reported):")
+                                    d.skippedItems.take(12).forEach { appendLine("• $it") }
+                                    if (d.skippedItems.size > 12) appendLine("• …and ${d.skippedItems.size - 12} more")
+                                }
+                            }
+                            AlertDialog.Builder(this)
+                                .setTitle("Aeternum Backup Exported")
+                                .setMessage(summary.trim())
+                                .setPositiveButton("OK", null)
+                                .show()
+                        }
+                    }
                     is BackupOutcome.Failure -> Toast.makeText(
                         this,
                         getString(R.string.toast_backup_export_failed, outcome.reason),
@@ -1371,19 +1586,43 @@ class MainActivity : ComponentActivity() {
                 if (isFinishing || isDestroyed) return@runOnUiThread
                 when (outcome) {
                     is BackupOutcome.Success -> {
+                        val d = outcome.data
                         importedGames.clear()
-                        importedGames.addAll(outcome.data.restoredGames)
+                        importedGames.addAll(d.restoredGames)
                         validationCache.clear()
                         deltaruneChaptersCache.clear()
                         saveLibrary()
                         buildInterface(animateIn = false)
                         inspectAllGames()
-                        val msg = if (outcome.data.restoredApiKey) {
-                            "${getString(R.string.toast_backup_restore_ok, outcome.data.gameCount)} SteamGridDB API key restored."
+                        val msg = if (d.restoredApiKey) {
+                            "${getString(R.string.toast_backup_restore_ok, d.gameCount)} Credentials restored."
                         } else {
-                            getString(R.string.toast_backup_restore_ok, outcome.data.gameCount)
+                            getString(R.string.toast_backup_restore_ok, d.gameCount)
                         }
                         Toast.makeText(this, msg, Toast.LENGTH_LONG).show()
+                        if (d.missingCoresOnDevice.isNotEmpty() || d.missingContentRefs.isNotEmpty() || d.skippedItems.isNotEmpty() || d.libretroCoresCount > 0 || d.libretroStatesCount > 0) {
+                            val report = buildString {
+                                appendLine("Restored ${d.gameCount} game(s), profiles, preferences, and artwork.")
+                                appendLine("Libretro restored: ${d.libretroCoresCount} core record(s), ${d.libretroSavesCount} SRAM file(s), ${d.libretroStatesCount} save state(s), ${d.libretroSystemFilesCount} BIOS/system file(s).")
+                                if (d.missingCoresOnDevice.isNotEmpty()) {
+                                    appendLine("\nMissing / Incompatible Cores (configuration & saves preserved):")
+                                    d.missingCoresOnDevice.forEach { appendLine("• $it") }
+                                }
+                                if (d.missingContentRefs.isNotEmpty()) {
+                                    appendLine("\nGame Files Needing Re-Authorization (SAF permissions don't cross devices; saves & settings preserved):")
+                                    d.missingContentRefs.forEach { appendLine("• $it") }
+                                }
+                                if (d.skippedItems.isNotEmpty()) {
+                                    appendLine("\nSkipped Entries:")
+                                    d.skippedItems.take(10).forEach { appendLine("• $it") }
+                                }
+                            }
+                            AlertDialog.Builder(this)
+                                .setTitle("Aeternum Restore Report")
+                                .setMessage(report.trim())
+                                .setPositiveButton("OK", null)
+                                .show()
+                        }
                     }
                     is BackupOutcome.Failure -> Toast.makeText(
                         this,
@@ -1495,8 +1734,9 @@ class MainActivity : ComponentActivity() {
                 heroBannerPath = iconStore.getAppHeroBanner(),
                 hasAppBackgroundMedia = renderedMediaBg,
                 onCustomizeHeroIcon = { openHeroIconEditor() },
-                onFetchHeroArtwork = { openSteamGridDbForHero(SgdbAssetType.HERO) },
-                onOpenSettings = { openSettingsDialog() }
+                onOpenMediaPlayer = { openMusicPlayerDialog() },
+                onOpenMenu = { openHamburgerMenu() },
+                onMiniMediaBound = { handle -> activeMiniMediaHandle = handle }
             ),
             LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.MATCH_PARENT,
@@ -1589,15 +1829,6 @@ class MainActivity : ComponentActivity() {
             })
         }
         body.addView(portalBanner, LinearLayout.LayoutParams(
-            LinearLayout.LayoutParams.MATCH_PARENT,
-            LinearLayout.LayoutParams.WRAP_CONTENT
-        ).apply { bottomMargin = cardGap.dp(this@MainActivity) })
-
-        // Aeternum Media Player (Embedded directly in main GUI with live controls & song details)
-        val playerCard = AeternumMediaPlayerCard(this, fonts, appearance.accentColor)
-        activeMediaPlayerCard = playerCard
-        playerCard.update(PhoneMediaRemoteController.getActiveTrackInfo(this))
-        body.addView(playerCard, LinearLayout.LayoutParams(
             LinearLayout.LayoutParams.MATCH_PARENT,
             LinearLayout.LayoutParams.WRAP_CONTENT
         ).apply { bottomMargin = cardGap.dp(this@MainActivity) })
@@ -1741,6 +1972,7 @@ class MainActivity : ComponentActivity() {
                 EngineFilter.ALL -> true
                 EngineFilter.GAMEMAKER -> resolvedEng == GameEngine.GAMEMAKER
                 EngineFilter.UNITY -> resolvedEng == GameEngine.UNITY
+                EngineFilter.LIBRETRO -> resolvedEng == GameEngine.LIBRETRO
             }
             val matchesStatus = when (statusFilter) {
                 StatusFilter.ALL -> true
@@ -1748,11 +1980,13 @@ class MainActivity : ComponentActivity() {
                 StatusFilter.NEEDS_CHECK -> !isReady
             }
             val q = searchQuery.trim()
+            val matchesVisibility = (profile?.showOnHomeScreen != false) || q.isNotEmpty()
             val matchesQuery = q.isEmpty() ||
                 displayName.contains(q, ignoreCase = true) ||
                 game.title.contains(q, ignoreCase = true) ||
-                resolvedEng.displayName.contains(q, ignoreCase = true)
-            matchesEngine && matchesStatus && matchesQuery
+                resolvedEng.displayName.contains(q, ignoreCase = true) ||
+                (profile?.platformName?.contains(q, ignoreCase = true) == true)
+            matchesEngine && matchesStatus && matchesVisibility && matchesQuery
         }.let { list ->
             when (librarySort) {
                 LibrarySort.NAME_ASC -> list.sortedBy {

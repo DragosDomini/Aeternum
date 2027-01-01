@@ -27,6 +27,7 @@ import com.cyndyr.crossworlds.data.ProfileOrientation
 import com.cyndyr.crossworlds.data.ProfileOsSpoof
 import com.cyndyr.crossworlds.data.ProfileRuntimeMode
 import com.cyndyr.crossworlds.data.ProfileWidescreen
+import com.cyndyr.crossworlds.libretro.LibretroCoreManager
 import com.cyndyr.crossworlds.runtime.ControllerStore
 
 /**
@@ -142,16 +143,34 @@ internal class GameProfileDialog(
 
         // Engine & Runtime
         body.addView(label("Engine & Runtime"))
+        val installedCores = LibretroCoreManager(context).listInstalledCores()
+        val coreOptions = buildList {
+            add("" to "Auto-match / Global default")
+            installedCores.forEach { core ->
+                add(core.id to "${core.displayName} (${core.abi})")
+            }
+            if (draft.libretroCoreId.isNotBlank() && installedCores.none { it.id == draft.libretroCoreId }) {
+                add(draft.libretroCoreId to "${draft.libretroCoreId} (Missing on device)")
+            }
+        }
         val engineChip = cycleChip(
             "Engine override",
             listOf(
                 "auto" to "Auto (${validation?.engine?.displayName ?: game.engine.displayName})",
                 "gamemaker" to "GameMaker",
-                "unity" to "Unity"
+                "unity" to "Unity",
+                "libretro" to "Retro (Libretro)"
             ),
             { draft.engineOverrideKey },
             { draft = draft.copy(engineOverrideKey = it) }
         )
+        val coreChip = cycleChip(
+            "Libretro core",
+            coreOptions,
+            { draft.libretroCoreId },
+            { draft = draft.copy(libretroCoreId = it) }
+        )
+        val platformInput = input("Platform name (e.g. GBA, SNES, PS1)", draft.platformName)
         val runtimeChip = cycleChip(
             "Runtime",
             ProfileRuntimeMode.entries.map { it to it.label },
@@ -165,8 +184,34 @@ internal class GameProfileDialog(
             { draft = draft.copy(reportedOsMode = it) }
         )
         body.addView(engineChip)
+        body.addView(coreChip, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, 48.dp(context)).apply { topMargin = 6.dp(context) })
+        body.addView(platformInput, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply { topMargin = 6.dp(context) })
         body.addView(runtimeChip, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, 48.dp(context)).apply { topMargin = 6.dp(context) })
         body.addView(osChip, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, 48.dp(context)).apply { topMargin = 6.dp(context) })
+
+        // Library Visibility & Favorite
+        body.addView(label("Library Visibility & Pinning"))
+        val favoriteChip = cycleChip(
+            "Favorite",
+            listOf(false to "Off", true to "Pinned ★"),
+            { draft.isFavorite },
+            { draft = draft.copy(isFavorite = it) }
+        )
+        val showHomeChip = cycleChip(
+            "Show on Home Screen",
+            listOf(true to "Visible", false to "Hidden"),
+            { draft.showOnHomeScreen },
+            { draft = draft.copy(showOnHomeScreen = it) }
+        )
+        val showAppChip = cycleChip(
+            "Show on Portal App Screen",
+            listOf(true to "Visible", false to "Hidden"),
+            { draft.showOnAppScreen },
+            { draft = draft.copy(showOnAppScreen = it) }
+        )
+        body.addView(favoriteChip)
+        body.addView(showHomeChip, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, 48.dp(context)).apply { topMargin = 6.dp(context) })
+        body.addView(showAppChip, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, 48.dp(context)).apply { topMargin = 6.dp(context) })
 
         // Input & Controller
         body.addView(label("Input & Controller"))
@@ -293,6 +338,7 @@ internal class GameProfileDialog(
                 val finalProfile = draft.copy(
                     customName = nameInput.text.toString().trim(),
                     description = descInput.text.toString().trim(),
+                    platformName = platformInput.text.toString().trim(),
                     compatibilityNotes = compatInput.text.toString().trim()
                 )
                 GameProfileStore.save(context, game.uri, finalProfile)

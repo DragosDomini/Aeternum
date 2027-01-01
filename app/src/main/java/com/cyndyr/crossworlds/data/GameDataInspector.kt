@@ -10,12 +10,14 @@ import java.nio.ByteOrder
 internal enum class GameEngine(val storageKey: String, val displayName: String) {
     GAMEMAKER("gamemaker", "GameMaker"),
     UNITY("unity", "Unity"),
+    LIBRETRO("libretro", "Retro (Libretro)"),
     UNKNOWN("unknown", "Unknown");
 
     companion object {
         fun fromStorageKey(key: String?): GameEngine = when (key?.lowercase()) {
             "gamemaker" -> GAMEMAKER
             "unity" -> UNITY
+            "libretro" -> LIBRETRO
             else -> UNKNOWN
         }
     }
@@ -24,12 +26,13 @@ internal enum class GameEngine(val storageKey: String, val displayName: String) 
 internal enum class ValidationStatus {
     VALID_GAMEMAKER,
     VALID_UNITY,
+    VALID_LIBRETRO,
     MISSING_DATA_FILE,
     INVALID_CONTAINER,
     UNREADABLE;
 
     val isVerified: Boolean
-        get() = this == VALID_GAMEMAKER || this == VALID_UNITY
+        get() = this == VALID_GAMEMAKER || this == VALID_UNITY || this == VALID_LIBRETRO
 }
 
 internal enum class DetectionConfidence(val label: String) {
